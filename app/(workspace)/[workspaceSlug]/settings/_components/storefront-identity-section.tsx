@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { ACCENTS } from "./constants";
 import { cn } from "@/lib/utils";
+import { copyToClipboard } from "@/lib/clipboard";
 import { getContrastForeground } from "@/lib/theme-utils";
 import { PortfolioStats } from "@/core/entities/portfolio";
 import { Card } from "@/components/ui/card";
@@ -87,10 +88,10 @@ export function StorefrontIdentitySection({
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const [copied, setCopied] = React.useState(false);
 
-  const handleCopyLink = () => {
+  const handleCopyLink = async () => {
     if (typeof window === "undefined") return;
     const url = `${window.location.origin}/p/${handle || workspaceSlug || ""}`;
-    navigator.clipboard.writeText(url);
+    if (!(await copyToClipboard(url, "the link"))) return;
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };

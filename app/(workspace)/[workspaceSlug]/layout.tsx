@@ -1,3 +1,4 @@
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getServerServices } from "@/core/server";
 import {
@@ -13,6 +14,8 @@ import { PlanIntentRedirect } from "@/components/billing/plan-intent-redirect";
 import { AccentThemeProvider } from "@/components/theme/accent-theme-provider";
 import { EntitlementsProvider } from "@/components/providers/entitlements-provider";
 import { ModalProvider } from "@/components/modals";
+import { ViewPreferencesProvider } from "@/components/providers/view-preferences-provider";
+import { readViewPreferences } from "@/lib/view-preferences";
 
 export default async function WorkspaceLayout({
   children,
@@ -51,11 +54,12 @@ export default async function WorkspaceLayout({
   // The membership check and what the shell shows, in one round trip. Nothing is rendered before
   // the check passes, and RLS limits these reads to the visitor's own rows anyway.
   const isOwner = workspace.ownerId === user.id;
-  const [isMember, profile, { plan, entitlements }, userWorkspaces] = await Promise.all([
+  const [isMember, profile, { plan, entitlements }, userWorkspaces, cookieStore] = await Promise.all([
     services.member.isMember(workspace.id, user.id),
     services.profile.getProfile(user.id),
     services.subscription.getPlanAndEntitlements(workspace.id),
     services.workspace.getUserWorkspaces(user.id),
+    cookies(),
   ]);
 
   if (!isOwner && !isMember) {
@@ -108,7 +112,10 @@ export default async function WorkspaceLayout({
 
               {/* Main Content View */}
               <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 pb-28 md:pb-16 relative z-10">
-                {children}
+                {/* Grid or list per screen, so pages and their loading skeletons agree. */}
+                <ViewPreferencesProvider initialViews={readViewPreferences(cookieStore)}>
+                  {children}
+                </ViewPreferencesProvider>
               </div>
 
               {/* Mobile Bottom Navigation Bar for Creators */}

@@ -281,35 +281,45 @@ export function BrandingClient({
         );
       }
 
-      const res = await updateBrandingAction(workspace.id, portfolio.id, {
-        logoUrl: canBranding ? result.dataUrl : undefined,
-        slug: workspace.slug,
-      });
+      // A thrown action (network drop) must end the saving toast too, or it spins forever.
+      try {
+        const res = await updateBrandingAction(workspace.id, portfolio.id, {
+          logoUrl: canBranding ? result.dataUrl : undefined,
+          slug: workspace.slug,
+        });
 
-      if (res.success) {
-        await mutatePrefix(`/api/workspaces/${workspace.slug}`);
-        await mutatePrefix("/api/workspaces");
-        uploadToast.success("Brand logo saved!", "Updated across header and client rooms.");
-      } else {
-        await mutateWorkspace();
-        uploadToast.error(res.error || "Failed to save logo.");
+        if (res.success) {
+          await mutatePrefix(`/api/workspaces/${workspace.slug}`);
+          await mutatePrefix("/api/workspaces");
+          uploadToast.success("Brand logo saved!", "Updated across header and client rooms.");
+        } else {
+          await mutateWorkspace();
+          uploadToast.error(res.error || "Failed to save logo.");
+        }
+      } catch {
+        uploadToast.error("Failed to save logo.", "Check your connection and try again.");
+        mutateWorkspace();
       }
     } else if (cropEditor.mode === "avatar") {
       const uploadToast = createUploadProgressToast(`branding-avatar-${Date.now()}`);
       uploadToast.start("Saving profile photo...", "Persisting portrait to director bio...");
       setAvatarUrl(result.dataUrl);
 
-      const res = await updateBrandingAction(workspace.id, portfolio.id, {
-        avatarUrl: result.dataUrl,
-        slug: workspace.slug,
-      });
+      try {
+        const res = await updateBrandingAction(workspace.id, portfolio.id, {
+          avatarUrl: result.dataUrl,
+          slug: workspace.slug,
+        });
 
-      if (res.success) {
-        await mutatePrefix(`/api/workspaces/${workspace.slug}`);
-        await mutatePrefix("/api/workspaces");
-        uploadToast.success("Profile photo saved!", "Updated in your portfolio About section.");
-      } else {
-        uploadToast.error(res.error || "Failed to save photo.");
+        if (res.success) {
+          await mutatePrefix(`/api/workspaces/${workspace.slug}`);
+          await mutatePrefix("/api/workspaces");
+          uploadToast.success("Profile photo saved!", "Updated in your portfolio About section.");
+        } else {
+          uploadToast.error(res.error || "Failed to save photo.");
+        }
+      } catch {
+        uploadToast.error("Failed to save photo.", "Check your connection and try again.");
       }
     }
   };

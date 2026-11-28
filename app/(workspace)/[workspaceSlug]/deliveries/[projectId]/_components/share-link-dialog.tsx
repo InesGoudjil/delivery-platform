@@ -33,6 +33,7 @@ import {
   regenerateDeliveryShareTokenAction,
 } from "@/app/actions/deliveries";
 import { toast } from "sonner";
+import { COPY_BY_HAND, copyToClipboard } from "@/lib/clipboard";
 import { generatePassphrase, passcodeProblem } from "@/lib/security/passphrase";
 import { EXTENDED_LINK_EXPIRY_MESSAGE, hasExtendedLinkExpiry } from "@/lib/security/link-expiry";
 
@@ -456,23 +457,22 @@ export function ShareLinkDialog({
     }
   };
 
-  const handleCopyPassphrase = () => {
+  const handleCopyPassphrase = async () => {
     if (!passphraseValue) return;
-    navigator.clipboard.writeText(passphraseValue);
+    if (!(await copyToClipboard(passphraseValue, "the passphrase", COPY_BY_HAND))) return;
     setCopiedPassphrase(true);
     triggerToast("Passphrase copied to clipboard");
     setTimeout(() => setCopiedPassphrase(false), 2000);
   };
 
-  const handleCopyLinkWithPassphrase = () => {
+  const handleCopyLinkWithPassphrase = async () => {
     const origin = typeof window !== "undefined" ? window.location.origin : "";
     const url = `${origin}${shareUrl}`;
-    const text = sharePassphrase && passphraseValue
-      ? `Review link: ${url}\nPassphrase: ${passphraseValue}`
-      : url;
-    navigator.clipboard.writeText(text);
+    const withPassphrase = Boolean(sharePassphrase && passphraseValue);
+    const text = withPassphrase ? `Review link: ${url}\nPassphrase: ${passphraseValue}` : url;
+    if (!(await copyToClipboard(text, withPassphrase ? "the link and passphrase" : "the review link"))) return;
     setCopiedLink(true);
-    triggerToast(sharePassphrase && passphraseValue ? "Link & passphrase copied!" : "Review link copied!");
+    triggerToast(withPassphrase ? "Link & passphrase copied!" : "Review link copied!");
     setTimeout(() => setCopiedLink(false), 2000);
   };
 

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { UniversalDialogAction } from "@/components/ui/universal-dialog";
 import { TypographyMuted, TypographySpan } from "@/components/ui/typography";
+import { COPY_BY_HAND, copyToClipboard } from "@/lib/clipboard";
 import { generatePassphrase, passcodeProblem } from "@/lib/security/passphrase";
 import { SHARE_LINK_PRESETS, presetForPlan, type ShareLinkPreset } from "@/lib/share-links/presets";
 import { expiryLabel } from "@/lib/share-links/format";
@@ -147,9 +148,9 @@ export function ShareLinkForm({ link, plan, saving, onCancel, onCreate, onUpdate
     });
   };
 
-  const copyPasscode = () => {
+  const copyPasscode = async () => {
     if (!passcode) return;
-    void navigator.clipboard.writeText(passcode);
+    if (!(await copyToClipboard(passcode, "the passcode", COPY_BY_HAND))) return;
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
   };

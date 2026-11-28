@@ -226,7 +226,7 @@ export function PortfolioClient({
           },
         });
 
-        uploadToast.success("Hero video uploaded to Cloudflare!");
+        uploadToast.success("Hero video uploaded", 'Click "Save Hero Banner" to publish it.');
 
         const mediaUrl =
           result.assetVersion?.rawFileUrl ||
@@ -261,10 +261,8 @@ export function PortfolioClient({
           mediaUrl,
         };
         handleProjectCreated(newItem);
-        toast.success('Hero video uploaded & ready! Click "Save Hero Banner" to publish.');
       } catch (err: any) {
-        uploadToast.error(err.message || "Failed to upload video to Cloudflare");
-        toast.error(err.message || "Failed to upload video to Cloudflare");
+        uploadToast.error("Hero video upload failed", err?.message || "Please try again.");
       } finally {
         setIsUploadingMedia(false);
         setUploadProgress(0);
@@ -292,20 +290,21 @@ export function PortfolioClient({
       fileName: "custom-hero-cover.jpg",
     });
 
+    const imageFile = result.file;
+    const fileBaseName = currentFileName.replace(/\.[^/.]+$/, "");
+    // Outside the try, so a failed upload ends this toast instead of leaving it spinning.
+    const uploadToast = createUploadProgressToast();
+    uploadToast.start({
+      title: `Uploading Hero Image: ${fileBaseName}`,
+      fileName: currentFileName,
+      fileSize: formatBytes(imageFile.size),
+      percentage: 0,
+      statusText: "Initiating Cloudflare upload...",
+    });
+
     try {
       setIsUploadingMedia(true);
       setUploadProgress(0);
-
-      const imageFile = result.file;
-      const fileBaseName = currentFileName.replace(/\.[^/.]+$/, "");
-      const uploadToast = createUploadProgressToast();
-      uploadToast.start({
-        title: `Uploading Hero Image: ${fileBaseName}`,
-        fileName: currentFileName,
-        fileSize: formatBytes(imageFile.size),
-        percentage: 0,
-        statusText: "Initiating Cloudflare upload...",
-      });
 
       const uploadResult = await directUploadMediaFile({
         workspaceId: workspace.id,
@@ -331,7 +330,7 @@ export function PortfolioClient({
         },
       });
 
-      uploadToast.success("Hero image uploaded to Cloudflare!");
+      uploadToast.success("Hero image uploaded", 'Click "Save Hero Banner" to publish it.');
 
       const mediaUrl =
         uploadResult.assetVersion?.rawFileUrl ||
@@ -365,9 +364,8 @@ export function PortfolioClient({
         mediaUrl,
       };
       handleProjectCreated(newItem);
-      toast.success('Hero image uploaded & ready! Click "Save Hero Banner" to publish.');
     } catch (err: any) {
-      toast.error(err.message || "Failed to upload hero image to Cloudflare");
+      uploadToast.error("Hero image upload failed", err?.message || "Please try again.");
     } finally {
       setIsUploadingMedia(false);
       setUploadProgress(0);

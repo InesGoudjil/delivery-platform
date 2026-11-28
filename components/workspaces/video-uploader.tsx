@@ -55,10 +55,42 @@ export interface DirectUploadParams {
   onProgress?: (percent: number, loaded: number, total: number) => void;
   onStatusChange?: (statusText: string) => void;
   onXhrCreated?: (xhr: XMLHttpRequest) => void;
+  /**
+   * Cancels the upload. While the file is read, the upload is requested or the bytes are sent,
+   * the call stops at once and rejects with an error `isUploadCancelled` recognises. Once the
+   * file has arrived, the upload is finished regardless: there's nothing left to stop.
+   */
+  signal?: AbortSignal;
 }
 
 /** Headers a page can't set itself; the browser sends them (Content-Length comes from the file). */
 const BROWSER_CONTROLLED_HEADERS = new Set(["content-length", "host", "connection", "expect", "transfer-encoding"]);
+
+/** What an upload rejects with when it was cancelled (through its `signal`, or its request aborted). */
+function uploadCancelledError(): Error {
+  const err = new Error("Upload cancelled by user.");
+  err.name = "AbortError";
+  return err;
+}
+
+/** True when an upload failed because the user cancelled it, which isn't worth reporting as an error. */
+export function isUploadCancelled(err: unknown): boolean {
+  return err instanceof Error && err.name === "AbortError";
+}
+
+/**
+ * Settles like `work`, but rejects as cancelled the moment `signal` aborts. The work itself keeps
+ * going (a server call can't be stopped); its result is ignored.
+ */
+function unlessCancelled<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return work;
+  if (signal.aborted) return Promise.reject(uploadCancelledError());
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(uploadCancelledError());
+    signal.addEventListener("abort", onAbort, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
 
 /** The asset type for a picked file: by extension first (browsers often report "" for HEIC, MKV, MXF). */
 export function resolveUploadAssetType(file: File): "video" | "photo_gallery" {
@@ -106,14 +138,23 @@ export function sendDirectUpload(
   {
     onProgress,
     onXhrCreated,
+    signal,
   }: {
     onProgress?: (percent: number, loaded: number, total: number) => void;
     onXhrCreated?: (xhr: XMLHttpRequest) => void;
+    signal?: AbortSignal;
   } = {}
 ): Promise<void> {
   return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(uploadCancelledError());
+      return;
+    }
     const xhr = new XMLHttpRequest();
     onXhrCreated?.(xhr);
+    const abort = () => xhr.abort();
+    signal?.addEventListener("abort", abort, { once: true });
+    const done = () => signal?.removeEventListener("abort", abort);
 
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable) {
@@ -123,6 +164,7 @@ export function sendDirectUpload(
     };
 
     xhr.onload = () => {
+      done();
       if (xhr.status >= 200 && xhr.status < 300) {
         resolve();
       } else {
@@ -130,8 +172,14 @@ export function sendDirectUpload(
       }
     };
 
-    xhr.onerror = () => reject(new Error("Network error during direct upload."));
-    xhr.onabort = () => reject(new Error("Upload cancelled by user."));
+    xhr.onerror = () => {
+      done();
+      reject(new Error("Network error during direct upload."));
+    };
+    xhr.onabort = () => {
+      done();
+      reject(uploadCancelledError());
+    };
 
     if (uploadType === "presigned_put") {
       xhr.open("PUT", uploadUrl, true);
@@ -214,6 +262,7 @@ export async function directUploadMediaFile({
   onProgress,
   onStatusChange,
   onXhrCreated,
+  signal,
 }: DirectUploadParams): Promise<DirectUploadResult> {
   const resolvedType = assetType || resolveUploadAssetType(file);
   const resolvedTitle = title || file.name.replace(/\.[^/.]+$/, "");
@@ -223,6 +272,7 @@ export async function directUploadMediaFile({
   if (problem) {
     throw new Error(problem);
   }
+  if (signal?.aborted) throw uploadCancelledError();
 
   // Read the file's pixel size. An explicitly chosen ratio still wins for display; when the
   // browser can't read the file (ProRes, HEIC...) nothing is claimed and the server fills in
@@ -230,19 +280,22 @@ export async function directUploadMediaFile({
   let resolvedAspectRatio = aspectRatio;
   let dimensions: { width: number; height: number } | undefined;
   try {
-    const inspected = await inspectMediaFile(file);
+    const inspected = await unlessCancelled(inspectMediaFile(file), signal);
     if (inspected.success) {
       dimensions = { width: inspected.width, height: inspected.height };
       resolvedAspectRatio ||= aspectRatioValueFromDimensions(inspected.width, inspected.height);
     }
-  } catch {
+  } catch (err) {
+    if (isUploadCancelled(err)) throw err;
     // Unknown shape: leave it empty.
   }
 
   onStatusChange?.("Requesting direct upload token...");
 
-  // 1. Request direct upload URL from server (checks the file type, size and storage quota)
-  const initRes = await requestAssetUploadAction({
+  // 1. Request direct upload URL from server (checks the file type, size and storage quota).
+  // A cancel can't stop this call: what the server records stays pending and is never
+  // confirmed, like a transfer cancelled midway.
+  const initRes = await unlessCancelled(requestAssetUploadAction({
     workspaceId,
     projectId,
     assetId: assetId || undefined,
@@ -255,7 +308,7 @@ export async function directUploadMediaFile({
     width: dimensions?.width,
     height: dimensions?.height,
     placement,
-  });
+  }), signal);
 
   if (!initRes.success || !initRes.directUpload || !initRes.assetVersion) {
     throw new Error(initRes.error || "Failed to initialize upload.");
@@ -266,9 +319,10 @@ export async function directUploadMediaFile({
   onStatusChange?.(`Uploading directly (${initRes.directUpload.uploadType})...`);
 
   // 2. Perform direct upload from client to Cloudflare (or mock)
-  await sendDirectUpload(initRes.directUpload, file, { onProgress, onXhrCreated });
+  await sendDirectUpload(initRes.directUpload, file, { onProgress, onXhrCreated, signal });
 
-  // 3. Confirm upload on backend and fetch playback & transcoding records
+  // 3. Confirm upload on backend and fetch playback & transcoding records. The file is there
+  // now, so this runs even if a cancel comes in.
   onStatusChange?.("Finalizing transcoding and storage records...");
   // Only the version: the server knows where the file went and checks it.
   const confirmRes = await confirmUploadCompletedAction({
@@ -315,8 +369,7 @@ export function VideoUploader({
   const [completedAsset, setCompletedAsset] = useState<any | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const xhrRef = useRef<XMLHttpRequest | null>(null);
-  const uploadToastRef = useRef<ReturnType<typeof createUploadProgressToast> | null>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
 
   const handleFiles = (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -369,8 +422,9 @@ export function VideoUploader({
     setProgress(0);
     setStatusText("Requesting direct upload token...");
 
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
     const uploadToast = createUploadProgressToast();
-    uploadToastRef.current = uploadToast;
     uploadToast.start({
       title: `Uploading "${displayTitle}"`,
       fileName: selectedFile.name,
@@ -404,9 +458,7 @@ export function VideoUploader({
         onStatusChange: (status) => {
           setStatusText(status);
         },
-        onXhrCreated: (xhr) => {
-          xhrRef.current = xhr;
-        },
+        signal: controller.signal,
       });
 
       setProgress(100);
@@ -418,31 +470,24 @@ export function VideoUploader({
         onUploadComplete(result.asset, result.assetVersion);
       }
     } catch (err: any) {
-      const msg = err.message || "An error occurred during upload.";
-      setErrorMessage(msg);
-      if (msg.toLowerCase().includes("cancel")) {
+      if (isUploadCancelled(err)) {
+        setProgress(0);
+        setStatusText("");
         uploadToast.info("Upload cancelled");
       } else {
+        const msg = err.message || "An error occurred during upload.";
+        setErrorMessage(msg);
         uploadToast.error(`Upload failed: ${displayTitle}`, msg);
       }
     } finally {
       setUploading(false);
-      xhrRef.current = null;
-      uploadToastRef.current = null;
+      if (uploadAbortRef.current === controller) uploadAbortRef.current = null;
     }
   };
 
-  const cancelUpload = () => {
-    if (xhrRef.current) {
-      xhrRef.current.abort();
-    } else if (uploadToastRef.current) {
-      uploadToastRef.current.info("Upload cancelled");
-      uploadToastRef.current = null;
-    }
-    setUploading(false);
-    setProgress(0);
-    setStatusText("");
-  };
+  // The upload's own catch resets the form. Once the file is sent there's nothing left to stop,
+  // so the button is off then.
+  const cancelUpload = () => uploadAbortRef.current?.abort();
 
   const resetForm = () => {
     setSelectedFile(null);
@@ -646,6 +691,7 @@ export function VideoUploader({
                 variant="outline"
                 size="sm"
                 onClick={cancelUpload}
+                disabled={progress >= 100}
                 className="rounded-full text-xs font-semibold text-destructive border-destructive/30 hover:bg-destructive/10"
               >
                 Cancel Upload

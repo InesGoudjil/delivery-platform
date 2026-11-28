@@ -46,6 +46,7 @@ import {
 } from "@/app/actions/members";
 import { WorkspaceRole, WorkspaceInvitation, EnrichedWorkspaceMember } from "@/core/entities/workspace-member";
 import type { AssignableWorkspaceRole } from "@/lib/validations/members";
+import { copyToClipboard } from "@/lib/clipboard";
 import {
   useWorkspaceMembers,
   applyAddInvitation,
@@ -235,10 +236,10 @@ export function MembersClient({
     }
   };
 
-  const handleCopyLink = (token: string) => {
+  const handleCopyLink = async (token: string) => {
     const origin = typeof window !== "undefined" ? window.location.origin : "";
     const inviteUrl = `${origin}/invite/${token}`;
-    navigator.clipboard.writeText(inviteUrl);
+    if (!(await copyToClipboard(inviteUrl, "the invitation link"))) return;
     setCopiedToken(token);
     toast.success("Invitation link copied to clipboard!");
     setTimeout(() => setCopiedToken(null), 2500);

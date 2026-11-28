@@ -3,7 +3,6 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
-import { CheckCircle2 } from "lucide-react";
 import { HeaderSection } from "@/components/landing/HeaderSection";
 import { HeroSection } from "@/components/landing/HeroSection";
 import { FeaturesSection } from "@/components/landing/FeaturesSection";
@@ -20,7 +19,7 @@ import { CtaSection } from "@/components/landing/CtaSection";
 import { FooterSection } from "@/components/landing/FooterSection";
 import type { UserNavMenuProps } from "@/components/landing/UserNavMenu";
 import { AmbientBackground } from "@/components/ui/ambient-background";
-import { toast as sonnerToast } from "sonner";
+import { toast } from "sonner";
 import { groupPlanTiers } from "@/core/entities/plan";
 import { forgetPlanIntent, rememberPlanIntent } from "@/lib/billing/plan-intent";
 
@@ -48,13 +47,6 @@ export default function LandingPage({
   const router = useRouter();
   const [showWaitlistModal, setShowWaitlistModal] = useState(Boolean(referralCode));
   const [loadingPlanSlug, setLoadingPlanSlug] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
-
-  const showToast = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 2500);
-  };
-
   const pricingPlans = resolvePricingPlans(plans);
   const siloPlanNames = groupPlanTiers(pricingPlans)
     .filter((tier) => tier.monthly.features?.silo_archive)
@@ -113,11 +105,11 @@ export default function LandingPage({
           }
 
           if (data.error) {
-            sonnerToast.error(data.error);
+            toast.error(data.error);
           }
         } catch (err: any) {
           console.warn("[LandingPage] Checkout error:", err);
-          sonnerToast.error("Failed to initiate checkout. Navigating to subscription page.");
+          toast.error("Failed to initiate checkout. Navigating to subscription page.");
         } finally {
           setLoadingPlanSlug(null);
         }
@@ -175,7 +167,7 @@ export default function LandingPage({
         <SiloSection planNames={siloPlanNames} />
 
         {/* 7. Partnership Section & Application Form */}
-        <PartnershipSection onShowToast={showToast} />
+        <PartnershipSection />
 
         {/* 8. FAQ Section */}
         <FaqSection />
@@ -194,14 +186,6 @@ export default function LandingPage({
           onClose={() => setShowWaitlistModal(false)}
           initialReferralCode={referralCode}
         />
-      )}
-
-      {/* Floating Toast Notification */}
-      {toast && (
-        <div className="fixed bottom-6 right-6 z-50 bg-[#17171d] border border-primary text-white px-5 py-3 rounded-full text-xs font-semibold shadow-2xl flex items-center gap-2.5 animate-in slide-in-from-bottom duration-200">
-          <CheckCircle2 className="size-4 text-primary" />
-          <span>{toast}</span>
-        </div>
       )}
     </div>
   );

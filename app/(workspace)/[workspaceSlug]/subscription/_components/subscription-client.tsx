@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { CheckCircle2, AlertCircle } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { TypographySpan } from "@/components/ui/typography";
@@ -48,32 +49,28 @@ export function SubscriptionClient({
   initialBillingStatus = null,
   chosenPlanSlug = null,
 }: SubscriptionClientProps) {
-  const [toast, setToast] = useState<{ message: string; type?: "success" | "error" | "info" } | null>(null);
   const [loadingPlanId, setLoadingPlanId] = useState<string | null>(null);
   const [isLoadingPortal, setIsLoadingPortal] = useState(false);
   const [billingBanner, setBillingBanner] = useState<"success" | "cancel" | null>(initialBillingStatus);
 
   useEffect(() => {
+    if (initialBillingStatus !== "success" && initialBillingStatus !== "cancel") return;
+    // Clean query params from URL without triggering a full page refresh
+    window.history.replaceState({}, "", window.location.pathname);
+    // A fixed id, so the effect's second run in development updates the toast instead of
+    // adding another one.
     if (initialBillingStatus === "success") {
-      setToast({
-        message: "🎉 Payment confirmed! Your workspace subscription and feature limits have been upgraded.",
-        type: "success",
+      toast.success("Payment confirmed", {
+        id: "billing-status",
+        description: "Your workspace subscription and feature limits have been upgraded.",
       });
-      // Clean query params from URL without triggering a full page refresh
-      window.history.replaceState({}, "", window.location.pathname);
-    } else if (initialBillingStatus === "cancel") {
-      setToast({
-        message: "Checkout canceled. Your current workspace plan remains active.",
-        type: "info",
+    } else {
+      toast.info("Checkout canceled", {
+        id: "billing-status",
+        description: "Your current workspace plan remains active.",
       });
-      window.history.replaceState({}, "", window.location.pathname);
     }
   }, [initialBillingStatus]);
-
-  const showToast = (message: string, type: "success" | "error" | "info" = "info") => {
-    setToast({ message, type });
-    setTimeout(() => setToast(null), 4000);
-  };
 
   const handleScrollToPlans = () => {
     const el = document.getElementById("available-plans");
@@ -84,12 +81,12 @@ export function SubscriptionClient({
 
   const handleCheckout = async (plan: PlanItem) => {
     if (!canManageBilling) {
-      showToast("Only workspace owners or administrators can change subscriptions.", "error");
+      toast.error("Only workspace owners or administrators can change subscriptions.");
       return;
     }
 
     if (!plan.stripePriceId) {
-      showToast(`Plan '${plan.name}' has no Stripe Price ID configured.`, "error");
+      toast.error(`Plan '${plan.name}' has no Stripe Price ID configured.`);
       return;
     }
 
@@ -128,14 +125,14 @@ export function SubscriptionClient({
         window.location.href = data.url;
       }
     } catch (err: any) {
-      showToast(`Checkout Error: ${err.message}`, "error");
+      toast.error("Couldn't start checkout", { description: err?.message || "Please try again." });
       setLoadingPlanId(null);
     }
   };
 
   const handleOpenPortal = async () => {
     if (!canManageBilling) {
-      showToast("Only workspace owners or administrators can access the billing portal.", "error");
+      toast.error("Only workspace owners or administrators can access the billing portal.");
       return;
     }
 
@@ -159,7 +156,7 @@ export function SubscriptionClient({
         window.location.href = data.url;
       }
     } catch (err: any) {
-      showToast(`Portal Error: ${err.message}`, "error");
+      toast.error("Couldn't open the billing portal", { description: err?.message || "Please try again." });
       setIsLoadingPortal(false);
     }
   };
@@ -167,26 +164,6 @@ export function SubscriptionClient({
   return (
     <TooltipProvider delay={150}>
       <div className="flex flex-col gap-10">
-        {/* Toast Notification */}
-        {toast && (
-          <div
-            className={`fixed bottom-6 right-6 z-50 font-semibold text-xs px-4 py-3 rounded-xl shadow-2xl animate-in fade-in slide-in-from-bottom-2 flex items-center gap-2.5 ${
-              toast.type === "error"
-                ? "bg-destructive text-destructive-foreground"
-                : toast.type === "success"
-                ? "bg-emerald-600 text-white"
-                : "bg-primary text-primary-foreground"
-            }`}
-          >
-            {toast.type === "success" ? (
-              <CheckCircle2 className="size-4 shrink-0" />
-            ) : toast.type === "error" ? (
-              <AlertCircle className="size-4 shrink-0" />
-            ) : null}
-            <TypographySpan>{toast.message}</TypographySpan>
-          </div>
-        )}
-
         {/* Success banner if upgraded */}
         {billingBanner === "success" && (
           <div className="flex items-center justify-between p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-sm">

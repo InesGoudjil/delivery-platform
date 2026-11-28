@@ -14,6 +14,8 @@ vi.mock("@/components/modals", () => ({ useModals: () => ({ setShowNewDeliveryMo
 vi.mock("@/app/actions/deliveries", () => ({ deleteDeliveryAction: async () => ({ success: true }) }));
 
 import { DeliveriesClient } from "@/app/(workspace)/[workspaceSlug]/deliveries/deliveries-client";
+import DeliveriesLoading from "@/app/(workspace)/[workspaceSlug]/deliveries/loading";
+import { ViewPreferencesProvider } from "@/components/providers/view-preferences-provider";
 
 const NOW = Date.parse("2026-11-20T12:00:00Z");
 const hoursAgo = (h: number) => new Date(NOW - h * 3_600_000).toISOString();
@@ -76,6 +78,28 @@ function render(query: string, deliveries: DeliveryProjectItem[] = ROOMS) {
       renderedAt: NOW,
     })
   );
+}
+
+/** The same page with the list view saved, as the workspace layout passes it on from the cookie. */
+function renderList(query: string, deliveries: DeliveryProjectItem[] = ROOMS) {
+  nav.params = new URLSearchParams(query);
+  return renderToStaticMarkup(
+    React.createElement(ViewPreferencesProvider, {
+      initialViews: { deliveries: "list" },
+      children: React.createElement(DeliveriesClient, {
+        workspace: { id: "w1", brandName: "Studio A", slug: "studio-a" },
+        deliveries,
+        renderedAt: NOW,
+      }),
+    })
+  );
+}
+
+/** The column header's markup, from its label. */
+function header(html: string, label: string): string {
+  const match = html.match(new RegExp(`<th(?:(?!</th>).)*?${label}(?:(?!</th>).)*?</th>`));
+  if (!match) throw new Error(`No column "${label}"`);
+  return match[0];
 }
 
 /** The tab button's markup, from its label. */
@@ -189,5 +213,78 @@ describe("DeliveriesClient: sort", () => {
 
   it("shows the default sort's name", () => {
     expect(render("")).toContain("Latest activity");
+  });
+});
+
+describe("DeliveriesClient: list view", () => {
+  it("shows cards until the list view is picked", () => {
+    const html = render("");
+    expect(html).toContain("Manage Cut");
+    expect(html).not.toContain("<table");
+    expect(html).toContain('aria-pressed="true" aria-label="Grid view"');
+  });
+
+  it("shows the saved list view as rows, latest activity first", () => {
+    const html = renderList("");
+    expect(html).toContain('<caption class="sr-only">Delivery rooms</caption>');
+    expect(html).not.toContain("Manage Cut");
+    expect(html).toContain('aria-pressed="true" aria-label="List view"');
+    const positions = order(html, ["Spring menu launch", "Ramadan campaign cut", "Showroom walkthrough", "Empty room"]);
+    expect(positions.every((p) => p >= 0)).toBe(true);
+    expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+    expect(html).not.toContain("Hotel brand film");
+  });
+
+  it("marks the sorted column, and says what a click on another one does", () => {
+    const html = renderList("");
+    expect(header(html, "Latest activity")).toContain('aria-sort="descending"');
+    expect(header(html, "Name")).not.toContain("aria-sort");
+    expect(header(html, "Name")).toContain('title="Sort: Name A–Z"');
+    expect(header(html, "Latest activity")).toContain('title="Sort: Oldest activity"');
+    // Status isn't sortable: a plain header.
+    expect(header(html, "Status")).not.toContain("<button");
+  });
+
+  it("sorts by a column the sort menu doesn't offer, and the menu shows it", () => {
+    const html = renderList("sort=client-desc");
+    expect(header(html, "Client")).toContain('aria-sort="descending"');
+    expect(html).toContain("Client Z–A");
+    // Sahara Coffee, then Private Client, then Atlas Motors (latest activity first within a client).
+    const positions = order(html, ["Spring menu launch", "Empty room", "Ramadan campaign cut", "Showroom walkthrough"]);
+    expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+  });
+
+  it("keeps what the cards say: open notes, activity, the client filter, the room's links", () => {
+    const html = renderList("");
+    expect(html).toContain('title="4 open notes"');
+    expect(html).toContain("Last note 2 h ago");
+    expect(html).toContain("Client opened 9 h ago");
+    expect(html).toContain("Not opened yet");
+    expect(html).toContain('title="Show only rooms for Sahara Coffee"');
+    expect(html).toContain('href="/studio-a/deliveries/spring"');
+    expect(html).toContain('aria-label="Actions for Spring menu launch"');
+    expect(html).toMatch(/<time [^>]*>16 Nov<\/time>/);
+  });
+
+  it("has the grid's empty states", () => {
+    expect(renderList("search=nothing-like-this")).toContain("No rooms match");
+    expect(renderList("", [])).toContain("Get started by creating your first client delivery room");
+  });
+});
+
+describe("DeliveriesLoading", () => {
+  it("draws rows for the list view and cards for the grid", () => {
+    const list = renderToStaticMarkup(
+      React.createElement(ViewPreferencesProvider, {
+        initialViews: { deliveries: "list" },
+        children: React.createElement(DeliveriesLoading),
+      })
+    );
+    expect(list).toContain("<table");
+    expect(list).not.toContain('data-slot="card"');
+
+    const grid = renderToStaticMarkup(React.createElement(DeliveriesLoading));
+    expect(grid).not.toContain("<table");
+    expect(grid).toContain('data-slot="card"');
   });
 });

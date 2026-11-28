@@ -5,11 +5,7 @@ import { toast } from "sonner";
 import { submitPartnershipAction } from "@/app/actions/inquiries";
 import { TurnstileWidget, isCaptchaEnabled, type TurnstileHandle } from "@/components/security/turnstile-widget";
 
-interface PartnershipSectionProps {
-  onShowToast?: (msg: string) => void;
-}
-
-export function PartnershipSection({ onShowToast }: PartnershipSectionProps) {
+export function PartnershipSection() {
   const [submitted, setSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   // Bot check; the server verifies the token, which works once.
@@ -57,9 +53,7 @@ export function PartnershipSection({ onShowToast }: PartnershipSectionProps) {
       }
 
       setSubmitted(true);
-      const msg = "Partnership application submitted successfully!";
-      if (onShowToast) onShowToast(msg);
-      toast.success(msg);
+      toast.success("Partnership application submitted successfully!");
     } catch (err: any) {
       toast.error(err.message || "Something went wrong.");
     } finally {

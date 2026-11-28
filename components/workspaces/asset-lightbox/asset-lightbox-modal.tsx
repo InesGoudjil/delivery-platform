@@ -11,12 +11,13 @@ import {
 } from "@/components/ui/universal-dialog";
 import { DeleteConfirmDialog } from "@/components/workspaces/delete-confirm-dialog";
 import { CutReviewPlayerRef, isImageSource } from "@/components/video/cut-review-player";
-import { directUploadMediaFile, formatBytes } from "@/components/workspaces/video-uploader";
+import { directUploadMediaFile, formatBytes, isUploadCancelled } from "@/components/workspaces/video-uploader";
 import { setActiveVersionAction } from "@/app/actions/deliveries";
 import { formatTimecode } from "@/lib/timecode";
 import { resolveMediaUrl, resolveThumbnailUrl } from "@/lib/media";
 import { parseAspectRatio, type ParsedAspectRatio } from "@/lib/media-ratios";
 import { getDownloadFilename, triggerDirectDownload } from "@/lib/download";
+import { copyToClipboard } from "@/lib/clipboard";
 import {
   addFeedbackAction,
   addFeedbackReplyAction,
@@ -91,7 +92,7 @@ export function AssetLightboxModal({
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadStatusText, setUploadStatusText] = useState("");
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const xhrRef = useRef<XMLHttpRequest | null>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
 
   // Delete Confirm State
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -501,6 +502,8 @@ export function AssetLightboxModal({
     setUploadProgress(0);
     setUploadStatusText("Requesting version upload slot...");
     setUploadError(null);
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
 
     try {
       const res = await directUploadMediaFile({
@@ -518,9 +521,7 @@ export function AssetLightboxModal({
           );
         },
         onStatusChange: (status) => setUploadStatusText(status),
-        onXhrCreated: (xhr) => {
-          xhrRef.current = xhr;
-        },
+        signal: controller.signal,
       });
 
       if (res && res.assetVersion) {
@@ -535,26 +536,24 @@ export function AssetLightboxModal({
         }
       }
     } catch (err: any) {
-      console.error("Failed to upload asset version:", err);
-      setUploadError(
-        err.message || "Failed to upload new version. Please try again."
-      );
+      if (isUploadCancelled(err)) {
+        setUploadProgress(0);
+        setUploadStatusText("");
+        setUploadError("Upload was cancelled.");
+      } else {
+        console.error("Failed to upload asset version:", err);
+        setUploadError(
+          err.message || "Failed to upload new version. Please try again."
+        );
+      }
     } finally {
       setIsUploadingVersion(false);
-      xhrRef.current = null;
+      if (uploadAbortRef.current === controller) uploadAbortRef.current = null;
     }
   };
 
-  const cancelUpload = () => {
-    if (xhrRef.current) {
-      xhrRef.current.abort();
-      xhrRef.current = null;
-    }
-    setIsUploadingVersion(false);
-    setUploadProgress(0);
-    setUploadStatusText("");
-    setUploadError("Upload was cancelled.");
-  };
+  // The upload's own catch resets the panel.
+  const cancelUpload = () => uploadAbortRef.current?.abort();
 
   const handleMakeVersionActive = async (versionId: string, versionNum: number) => {
     if (!projectId) return;
@@ -650,9 +649,9 @@ export function AssetLightboxModal({
               onClose={onClose}
               headerExtra={headerExtra}
               showShareLink={showShareLink}
-              onShareLink={() => {
-                if (typeof window !== "undefined") {
-                  navigator.clipboard.writeText(window.location.href);
+              onShareLink={async () => {
+                if (typeof window === "undefined") return;
+                if (await copyToClipboard(window.location.href, "the link")) {
                   triggerToast("Link copied to clipboard");
                 }
               }}

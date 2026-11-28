@@ -1,18 +1,19 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
 import { ArrowUpDown, Search, X } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ViewModeSwitch } from "@/components/workspaces/view-mode-switch";
 import { cn } from "@/lib/utils";
+import type { ViewMode } from "@/lib/view-preferences";
 import {
   DELIVERY_SORTS,
   DELIVERY_TABS,
+  deliverySortOption,
   parseDeliverySort,
   type DeliverySort,
   type DeliveryTab,
 } from "@/lib/deliveries/list-view";
-
-const SORT_ITEMS = DELIVERY_SORTS.map((sort) => ({ value: sort.id, label: sort.label }));
 
 interface DeliveryFilterBarProps {
   tab: DeliveryTab;
@@ -29,6 +30,9 @@ interface DeliveryFilterBarProps {
   client: { id: string; name: string } | null;
   onClearClient: () => void;
   onClearAll: () => void;
+  /** Cards or rows. */
+  view: ViewMode;
+  onViewChange: (view: ViewMode) => void;
 }
 
 /** Status tabs, search and sort over the deliveries list, plus what's narrowing it. */
@@ -45,10 +49,20 @@ export function DeliveryFilterBar({
   client,
   onClearClient,
   onClearAll,
+  view,
+  onViewChange,
 }: DeliveryFilterBarProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const searchText = search.trim();
   const refining = Boolean(searchText || client);
+
+  // A list view column can sort in ways the menu doesn't offer ("Client Z–A"): the menu then
+  // lists that order too, so it can say what's in use.
+  const sortOptions = useMemo(
+    () => (DELIVERY_SORTS.some((option) => option.id === sort) ? DELIVERY_SORTS : [...DELIVERY_SORTS, deliverySortOption(sort)]),
+    [sort]
+  );
+  const sortItems = useMemo(() => sortOptions.map((option) => ({ value: option.id, label: option.label })), [sortOptions]);
 
   // "/" jumps to the search, unless the user is typing somewhere or a dialog is open.
   useEffect(() => {
@@ -108,8 +122,9 @@ export function DeliveryFilterBar({
           })}
         </div>
 
-        <div className="flex grow basis-72 max-w-full sm:max-w-md items-center gap-2">
-          <div className="glass-pill relative flex items-center rounded-full h-9 flex-1 min-w-0">
+        {/* On phones the search takes its own line, with the sort and the grid/list switch under it. */}
+        <div className="flex grow basis-[22.75rem] max-w-full sm:max-w-[32rem] flex-wrap sm:flex-nowrap items-center gap-2">
+          <div className="glass-pill relative flex items-center rounded-full h-9 flex-1 basis-full sm:basis-0 min-w-0">
             <Search aria-hidden="true" className="absolute left-3 size-3.5 text-muted-foreground pointer-events-none" />
             <input
               ref={inputRef}
@@ -155,7 +170,7 @@ export function DeliveryFilterBar({
           </div>
 
           <Select
-            items={SORT_ITEMS}
+            items={sortItems}
             value={sort}
             onValueChange={(value) => {
               if (value) onSortChange(parseDeliverySort(String(value)));
@@ -163,19 +178,21 @@ export function DeliveryFilterBar({
           >
             <SelectTrigger
               aria-label="Sort deliveries"
-              className="glass-pill w-[9.75rem] shrink-0 rounded-full data-[size=default]:h-9 pl-3 pr-2.5 text-xs font-semibold text-foreground cursor-pointer"
+              className="glass-pill flex-1 sm:flex-none sm:w-[9.75rem] shrink-0 rounded-full data-[size=default]:h-9 pl-3 pr-2.5 text-xs font-semibold text-foreground cursor-pointer"
             >
               <ArrowUpDown aria-hidden="true" className="size-3.5 text-muted-foreground" />
               <SelectValue />
             </SelectTrigger>
             <SelectContent align="end">
-              {DELIVERY_SORTS.map((option) => (
+              {sortOptions.map((option) => (
                 <SelectItem key={option.id} value={option.id} className="text-xs">
                   {option.label}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
+
+          <ViewModeSwitch value={view} onChange={onViewChange} />
         </div>
       </div>
 

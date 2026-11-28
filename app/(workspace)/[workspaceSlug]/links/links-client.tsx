@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { TypographyH1, TypographyMuted, TypographySpan } from "@/components/ui/typography";
 import { bulkUpdateShareLinksAction } from "@/app/actions/share-links";
+import { copyToClipboard } from "@/lib/clipboard";
 import { expiryLabel, expiresSoon, shareLinkUrl, timeAgo } from "@/lib/share-links/format";
 import type { WorkspaceShareLinkView } from "@/lib/share-links/view";
 
@@ -122,7 +123,7 @@ export function LinksClient({
   };
 
   const copy = async (link: WorkspaceShareLinkView) => {
-    await navigator.clipboard.writeText(shareLinkUrl(link.token));
+    if (!(await copyToClipboard(shareLinkUrl(link.token), "the link"))) return;
     setCopiedId(link.id);
     setTimeout(() => setCopiedId((id) => (id === link.id ? null : id)), 1800);
   };

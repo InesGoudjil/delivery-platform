@@ -20,6 +20,7 @@ import {
   VideoUploader,
   directUploadMediaFile,
   formatBytes,
+  isUploadCancelled,
   resolveUploadAssetType,
   uploadFileProblem,
 } from "./video-uploader";
@@ -81,9 +82,7 @@ export function AssetMultiUploader({
   const [globalError, setGlobalError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const activeXhrRef = useRef<XMLHttpRequest | null>(null);
-  const abortControllerRef = useRef<boolean>(false);
-  const batchToastRef = useRef<ReturnType<typeof createUploadProgressToast> | null>(null);
+  const batchAbortRef = useRef<AbortController | null>(null);
 
   // Clean up object URLs on unmount
   useEffect(() => {
@@ -209,7 +208,9 @@ export function AssetMultiUploader({
     if (queuedItems.length === 0) return;
 
     setIsProcessing(true);
-    abortControllerRef.current = false;
+    const controller = new AbortController();
+    batchAbortRef.current = controller;
+    const { signal } = controller;
     setGlobalError(null);
 
     const completedResults: Array<{ asset: any; version?: any }> = [];
@@ -217,7 +218,6 @@ export function AssetMultiUploader({
     let lastErrorMessage = "";
 
     const batchToast = createUploadProgressToast();
-    batchToastRef.current = batchToast;
     batchToast.start({
       title:
         queuedItems.length > 1
@@ -232,7 +232,7 @@ export function AssetMultiUploader({
     });
 
     for (let i = 0; i < queuedItems.length; i++) {
-      if (abortControllerRef.current) break;
+      if (signal.aborted) break;
 
       const item = queuedItems[i];
 
@@ -315,9 +315,7 @@ export function AssetMultiUploader({
               prev.map((q) => (q.id === item.id ? { ...q, statusText } : q))
             );
           },
-          onXhrCreated: (xhr) => {
-            activeXhrRef.current = xhr;
-          },
+          signal,
         });
 
         // Mark completed
@@ -339,6 +337,15 @@ export function AssetMultiUploader({
         completedResults.push(result);
         onUploadComplete?.(result.asset, result.assetVersion);
       } catch (err: any) {
+        if (isUploadCancelled(err)) {
+          // Back in the queue, so the next start uploads it.
+          setQueue((prev) =>
+            prev.map((q) =>
+              q.id === item.id ? { ...q, status: "queued", progress: 0, statusText: "Upload cancelled" } : q
+            )
+          );
+          break;
+        }
         failedCount++;
         lastErrorMessage = err.message || "Failed to upload asset.";
         setQueue((prev) =>
@@ -353,16 +360,22 @@ export function AssetMultiUploader({
               : q
           )
         );
-      } finally {
-        activeXhrRef.current = null;
       }
     }
 
+    if (batchAbortRef.current === controller) batchAbortRef.current = null;
     setIsProcessing(false);
     onProgressChange?.(null);
 
-    if (abortControllerRef.current) {
-      batchToast.info("Batch upload cancelled");
+    // A cancel that came while the last file was being finalized stopped nothing.
+    const cancelled = signal.aborted && completedResults.length + failedCount < queuedItems.length;
+    if (cancelled) {
+      batchToast.info(
+        "Batch upload cancelled",
+        completedResults.length > 0
+          ? `${completedResults.length} of ${queuedItems.length} files were uploaded before you cancelled.`
+          : undefined
+      );
     } else if (completedResults.length > 0 && failedCount === 0) {
       batchToast.success(
         completedResults.length === 1
@@ -379,21 +392,10 @@ export function AssetMultiUploader({
     } else if (failedCount > 0) {
       batchToast.error("Upload failed", lastErrorMessage);
     }
-
-    batchToastRef.current = null;
   };
 
-  const cancelActiveUpload = () => {
-    abortControllerRef.current = true;
-    if (activeXhrRef.current) {
-      activeXhrRef.current.abort();
-    } else if (batchToastRef.current) {
-      batchToastRef.current.info("Batch upload cancelled");
-      batchToastRef.current = null;
-    }
-    setIsProcessing(false);
-    onProgressChange?.(null);
-  };
+  // Stops the batch, which then reports what happened. A file already being finalized finishes.
+  const cancelActiveUpload = () => batchAbortRef.current?.abort();
 
   // Metrics
   const totalCount = queue.length;

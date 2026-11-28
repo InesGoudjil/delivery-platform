@@ -10,6 +10,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { copyToClipboard } from "@/lib/clipboard";
 
 export interface CopyReviewLinkButtonProps {
   shareToken: string;
@@ -24,23 +25,21 @@ export function CopyReviewLinkButton({
 }: CopyReviewLinkButtonProps) {
   const [copied, setCopied] = useState(false);
 
-  const handleCopy = (e: React.MouseEvent) => {
+  const handleCopy = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
 
     const origin = typeof window !== "undefined" ? window.location.origin : "";
     const url = `${origin}/deliver/${shareToken}`;
 
-    if (typeof navigator !== "undefined" && navigator?.clipboard?.writeText) {
-      navigator.clipboard.writeText(url);
-      setCopied(true);
-      toast.success(
-        projectTitle
-          ? `Review link copied for "${projectTitle}"`
-          : "Review link copied to clipboard"
-      );
-      setTimeout(() => setCopied(false), 2000);
-    }
+    if (!(await copyToClipboard(url, "the review link"))) return;
+    setCopied(true);
+    toast.success(
+      projectTitle
+        ? `Review link copied for "${projectTitle}"`
+        : "Review link copied to clipboard"
+    );
+    setTimeout(() => setCopied(false), 2000);
   };
 
   return (

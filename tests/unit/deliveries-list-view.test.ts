@@ -1,14 +1,19 @@
 import { describe, it, expect } from "vitest";
 import {
+  DELIVERY_SORTS,
   countByTab,
+  deliverySortOption,
   describeActivity,
   foldForSearch,
+  fullDate,
   inTab,
   matchesSearch,
+  nextColumnSort,
   parseDeliverySort,
   parseDeliveryTab,
   relativeTime,
   selectDeliveries,
+  shortDate,
   type DeliveryListQuery,
   type DeliveryProjectItem,
 } from "@/lib/deliveries/list-view";
@@ -111,8 +116,14 @@ describe("deliveries list: URL values", () => {
     expect(parseDeliveryTab("deleted")).toBe("all");
     expect(parseDeliveryTab(null)).toBe("all");
     expect(parseDeliverySort("name")).toBe("name");
+    expect(parseDeliverySort("client-desc")).toBe("client-desc");
     expect(parseDeliverySort("random")).toBe("activity");
+    expect(parseDeliverySort("name-asc")).toBe("activity");
     expect(parseDeliverySort(undefined)).toBe("activity");
+  });
+
+  it("keeps the sort menu to its five choices", () => {
+    expect(DELIVERY_SORTS.map((sort) => sort.id)).toEqual(["activity", "newest", "oldest", "name", "notes"]);
   });
 });
 
@@ -191,10 +202,67 @@ describe("deliveries list: sort", () => {
     expect(ids(selectDeliveries(ROOMS, query({ sort: "notes" })))).toEqual(["spring", "showroom", "ramadan", "wedding", "teaser"]);
   });
 
+  it("reverses any order, and keeps ties the same way round", () => {
+    expect(ids(selectDeliveries(ROOMS, query({ sort: "name-desc" })))).toEqual(["wedding", "spring", "showroom", "ramadan", "teaser"]);
+    expect(ids(selectDeliveries(ROOMS, query({ sort: "activity-asc" })))).toEqual(["teaser", "wedding", "showroom", "ramadan", "spring"]);
+    // Three rooms have no open notes: latest activity first among them, in both directions.
+    expect(ids(selectDeliveries(ROOMS, query({ sort: "notes-asc" })))).toEqual(["ramadan", "wedding", "teaser", "showroom", "spring"]);
+  });
+
+  it("sorts by client, then by latest activity within a client", () => {
+    expect(ids(selectDeliveries(ROOMS, query({ sort: "client" })))).toEqual(["ramadan", "showroom", "wedding", "teaser", "spring"]);
+    expect(ids(selectDeliveries(ROOMS, query({ sort: "client-desc" })))).toEqual(["spring", "wedding", "teaser", "ramadan", "showroom"]);
+  });
+
+  it("sorts by number of files", () => {
+    const rooms = [room({ id: "few", assetsCount: 2 }), room({ id: "many", assetsCount: 12 }), room({ id: "none", assetsCount: 0 })];
+    expect(ids(selectDeliveries(rooms, query({ sort: "files" })))).toEqual(["many", "few", "none"]);
+    expect(ids(selectDeliveries(rooms, query({ sort: "files-asc" })))).toEqual(["none", "few", "many"]);
+  });
+
   it("doesn't reorder the rooms it was given", () => {
     const copy = [...ROOMS];
     selectDeliveries(copy, query({ sort: "name" }));
     expect(ids(copy)).toEqual(ids(ROOMS));
+  });
+});
+
+describe("deliveries list: column headers", () => {
+  it("sort a new column its usual way first", () => {
+    expect(nextColumnSort("activity", "name")).toBe("name");
+    expect(nextColumnSort("name", "created")).toBe("newest");
+    expect(nextColumnSort("activity", "client")).toBe("client");
+    expect(nextColumnSort("name", "files")).toBe("files");
+    expect(nextColumnSort("name", "notes")).toBe("notes");
+  });
+
+  it("reverse the order on a second click, and back again on a third", () => {
+    expect(nextColumnSort("name", "name")).toBe("name-desc");
+    expect(nextColumnSort("name-desc", "name")).toBe("name");
+    expect(nextColumnSort("newest", "created")).toBe("oldest");
+    expect(nextColumnSort("oldest", "created")).toBe("newest");
+    expect(nextColumnSort("activity", "activity")).toBe("activity-asc");
+  });
+
+  it("name every order", () => {
+    expect(deliverySortOption("client-desc")).toMatchObject({ key: "client", direction: "desc", label: "Client Z–A" });
+    expect(deliverySortOption("oldest")).toMatchObject({ key: "created", direction: "asc", label: "Oldest first" });
+    expect(deliverySortOption("files")).toMatchObject({ key: "files", direction: "desc", label: "Most files" });
+  });
+});
+
+describe("deliveries list: dates", () => {
+  it("leaves out this year, in UTC", () => {
+    expect(shortDate("2026-11-03T10:00:00Z", NOW)).toBe("3 Nov");
+    expect(shortDate("2025-02-14T10:00:00Z", NOW)).toBe("14 Feb 2025");
+    // 23:30 in New York on 31 Dec is already 1 Jan in UTC: both sides print the same day.
+    expect(shortDate("2027-01-01T04:30:00Z", NOW)).toBe("1 Jan 2027");
+    expect(shortDate("not a date", NOW)).toBe("");
+  });
+
+  it("gives the exact time for tooltips", () => {
+    expect(fullDate("2026-11-20T09:05:00Z")).toBe("20 Nov 2026, 09:05 UTC");
+    expect(fullDate("")).toBe("");
   });
 });
 

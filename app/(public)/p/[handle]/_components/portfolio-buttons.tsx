@@ -5,6 +5,7 @@ import { Share2, Check, MessageCircle } from "lucide-react";
 import { usePortfolioModal } from "./portfolio-context";
 import { Button } from "@/components/ui/button";
 import { TypographySpan } from "@/components/ui/typography";
+import { copyToClipboard } from "@/lib/clipboard";
 
 interface ContactButtonProps {
   label?: string;
@@ -55,13 +56,9 @@ export function ShareButton({
       }
     }
 
-    try {
-      await navigator.clipboard.writeText(window.location.href);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Ignore clipboard write failure
-    }
+    if (!(await copyToClipboard(window.location.href, "the link"))) return;
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
   };
 
   return (

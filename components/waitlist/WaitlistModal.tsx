@@ -19,6 +19,7 @@ import {
 } from "@/app/actions/waitlist";
 import { TurnstileWidget, isCaptchaEnabled, type TurnstileHandle } from "@/components/security/turnstile-widget";
 import { trackLead } from "@/lib/meta/pixel";
+import { COPY_BY_HAND, copyToClipboard } from "@/lib/clipboard";
 import { motion, AnimatePresence } from "@/components/ui/motion";
 import { Button } from "@/components/ui/button";
 
@@ -78,9 +79,9 @@ export function WaitlistModal({
       ? `${window.location.origin}?ref=${result.data.referralCode}`
       : "";
 
-  const handleCopyLink = () => {
+  const handleCopyLink = async () => {
     if (!referralLink) return;
-    navigator.clipboard.writeText(referralLink);
+    if (!(await copyToClipboard(referralLink, "your referral link", COPY_BY_HAND))) return;
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };

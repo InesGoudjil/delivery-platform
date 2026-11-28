@@ -34,6 +34,7 @@ import {
 } from "@/components/ui/typography";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
+import { COPY_BY_HAND, copyToClipboard } from "@/lib/clipboard";
 import { useOptionalEntitlements } from "@/components/providers/entitlements-provider";
 import { EXTENDED_LINK_EXPIRY_MESSAGE, isExtendedDefaultLinkDays } from "@/lib/security/link-expiry";
 import { AccountCredentials } from "./_components/account-credentials";
@@ -236,9 +237,9 @@ export default function SecurityPage() {
     }
   };
 
-  const handleCopySecret = () => {
+  const handleCopySecret = async () => {
     if (!enrollData?.totp?.secret) return;
-    navigator.clipboard.writeText(enrollData.totp.secret);
+    if (!(await copyToClipboard(enrollData.totp.secret, "the secret", COPY_BY_HAND))) return;
     setCopiedSecret(true);
     setTimeout(() => setCopiedSecret(false), 2000);
     toast.success("Secret copied to clipboard");

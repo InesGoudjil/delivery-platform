@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { joinWaitlistAction, WaitlistActionState } from "@/app/actions/waitlist";
 import { TurnstileWidget, isCaptchaEnabled, type TurnstileHandle } from "@/components/security/turnstile-widget";
 import { getWaitlistImageUrl, CLOUDFLARE_PUBLIC_DOMAIN } from "@/lib/assets";
+import { COPY_BY_HAND, copyToClipboard } from "@/lib/clipboard";
 import { trackLead } from "@/lib/meta/pixel";
 import {
   motion,
@@ -86,9 +87,9 @@ export function WaitlistScreen({
       ? `${window.location.origin}/waitlist?ref=${result.data.referralCode}`
       : "";
 
-  const handleCopyLink = () => {
+  const handleCopyLink = async () => {
     if (!referralLink) return;
-    navigator.clipboard.writeText(referralLink);
+    if (!(await copyToClipboard(referralLink, "your referral link", COPY_BY_HAND))) return;
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };

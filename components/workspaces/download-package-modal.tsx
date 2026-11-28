@@ -34,6 +34,7 @@ import {
   triggerSequentialDownloads,
   type SequentialDownloadItem,
 } from "@/lib/download";
+import { copyToClipboard } from "@/lib/clipboard";
 import { getDeliveryDownloadManifestAction } from "@/app/actions/deliveries";
 import {
   Tooltip,
@@ -243,10 +244,10 @@ export function DownloadPackageModal({
     }, 4000);
   };
 
-  const handleCopySingleLink = (item: DownloadItem) => {
+  const handleCopySingleLink = async (item: DownloadItem) => {
     if (!isDownloadAllowed || !item.downloadUrl) return;
     const directUrl = resolveAbsoluteDownloadUrl(item);
-    navigator.clipboard.writeText(directUrl);
+    if (!(await copyToClipboard(directUrl, "the download link"))) return;
     setCopiedItemIds((prev) => ({ ...prev, [item.id]: true }));
     toast.success(`Copied direct download URL for ${item.title}`, {
       description: "Paste directly into Free Download Manager (FDM) or IDM.",
@@ -348,8 +349,10 @@ export function DownloadPackageModal({
       });
     } catch (err) {
       console.error("Queue download error:", err);
+      // Pass a description: the toast would otherwise keep the last progress line.
       toast.error("An error occurred while dispatching the download queue.", {
         id: toastId,
+        description: "Try again, or use Copy Links to download with your own manager.",
       });
     } finally {
       setIsQueueRunning(false);
@@ -357,7 +360,7 @@ export function DownloadPackageModal({
     }
   };
 
-  const handleCopyLinks = () => {
+  const handleCopyLinks = async () => {
     const targetList =
       selectedDownloadableItems.length > 0
         ? selectedDownloadableItems
@@ -365,7 +368,7 @@ export function DownloadPackageModal({
     if (targetList.length === 0) return;
 
     const text = targetList.map((i) => resolveAbsoluteDownloadUrl(i)).join("\n");
-    navigator.clipboard.writeText(text);
+    if (!(await copyToClipboard(text, targetList.length === 1 ? "the link" : "the links"))) return;
     setHasCopiedLinks(true);
     toast.success(`Copied ${targetList.length} direct URLs to clipboard!`, {
       description:

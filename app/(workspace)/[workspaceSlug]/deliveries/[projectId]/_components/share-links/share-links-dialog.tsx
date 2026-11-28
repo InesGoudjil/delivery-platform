@@ -35,6 +35,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useOptionalEntitlements } from "@/components/providers/entitlements-provider";
+import { copyToClipboard } from "@/lib/clipboard";
 import { hasExtendedLinkExpiry } from "@/lib/security/link-expiry";
 import { ACTIVITY_LABELS, expiryLabel, expiresSoon, shareLinkUrl, timeAgo } from "@/lib/share-links/format";
 import type { ShareLinkEvent } from "@/core/entities/share-link";
@@ -155,23 +156,30 @@ export function ShareLinksDialog({
   const unrevoked = (links ?? []).filter((link) => link.status !== "revoked").length;
   const atLimit = limit !== -1 && unrevoked >= limit;
 
+  /** Fetches a link's passcode and keeps it; throws with the server's message when it can't. */
+  const fetchPasscode = async (link: ShareLinkView) => {
+    const res = await revealShareLinkPasscodeAction(link.id);
+    if (res.success === false) throw new Error(res.error);
+    setPasscodes((prev) => ({ ...prev, [link.id]: res.passcode }));
+    return res.passcode;
+  };
+
   const copy = async (link: ShareLinkView, withPasscode = false) => {
     const url = shareLinkUrl(link.token);
-    let text = url;
-    if (withPasscode) {
-      let passcode = passcodes[link.id];
-      if (!passcode) {
-        const res = await revealShareLinkPasscodeAction(link.id);
-        if (res.success === false) {
-          toast.error(res.error);
-          return;
-        }
-        passcode = res.passcode;
-        setPasscodes((prev) => ({ ...prev, [link.id]: res.passcode }));
-      }
-      text = `Review link: ${url}\nPasscode: ${passcode}`;
+    const withCode = (passcode: string) => `Review link: ${url}\nPasscode: ${passcode}`;
+    const known = passcodes[link.id];
+    // A passcode still to fetch goes in as a promise: Safari only lets a copy start during the
+    // click, not after a server call.
+    const text = !withPasscode ? url : known ? withCode(known) : fetchPasscode(link).then(withCode);
+    let copied: boolean;
+    try {
+      copied = await copyToClipboard(text, withPasscode ? "the link and passcode" : "the link");
+    } catch (err) {
+      // Only the passcode fetch throws.
+      toast.error(err instanceof Error && err.message ? err.message : "Couldn't get the passcode.");
+      return;
     }
-    await navigator.clipboard.writeText(text);
+    if (!copied) return;
     setCopiedId(link.id);
     triggerToast(withPasscode ? "Link and passcode copied" : "Link copied");
     setTimeout(() => setCopiedId((id) => (id === link.id ? null : id)), 1800);
@@ -283,7 +291,8 @@ export function ShareLinksDialog({
           onClick={async () => {
             const passcode = createdView.passcode;
             const url = shareLinkUrl(createdView.link.token);
-            await navigator.clipboard.writeText(passcode ? `Review link: ${url}\nPasscode: ${passcode}` : url);
+            const text = passcode ? `Review link: ${url}\nPasscode: ${passcode}` : url;
+            if (!(await copyToClipboard(text, passcode ? "the link and passcode" : "the link"))) return;
             triggerToast(passcode ? "Link and passcode copied" : "Link copied");
           }}
           icon={<Copy />}

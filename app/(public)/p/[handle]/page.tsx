@@ -130,6 +130,7 @@ export default async function PublicPortfolioPage({ params }: PageProps) {
   const { services, workspace, portfolio } = found;
   const workspaceId = workspace.id;
   const storage = services.storage;
+  console.log("here",workspace,services,portfolio)
 
   // 2. Published showcase projects of this portfolio, the standalone pieces, the plan's features
   //    and the owner's profile (their photo), all at once.
@@ -416,6 +417,7 @@ export default async function PublicPortfolioPage({ params }: PageProps) {
       subtitle: "Brand films, commercial campaigns, and launch content.",
       image: "/images/hero.jpg",
     },
+    accentColor:workspace?.accentColor
   };
 
   // Display showcase projects (prioritizing featured projects first)

@@ -145,6 +145,8 @@ export function LightboxVersionUpload({
               variant="outline"
               size="sm"
               onClick={onCancelUpload}
+              // Once the file is sent, it's only being registered: nothing left to cancel.
+              disabled={uploadProgress >= 100}
               className="rounded-full text-xs font-semibold text-destructive border-destructive/30 hover:bg-destructive/10 h-7 px-3 cursor-pointer"
             >
               Cancel Upload

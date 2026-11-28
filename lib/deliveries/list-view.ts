@@ -75,21 +75,77 @@ export function inTab(item: DeliveryProjectItem, tab: DeliveryTab): boolean {
 /* Sort                                                                       */
 /* -------------------------------------------------------------------------- */
 
-export type DeliverySort = "activity" | "newest" | "oldest" | "name" | "notes";
+/** What the list can be ordered by: the sort menu's choices and the list view's columns. */
+export type DeliverySortKey = "activity" | "created" | "name" | "client" | "files" | "notes";
+
+export type SortDirection = "asc" | "desc";
+
+/**
+ * A sort as the URL writes it (?sort=…). Each key's usual direction keeps the short name the sort
+ * menu has always used; the other direction, which a second click on a list view column picks,
+ * gets a suffix.
+ */
+export type DeliverySort =
+  | "activity"
+  | "activity-asc"
+  | "newest"
+  | "oldest"
+  | "name"
+  | "name-desc"
+  | "client"
+  | "client-desc"
+  | "files"
+  | "files-asc"
+  | "notes"
+  | "notes-asc";
+
+export interface DeliverySortOption {
+  id: DeliverySort;
+  key: DeliverySortKey;
+  direction: SortDirection;
+  label: string;
+}
+
+/** Every sort. The first of each key is its usual direction, the one a column's first click picks. */
+const SORT_OPTIONS: ReadonlyArray<DeliverySortOption> = [
+  { id: "activity", key: "activity", direction: "desc", label: "Latest activity" },
+  { id: "activity-asc", key: "activity", direction: "asc", label: "Oldest activity" },
+  { id: "newest", key: "created", direction: "desc", label: "Newest first" },
+  { id: "oldest", key: "created", direction: "asc", label: "Oldest first" },
+  { id: "name", key: "name", direction: "asc", label: "Name A–Z" },
+  { id: "name-desc", key: "name", direction: "desc", label: "Name Z–A" },
+  { id: "client", key: "client", direction: "asc", label: "Client A–Z" },
+  { id: "client-desc", key: "client", direction: "desc", label: "Client Z–A" },
+  { id: "files", key: "files", direction: "desc", label: "Most files" },
+  { id: "files-asc", key: "files", direction: "asc", label: "Fewest files" },
+  { id: "notes", key: "notes", direction: "desc", label: "Most open notes" },
+  { id: "notes-asc", key: "notes", direction: "asc", label: "Fewest open notes" },
+];
 
 export const DEFAULT_DELIVERY_SORT: DeliverySort = "activity";
 
-export const DELIVERY_SORTS: ReadonlyArray<{ id: DeliverySort; label: string }> = [
-  { id: "activity", label: "Latest activity" },
-  { id: "newest", label: "Newest first" },
-  { id: "oldest", label: "Oldest first" },
-  { id: "name", label: "Name A–Z" },
-  { id: "notes", label: "Most open notes" },
-];
+const MENU_SORTS: ReadonlyArray<DeliverySort> = ["activity", "newest", "oldest", "name", "notes"];
+
+/** The sort menu's choices. The list view's columns can sort every other way too. */
+export const DELIVERY_SORTS: ReadonlyArray<DeliverySortOption> = SORT_OPTIONS.filter((option) =>
+  MENU_SORTS.includes(option.id)
+);
 
 /** The sort in the URL (?sort=…). Anything else is the default, latest activity. */
 export function parseDeliverySort(value: string | null | undefined): DeliverySort {
-  return DELIVERY_SORTS.find((sort) => sort.id === value)?.id ?? DEFAULT_DELIVERY_SORT;
+  return SORT_OPTIONS.find((sort) => sort.id === value)?.id ?? DEFAULT_DELIVERY_SORT;
+}
+
+export function deliverySortOption(sort: DeliverySort): DeliverySortOption {
+  return SORT_OPTIONS.find((option) => option.id === sort) ?? SORT_OPTIONS[0];
+}
+
+/** The first click on a column sorts it its usual way; another click on it reverses the order. */
+export function nextColumnSort(current: DeliverySort, key: DeliverySortKey): DeliverySort {
+  const options = SORT_OPTIONS.filter((option) => option.key === key);
+  const { key: currentKey, direction } = deliverySortOption(current);
+  if (currentKey !== key) return options[0].id;
+  return (options.find((option) => option.direction !== direction) ?? options[0]).id;
 }
 
 function timeOf(iso: string | null | undefined): number {
@@ -97,17 +153,31 @@ function timeOf(iso: string | null | undefined): number {
   return Number.isFinite(time) ? time : 0;
 }
 
-const byActivity = (a: DeliveryProjectItem, b: DeliveryProjectItem) =>
-  timeOf(b.lastActivityAt) - timeOf(a.lastActivityAt) || timeOf(b.createdAt) - timeOf(a.createdAt);
+type Compare = (a: DeliveryProjectItem, b: DeliveryProjectItem) => number;
 
-const COMPARE: Record<DeliverySort, (a: DeliveryProjectItem, b: DeliveryProjectItem) => number> = {
-  activity: byActivity,
-  newest: (a, b) => timeOf(b.createdAt) - timeOf(a.createdAt),
-  oldest: (a, b) => timeOf(a.createdAt) - timeOf(b.createdAt),
-  // A fixed locale, so the server and the browser order names the same way.
-  name: (a, b) => a.title.localeCompare(b.title, "en", { sensitivity: "base", numeric: true }) || byActivity(a, b),
-  notes: (a, b) => b.openNotesCount - a.openNotesCount || byActivity(a, b),
+// A fixed locale, so the server and the browser order names the same way.
+const NAMES = new Intl.Collator("en", { sensitivity: "base", numeric: true });
+
+/** Each key, smallest first. */
+const ASCENDING: Record<DeliverySortKey, Compare> = {
+  activity: (a, b) => timeOf(a.lastActivityAt) - timeOf(b.lastActivityAt),
+  created: (a, b) => timeOf(a.createdAt) - timeOf(b.createdAt),
+  name: (a, b) => NAMES.compare(a.title, b.title),
+  client: (a, b) => NAMES.compare(a.clientName, b.clientName),
+  files: (a, b) => (a.assetsCount ?? 0) - (b.assetsCount ?? 0),
+  notes: (a, b) => a.openNotesCount - b.openNotesCount,
 };
+
+const newestFirst: Compare = (a, b) => timeOf(b.createdAt) - timeOf(a.createdAt);
+const byActivity: Compare = (a, b) => timeOf(b.lastActivityAt) - timeOf(a.lastActivityAt) || newestFirst(a, b);
+
+/** Ties go the same way in either direction: the latest activity first, then the newest room. */
+function compareFor(sort: DeliverySort): Compare {
+  const { key, direction } = deliverySortOption(sort);
+  const sign = direction === "asc" ? 1 : -1;
+  const tie = key === "activity" ? newestFirst : byActivity;
+  return (a, b) => sign * ASCENDING[key](a, b) || tie(a, b);
+}
 
 /* -------------------------------------------------------------------------- */
 /* Search and the whole query                                                 */
@@ -143,7 +213,7 @@ function refined(item: DeliveryProjectItem, query: Pick<DeliveryListQuery, "sear
 
 /** The rooms the list shows, in order. */
 export function selectDeliveries(items: DeliveryProjectItem[], query: DeliveryListQuery): DeliveryProjectItem[] {
-  return items.filter((item) => inTab(item, query.tab) && refined(item, query)).sort(COMPARE[query.sort]);
+  return items.filter((item) => inTab(item, query.tab) && refined(item, query)).sort(compareFor(query.sort));
 }
 
 /** How many rooms each tab would show with the current search and client filter. */
@@ -219,4 +289,32 @@ export function describeActivity(item: DeliveryProjectItem, now: number): { kind
   if ((item.assetsCount ?? 0) === 0) return { kind: "empty", label: "No files yet" };
   if (opened === null) return { kind: "unopened", label: "Not opened yet" };
   return { kind: "created", label: `Created ${relativeTime(item.createdAt, now)}` };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Dates                                                                      */
+/* -------------------------------------------------------------------------- */
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * "12 Nov", with the year when it isn't this year's: "3 Feb 2025". In UTC, so the server and the
+ * browser print the same day.
+ */
+export function shortDate(iso: string, now: number): string {
+  const time = Date.parse(iso);
+  if (!Number.isFinite(time)) return "";
+  const date = new Date(time);
+  const day = `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`;
+  return date.getUTCFullYear() === new Date(now).getUTCFullYear() ? day : `${day} ${date.getUTCFullYear()}`;
+}
+
+/** "12 Nov 2026, 14:03 UTC": the exact time, for a tooltip. */
+export function fullDate(iso: string): string {
+  const time = Date.parse(iso);
+  if (!Number.isFinite(time)) return "";
+  const date = new Date(time);
+  const hh = String(date.getUTCHours()).padStart(2, "0");
+  const mm = String(date.getUTCMinutes()).padStart(2, "0");
+  return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}, ${hh}:${mm} UTC`;
 }
