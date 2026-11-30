@@ -64,7 +64,7 @@ beforeEach(() => {
       deleteWorkspaceObjects: vi.fn(async () => (order.push("objects"), 3)),
       getStreamVideo: vi.fn(async () => null),
     },
-    silo: { isConfigured: () => true, deleteArchiveObject: vi.fn(async () => order.push("silo")) },
+    silo: { eraseWorkspace: vi.fn(async () => (order.push("silo"), true)) },
     purgeEnabled: true,
   };
 });
@@ -102,7 +102,7 @@ describe("erasing it after 30 days", () => {
 
   it("cancels again, then files, rows, everything else, and the workspace last", async () => {
     expect(await build().purgeDue()).toEqual({ purged: 1, skipped: 0 });
-    expect(order).toEqual(["stripe", "files", "delete row", "objects", "delete workspace"]);
+    expect(order).toEqual(["stripe", "silo", "files", "delete row", "objects", "delete workspace"]);
   });
 
   it.each([
@@ -111,8 +111,7 @@ describe("erasing it after 30 days", () => {
     ["the bucket can't be emptied", () => deps.storage.deleteWorkspaceObjects.mockRejectedValue(new Error("x"))],
     ["the storage can't do it", () => delete deps.storage.deleteWorkspaceObjects],
     ["The Silo has copies but isn't configured", () => {
-      versions = [{ id: "v", asset_id: "a1", silo_archive_key: `silo/workspaces/${W}/deliveries/${D}/f.mp4` }];
-      deps.silo.isConfigured = () => false;
+      deps.silo.eraseWorkspace.mockRejectedValue(new Error("not configured"));
     }],
   ])("keeps the workspace when %s", async (_label, breakIt) => {
     breakIt();
@@ -131,14 +130,10 @@ describe("erasing it after 30 days", () => {
     expect(await build().purgeDue()).toMatchObject({ purged: 1 });
   });
 
-  it("erases Silo copies of this workspace only", async () => {
-    const key = (w: string) => `silo/workspaces/${w}/deliveries/${D}/f.mp4`;
-    versions = [
-      { id: "v", asset_id: "a1", silo_archive_key: key(W) },
-      { id: "v2", asset_id: "a1", silo_archive_key: key("10000000-0000-4000-8000-0000000000ff") },
-    ];
-    await build().purgeDue();
-    expect(deps.silo.deleteArchiveObject.mock.calls).toEqual([[key(W)]]);
+  it("deletes nothing else until every Silo copy is gone", async () => {
+    deps.silo.eraseWorkspace.mockResolvedValue(false);
+    expect(await build().purgeDue()).toEqual({ purged: 0, skipped: 0 });
+    expect(order).toEqual(["stripe"]);
   });
 
   it("takes a big workspace in several runs", async () => {

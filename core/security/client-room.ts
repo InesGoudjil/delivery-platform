@@ -1,3 +1,4 @@
+import { isInSilo } from "@/core/entities/delivery";
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { getServerAdminServices, getServerServices } from "@/core/server";
@@ -91,7 +92,7 @@ export function isWellFormedShareToken(value: unknown): value is string {
 }
 
 export function roomState(delivery: Delivery, hasUnlockCookie: boolean, now: number = Date.now()): ClientRoomState {
-  if (delivery.status === "archived" || delivery.siloStatus === "archived" || delivery.siloStatus === "restoring") {
+  if (delivery.status === "archived" || isInSilo(delivery)) {
     return "unavailable";
   }
   if (delivery.expiresAt && new Date(delivery.expiresAt).getTime() <= now) return "expired";

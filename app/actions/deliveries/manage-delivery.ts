@@ -10,7 +10,7 @@ import {
   linkExpiryProblem,
 } from "@/lib/security/link-expiry";
 import { createScopedLogger } from "@/lib/logger";
-import { countsAsRoom, type DeliveryAppearanceSettings } from "@/core/entities/delivery";
+import { IN_SILO_MESSAGE, countsAsRoom, isInSilo, type DeliveryAppearanceSettings } from "@/core/entities/delivery";
 import {
   updateDeliveryDetailsSchema,
   deliveryAppearanceSchema,
@@ -20,8 +20,6 @@ import {
   type UpdateDeliverySecurityInput,
 } from "@/lib/validations";
 import { normalizeActionError } from "../safe-action";
-import { env } from "@/lib/env";
-import { SILO_UNAVAILABLE_MESSAGE } from "@/core/providers/storage/silo-glacier.provider";
 
 const log = createScopedLogger({ actionGroup: "deliveries" });
 
@@ -32,6 +30,7 @@ export async function publishDeliveryToPortfolioAction(
 ) {
   try {
     const { services, delivery } = await requireDeliveryAccess(deliveryId, "editor");
+    if (isInSilo(delivery)) return { error: IN_SILO_MESSAGE };
     let targetPortfolioId = portfolioId;
 
     if (!targetPortfolioId?.trim()) {
@@ -73,6 +72,10 @@ export async function updateDeliveryDetailsAction(
     if (!validated.success) return { error: validated.error };
 
     const { services, delivery } = await requireDeliveryAccess(deliveryId, "editor");
+
+    if (validated.data.status !== undefined && validated.data.status !== delivery.status && isInSilo(delivery)) {
+      return { error: IN_SILO_MESSAGE };
+    }
 
     let clientId: string | undefined = delivery.clientId || undefined;
     const clientName =
@@ -201,39 +204,6 @@ export async function updateDeliveryAppearanceAction(
     return { success: true, delivery: updated, appearance: mergedAppearance };
   } catch (err: unknown) {
     return { error: normalizeActionError(err, "Failed to update delivery appearance.") };
-  }
-}
-
-export async function archiveDeliveryAction(deliveryId: string) {
-  // The Silo kill switch (SILO_ENABLED): refuse before any file is touched.
-  if (!env.isSiloEnabled) {
-    return { error: SILO_UNAVAILABLE_MESSAGE };
-  }
-
-  try {
-    const { services, delivery, user } = await requireDeliveryAccess(deliveryId, "admin");
-
-    const canArchive = await services.subscription.isSiloArchiveAllowed(delivery.workspaceId);
-    if (!canArchive) {
-      return {
-        error:
-          "The Silo isn't available on your plan.",
-      };
-    }
-
-    // Move master cut assets into AWS S3 Glacier Deep Archive and free active workspace quota
-    await services.silo.archiveDelivery(deliveryId, {
-      userId: user?.id,
-    });
-
-    const updated = await services.delivery.getDeliveryById(deliveryId);
-
-    revalidatePath("/[workspaceSlug]/deliveries", "page");
-    revalidatePath("/[workspaceSlug]/deliveries/[projectId]", "page");
-    revalidatePath("/[workspaceSlug]/storage", "page");
-    return { success: true, delivery: updated, project: updated };
-  } catch (err: unknown) {
-    return { error: normalizeActionError(err, "Failed to archive delivery to The Silo.") };
   }
 }
 
@@ -369,6 +339,10 @@ export async function deleteDeliveryAction(
     // Admin first: nothing is touched unless the delivery can actually be deleted.
     const { services, delivery } = await requireDeliveryAccess(deliveryId.trim(), "admin");
 
+    if (isInSilo(delivery)) {
+      return { success: false, error: "This project is in The Silo. Delete it from the Silo page, or restore it first." };
+    }
+
     await services.asset.detachAllFromDelivery(deliveryId.trim());
     await services.delivery.deleteDelivery(deliveryId.trim());
     // The cover image isn't one of the files that go to Trash: it goes with the delivery.
@@ -395,7 +369,7 @@ export async function deleteDeliveryAction(
     log.error({ err: error, deliveryId }, "deleteDeliveryAction error");
     return {
       success: false,
-      error: error.message || "Failed to delete delivery.",
+      error: normalizeActionError(error, "Failed to delete delivery."),
     };
   }
 }

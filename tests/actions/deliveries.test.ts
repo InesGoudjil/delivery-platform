@@ -3,7 +3,6 @@ import {
   createDeliveryAction,
   verifyDeliveryPasscodeAction,
   updateDeliverySecurityAction,
-  archiveDeliveryAction,
 } from "@/app/actions/deliveries";
 import * as guards from "@/core/security/guards";
 import * as serverModule from "@/core/server";
@@ -403,55 +402,6 @@ describe("app/actions/deliveries", () => {
         await createDeliveryAction("ws_test", "Teaser");
         expect(daysFromNow(createdExpiry())).toBe(30);
       });
-    });
-  });
-
-  describe("archiveDeliveryAction", () => {
-    const withSilo = async (enabled: boolean, run: () => Promise<void>) => {
-      const { env } = await import("@/lib/env");
-      const previous = env.isSiloEnabled;
-      env.isSiloEnabled = enabled;
-      try {
-        await run();
-      } finally {
-        env.isSiloEnabled = previous;
-      }
-    };
-
-    it("refuses while The Silo kill switch is off, before any access check", async () => {
-      const { SILO_UNAVAILABLE_MESSAGE } = await import("@/core/providers/storage/silo-glacier.provider");
-      const accessCheck = vi.spyOn(guards, "requireDeliveryAccess");
-
-      await withSilo(false, async () => {
-        const result = await archiveDeliveryAction("del_101");
-        expect(result.error).toBe(SILO_UNAVAILABLE_MESSAGE);
-      });
-      expect(accessCheck).not.toHaveBeenCalled();
-    });
-
-    it("rejects Silo archiving if workspace plan does not allow silo archive", async () => {
-      const mockServices = {
-        subscription: {
-          isSiloArchiveAllowed: vi.fn().mockResolvedValue(false),
-        },
-        silo: {
-          archiveDelivery: vi.fn(),
-        },
-      };
-
-      vi.spyOn(guards, "requireDeliveryAccess").mockResolvedValue({
-        services: mockServices as any,
-        delivery: mockDelivery as any,
-        workspace: { id: "ws_test" } as any,
-        role: "admin",
-        user: { id: "user_1" } as any,
-      });
-
-      await withSilo(true, async () => {
-        const result = await archiveDeliveryAction("del_101");
-        expect(result.error).toContain("The Silo isn't available on your plan");
-      });
-      expect(mockServices.silo.archiveDelivery).not.toHaveBeenCalled();
     });
   });
 });

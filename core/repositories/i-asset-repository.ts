@@ -101,4 +101,6 @@ export interface IAssetVersionRepository {
   /** Versions whose raw file or streaming copy mentions this Stream UID (re-check the exact UID). */
   listByStreamUid(uid: string): Promise<AssetVersion[]>;
   delete(id: string): Promise<void>;
+  /** Deletes the version only while it's still in this state and not active. False when it wasn't. */
+  deleteUnconfirmed(id: string, state: "pending" | "failed"): Promise<boolean>;
 }

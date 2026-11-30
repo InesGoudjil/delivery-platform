@@ -1,5 +1,6 @@
 "use server";
 
+import { normalizeActionError } from "../safe-action";
 import { getServerServices } from "@/core/server";
 import { requireWorkspaceMember } from "@/core/security/guards";
 import { log, revalidateAssetPaths, cleanupPortfolioFeaturedItem } from "./helpers";
@@ -21,6 +22,9 @@ export async function permanentDeleteAssetAction(
     const asset = await services.asset.getAssetById(assetId);
     if (!asset) {
       return { success: false, error: "Asset not found." };
+    }
+    if (asset.inSilo) {
+      return { success: false, error: "This file is in The Silo. Restore its project first." };
     }
 
     // Verify workspace membership/role hierarchy (strictly admin or owner for permanent purge)
@@ -64,7 +68,7 @@ export async function permanentDeleteAssetAction(
     log.error({ err: error, assetId }, "permanentDeleteAssetAction error");
     return {
       success: false,
-      error: error.message || "Failed to permanently delete asset.",
+      error: normalizeActionError(error, "Failed to permanently delete asset."),
     };
   }
 }

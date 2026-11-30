@@ -9,8 +9,8 @@ const log = createScopedLogger({ route: "api/silo/restore-webhook" });
 
 const MIN_SECRET_LENGTH = 32;
 const PLACEHOLDER_SECRET = "your-silo-webhook-secret";
-/** Upper bound on deliveries finalized per call; each one may copy large files. */
-const MAX_DELIVERIES_PER_EVENT = 25;
+/** Upper bound on objects per call; AWS sends one event per object. */
+const MAX_OBJECTS_PER_EVENT = 25;
 
 /** SILO_WEBHOOK_SECRET, or null while it is unset, the .env.example placeholder, or too short to be safe. */
 function configuredSecret(): string | null {
@@ -57,24 +57,17 @@ function decodeS3Key(raw: unknown): string {
   }
 }
 
-interface RestoreTarget {
-  deliveryId: string;
-  workspaceId: string;
-}
-
 /**
- * Delivery and workspace ids of the archive objects in an S3 "ObjectRestore:Completed"
+ * Keys of the archive objects in an S3 "ObjectRestore:Completed"
  * notification (direct or through SNS) or an EventBridge "Object Restore Completed" event.
  * Only keys under The Silo's own prefix, in the configured archive bucket, count.
  */
-function restoreTargets(payload: any): RestoreTarget[] {
-  const targets = new Map<string, RestoreTarget>();
+function restoreTargets(payload: any): string[] {
+  const targets = new Set<string>();
   const add = (bucket: unknown, rawKey: unknown) => {
     if (typeof bucket === "string" && bucket && bucket !== env.AWS_S3_SILO_BUCKET) return;
     const parsed = parseSiloArchiveKey(decodeS3Key(rawKey));
-    if (parsed) {
-      targets.set(parsed.deliveryId, { deliveryId: parsed.deliveryId, workspaceId: parsed.workspaceId });
-    }
+    if (parsed) targets.add(parsed.key);
   };
 
   if (Array.isArray(payload?.Records)) {
@@ -90,7 +83,7 @@ function restoreTargets(payload: any): RestoreTarget[] {
     add(payload.detail?.bucket?.name, payload.detail?.object?.key);
   }
 
-  return Array.from(targets.values());
+  return Array.from(targets);
 }
 
 export async function POST(req: NextRequest) {
@@ -169,38 +162,18 @@ export async function POST(req: NextRequest) {
         message: "No Silo archive objects matched in the restore event payload.",
       });
     }
-    if (targets.length > MAX_DELIVERIES_PER_EVENT) {
-      log.warn({ count: targets.length }, "Silo restore event names more deliveries than one call handles");
+    if (targets.length > MAX_OBJECTS_PER_EVENT) {
+      log.warn({ count: targets.length }, "Silo restore event names more objects than one call handles");
     }
 
+    // The event is only a hint: the next run asks Glacier itself. Answering at once keeps SNS and
+    // EventBridge from sending it again.
     const services = await getServerAdminServices();
-    const processed: { deliveryId: string; status: string; isReady?: boolean }[] = [];
-    let failed = false;
-
-    for (const target of targets.slice(0, MAX_DELIVERIES_PER_EVENT)) {
-      try {
-        const delivery = await services.delivery.getDeliveryById(target.deliveryId);
-        if (!delivery || delivery.workspaceId.toLowerCase() !== target.workspaceId) {
-          processed.push({ deliveryId: target.deliveryId, status: "unknown_delivery" });
-          continue;
-        }
-        if (delivery.siloStatus !== "restoring") {
-          processed.push({ deliveryId: target.deliveryId, status: "not_restoring" });
-          continue;
-        }
-
-        // Re-reads the restore state of every archived file from S3; the event is only a hint.
-        const result = await services.silo.checkAndFinalizeRestore(delivery.id);
-        processed.push({ deliveryId: delivery.id, status: result.status, isReady: result.isReady });
-      } catch (err: unknown) {
-        failed = true;
-        log.error({ err, deliveryId: target.deliveryId }, "Failed to finalize Silo restore");
-        processed.push({ deliveryId: target.deliveryId, status: "error" });
-      }
+    let woken = 0;
+    for (const target of targets.slice(0, MAX_OBJECTS_PER_EVENT)) {
+      if (await services.silo.wake(target)) woken += 1;
     }
-
-    // A 5xx makes SNS / EventBridge retry; finalizing is safe to repeat.
-    return NextResponse.json({ success: !failed, processed }, { status: failed ? 500 : 200 });
+    return NextResponse.json({ success: true, woken });
   } catch (err: unknown) {
     log.error({ err }, "Unexpected error handling restore event");
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });

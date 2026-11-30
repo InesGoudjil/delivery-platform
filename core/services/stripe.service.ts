@@ -1,3 +1,4 @@
+import { SILO_MAX_TB, SILO_PRICE_CENTS } from '@/lib/billing/plan-copy';
 import Stripe from 'stripe';
 import {
   getStripeClient,
@@ -32,6 +33,18 @@ function isRealStripeId(id: string | null | undefined, prefix: 'cus' | 'sub'): i
   return typeof id === 'string' && id.startsWith(`${prefix}_`) && !/^[a-z]+_(test_)?mock/.test(id);
 }
 
+/** Add-ons are subscriptions of their own; they never move the plan. */
+export function isAddon(metadata: Stripe.Metadata | null | undefined): boolean {
+  return metadata?.type === 'storage_addon' || metadata?.type === SILO_ADDON;
+}
+const SILO_ADDON = 'silo_addon';
+
+/** What an add-on is called on invoices and in analytics; null for a plan. */
+export function addonName(metadata: Stripe.Metadata | null | undefined): string | null {
+  if (metadata?.type === SILO_ADDON) return 'The Silo';
+  return metadata?.type === 'storage_addon' ? '+1 TB Storage' : null;
+}
+
 function isResourceMissing(err: unknown): boolean {
   return (err as { code?: unknown } | null)?.code === 'resource_missing';
 }
@@ -59,6 +72,11 @@ function providerState(stripeSub: Stripe.Subscription): ProviderSubscriptionStat
 function scheduledCancellation(stripeSub: Stripe.Subscription): string | null {
   if (stripeSub.cancel_at) return isoDate(stripeSub.cancel_at);
   return stripeSub.cancel_at_period_end ? providerState(stripeSub).currentPeriodEnd : null;
+}
+
+/** Takes a scheduled cancellation back. Stripe refuses both fields at once. */
+function keepSubscription(stripeSub: Stripe.Subscription): Stripe.SubscriptionUpdateParams {
+  return stripeSub.cancel_at_period_end ? { cancel_at_period_end: false } : { cancel_at: '' };
 }
 
 /** What the billing emails say about a subscription. */
@@ -350,7 +368,7 @@ export class StripeService {
       return (
         data.find(
           (sub) =>
-            sub.metadata?.type !== 'storage_addon' &&
+            !isAddon(sub.metadata) &&
             ['active', 'trialing', 'past_due', 'unpaid', 'paused'].includes(sub.status)
         ) ?? null
       );
@@ -509,6 +527,144 @@ export class StripeService {
   }
 
   /**
+   * Buys Silo storage, or changes how much: `tb` is the new total, billed yearly. The first time
+   * goes through Checkout; after that the subscription is changed in place, once confirmed.
+   * `minimumTb`: what's archived now, which can't be sold away.
+   */
+  async setSiloStorage(
+    input: CreateStorageCheckoutSessionInput & {
+      tb: number;
+      /** What the archived projects need. */
+      minimumTb: number;
+      /** What has been restored this year needs: half of the storage, so it can't be handed back after. */
+      restoredTb?: number;
+      /** Why nothing more can be bought; lowering and renewing stay possible. */
+      refuseMore?: string;
+      confirmed?: boolean;
+    }
+  ): Promise<{ action: 'checkout'; url: string | null } | { action: 'confirm' | 'updated'; url: null; tb: number }> {
+    await this.assertCanManageBilling(
+      input.workspaceId, input.userId, 'Permission denied for this workspace. Only the owner can change Silo storage.'
+    );
+    if (!Number.isInteger(input.tb) || input.tb < 1 || input.tb > SILO_MAX_TB) {
+      throw new Error(`Choose between 1 and ${SILO_MAX_TB} TB.`);
+    }
+    if (input.tb < input.minimumTb) {
+      throw new Error(`You have more than ${input.tb} TB in The Silo. Restore or delete projects first.`);
+    }
+    const stripe = this.getStripe();
+    if (input.refuseMore && !(await this.subscriptionRepo.findByWorkspaceId(input.workspaceId))?.paymentProviderCustId) {
+      throw new Error(input.refuseMore);
+    }
+    const customer = await this.getOrCreateValidCustomer(stripe, input.workspaceId, input.userId, input.userEmail);
+    const existing = (await this.listCustomerSubscriptions(customer)).filter(
+      (sub) =>
+        sub.metadata?.type === SILO_ADDON &&
+        sub.metadata.workspace_id === input.workspaceId &&
+        !['canceled', 'incomplete_expired', 'incomplete'].includes(sub.status)
+    );
+    if (existing.length > 1) throw new Error('There is more than one Silo subscription. Contact support to change it.');
+    const current = existing[0];
+    const currentTb = current?.items.data[0]?.quantity ?? 0;
+    if (input.refuseMore && input.tb > currentTb) throw new Error(input.refuseMore);
+    if (current && input.tb < currentTb && input.tb < (input.restoredTb ?? 0)) {
+      throw new Error(
+        `You have used the free restores of ${input.restoredTb} TB this year, so you can't go below ${Math.min(currentTb, input.restoredTb!)} TB yet. You can still cancel.`
+      );
+    }
+    if (current) {
+      if (!isLiveSubscriptionStatus(current.status)) {
+        throw new Error('Your Silo storage has a payment issue. Update your payment method in the billing portal first.');
+      }
+      const item = current.items.data[0];
+      const ending = Boolean(scheduledCancellation(current));
+      if (item.quantity === input.tb && !ending) return { action: 'updated', url: null, tb: input.tb };
+      if (!input.confirmed) return { action: 'confirm', url: null, tb: input.tb };
+      await stripe.subscriptions.update(current.id, {
+        items: [{ id: item.id, quantity: input.tb }],
+        proration_behavior: input.tb > (item.quantity ?? 1) ? 'always_invoice' : 'create_prorations',
+        // More storage is given once it's paid for.
+        ...(input.tb > (item.quantity ?? 1) ? { payment_behavior: 'error_if_incomplete' as const } : {}),
+        // Buying again means keeping it. Lowering doesn't: it may still end as asked.
+        ...(ending && input.tb >= currentTb ? keepSubscription(current) : {}),
+      });
+      await this.applyAddon(current.id);
+      return { action: 'updated', url: null, tb: input.tb };
+    }
+
+    // One checkout at a time: a second page left open could be paid too.
+    const open = await stripe.checkout.sessions.list({ customer, status: 'open', limit: 100 });
+    for (const session of open.data) {
+      if (session.metadata?.type === SILO_ADDON) await stripe.checkout.sessions.expire(session.id);
+    }
+    const slug = input.workspaceSlug || (await this.workspaceRepo?.findById(input.workspaceId))?.slug || input.workspaceId;
+    const metadata = { workspace_id: input.workspaceId, workspace_slug: slug, type: SILO_ADDON, email: input.userEmail || '' };
+    const session = await stripe.checkout.sessions.create({
+      customer,
+      mode: 'subscription',
+      payment_method_types: ['card'],
+      line_items: [
+        {
+          price_data: {
+            currency: 'usd',
+            product_data: { name: 'The Silo (1 TB)', description: 'Long-term archive storage for finished projects' },
+            unit_amount: SILO_PRICE_CENTS,
+            recurring: { interval: 'year' },
+          },
+          quantity: input.tb,
+        },
+      ],
+      client_reference_id: input.workspaceId,
+      metadata: { ...metadata, user_id: input.userId },
+      subscription_data: { metadata },
+      success_url: `${input.origin}/${slug}/storage/silo?billing=success&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${input.origin}/${slug}/storage/silo`,
+    });
+    return { action: 'checkout', url: session.url };
+  }
+
+  /**
+   * Ends the Silo add-on with its paid year, or takes that back. Owners only, on any plan. While a
+   * payment is failing, the year isn't paid: cancelling ends it now, and Stripe stops collecting it.
+   */
+  async setSiloCancellation(input: {
+    workspaceId: string;
+    userId: string;
+    subscriptionId: string;
+    cancel: boolean;
+  }): Promise<{ endsAt: string | null }> {
+    await this.assertCanManageBilling(
+      input.workspaceId, input.userId, 'Permission denied for this workspace. Only the owner can change Silo storage.'
+    );
+    const stripe = this.getStripe();
+    const current = await this.retrieveSubscriptionIfExists(stripe, input.subscriptionId);
+    if (!current || current.metadata?.type !== SILO_ADDON || current.metadata.workspace_id !== input.workspaceId) {
+      throw new Error("We couldn't find your Silo subscription.");
+    }
+    if (['canceled', 'incomplete_expired'].includes(current.status)) {
+      // Our record was behind.
+      await this.applyAddon(current.id);
+      throw new Error('Your Silo storage has already ended.');
+    }
+    let endsAt: string | null = null;
+    if (!isLiveSubscriptionStatus(current.status)) {
+      if (!input.cancel) throw new Error('Your Silo storage has a payment issue. Update your payment method first.');
+      await stripe.subscriptions.cancel(current.id);
+      endsAt = new Date().toISOString();
+    } else if (input.cancel) {
+      endsAt = scheduledCancellation(current);
+      if (!endsAt) {
+        await stripe.subscriptions.update(current.id, { cancel_at_period_end: true });
+        endsAt = providerState(current).currentPeriodEnd;
+      }
+    } else if (scheduledCancellation(current)) {
+      await stripe.subscriptions.update(current.id, keepSubscription(current));
+    }
+    await this.applyAddon(current.id);
+    return { endsAt };
+  }
+
+  /**
    * Synchronizes a completed Stripe Checkout Session back into Supabase when the
    * user lands on the success URL (before or instead of the webhook).
    *
@@ -559,10 +715,10 @@ export class StripeService {
       }
 
       // Check if session is for +1 TB Storage Add-on
-      if (session.metadata?.type === 'storage_addon') {
+      if (isAddon(session.metadata)) {
         // The webhook does the same: this only makes it visible sooner.
         const result = await this.applyAddon(stripeSubId);
-        return result.applied ? { success: true, planName: '+1 TB Storage' } : { success: false };
+        return result.applied ? { success: true, planName: addonName(session.metadata)! } : { success: false };
       }
 
       const planSub = await this.retrieveSubscription(stripeSubId);
@@ -802,7 +958,7 @@ export class StripeService {
     eventSub: Stripe.Subscription,
     subscriptionService: SubscriptionService
   ): Promise<SubscriptionEventResult> {
-    if (eventSub.metadata?.type === 'storage_addon') {
+    if (isAddon(eventSub.metadata)) {
       return this.applyAddon(eventSub.id);
     }
 
@@ -854,17 +1010,21 @@ export class StripeService {
   private async applyAddon(subscriptionId: string): Promise<SubscriptionEventResult> {
     const stripeSub = await this.retrieveSubscriptionIfExists(this.getStripe(), subscriptionId);
     const workspaceId = stripeSub?.metadata?.workspace_id;
-    if (!stripeSub || !workspaceId || stripeSub.metadata?.type !== 'storage_addon') {
+    if (!stripeSub || !workspaceId || !isAddon(stripeSub.metadata)) {
       return { applied: false, reason: 'unknown_workspace' };
     }
+    const isSilo = stripeSub.metadata.type === SILO_ADDON;
     const unitGb = Math.max(0, parseInt(stripeSub.metadata.storage_gb_delta ?? '', 10) || 0);
     const quantity = stripeSub.items.data[0]?.quantity ?? 1;
     const saved = await this.addonRepo?.save({
       stripeSubscriptionId: stripeSub.id,
       workspaceId,
-      storageGb: unitGb * quantity,
+      kind: isSilo ? 'silo' : 'storage',
+      storageGb: isSilo ? 0 : unitGb * quantity,
+      siloTb: isSilo ? quantity : 0,
       status: stripeSub.status,
       currentPeriodEnd: providerState(stripeSub).currentPeriodEnd,
+      cancelAt: scheduledCancellation(stripeSub),
     });
     if (!saved) log.error({ workspaceId, subscriptionId }, 'An add-on could not be recorded: workspace_addons is missing');
     return { applied: Boolean(saved), workspaceId, reason: saved ? undefined : 'storage_addon' };
@@ -892,7 +1052,7 @@ export class StripeService {
     const workspaceId = session.client_reference_id || session.metadata?.workspace_id;
     const subscriptionId = typeof session.subscription === 'string' ? session.subscription : session.subscription?.id;
     if (!workspaceId || !subscriptionId) return { applied: false, reason: 'unknown_workspace' };
-    if (session.metadata?.type === 'storage_addon') return this.applyAddon(subscriptionId);
+    if (isAddon(session.metadata)) return this.applyAddon(subscriptionId);
 
     const stripeSub = await this.retrieveSubscriptionIfExists(this.getStripe(), subscriptionId);
     if (!stripeSub || !isLiveSubscriptionStatus(stripeSub.status)) {
@@ -946,7 +1106,7 @@ export class StripeService {
     eventSub: Stripe.Subscription,
     subscriptionService: SubscriptionService
   ): Promise<SubscriptionEventResult> {
-    if (eventSub.metadata?.type === 'storage_addon') {
+    if (isAddon(eventSub.metadata)) {
       return this.applyAddon(eventSub.id);
     }
 

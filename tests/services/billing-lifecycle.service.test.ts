@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { env } from "@/lib/env";
 import { BillingLifecycleService } from "@/core/services/billing-lifecycle.service";
 import { LIBRARY_EMAILS } from "@/core/notifications/email-library";
 import { renderLibraryEmail } from "@/core/notifications/render-email";
@@ -20,6 +21,7 @@ let sendFromPedro: any;
 let rpc: any;
 let insertError: any;
 let details: any;
+let addons: { data: any; error: any };
 let service: BillingLifecycleService;
 
 beforeEach(() => {
@@ -35,7 +37,12 @@ beforeEach(() => {
     sent.push(email);
     return { success: true };
   });
+  addons = { data: [], error: null };
   const from = () => ({
+    select: () => {
+      const query: any = { eq: () => query, in: () => query, or: async () => addons };
+      return query;
+    },
     insert: async (row: any) => {
       if (insertError) return { error: insertError };
       const key = [row.workspace_id, row.kind, row.key].join("|");
@@ -203,4 +210,117 @@ it("keeps the library's numbers", () => {
       (id) => LIBRARY_EMAILS[id].number
     )
   ).toEqual([20, 21, 22, 23, 24]);
+});
+
+describe("Silo storage that ended", () => {
+  const lapsed = (used = 5e12) => {
+    rpc.mockImplementation(async (name: string) => ({
+      data: name === "silo_overview" ? [{ workspace_id: "w", lapsed_at: at(0), used_bytes: used }] : [],
+      error: null,
+    }));
+  };
+
+  it("tells the owner at once, 30 and 7 days before it locks, and when it does: each once", async () => {
+    lapsed();
+    for (const day of [0, 1, 59, 61, 70, 84, 89, 90.1, 93, 100, 200]) await run(day);
+    expect(kinds()).toEqual(["silo-ended", "silo-ended", "silo-ended", "silo-locked"]);
+    expect(sent[0].values).toMatchObject({ silo_size: "4.5 TB", silo_link: "https://app.test/acme/storage/silo" });
+  });
+
+  it("says nothing when nothing is archived, or before the migration", async () => {
+    lapsed(0);
+    await run(1);
+    rpc.mockResolvedValue({ data: null, error: { code: "PGRST202" } });
+    await run(1);
+    expect(sent).toEqual([]);
+  });
+});
+
+describe("the paid Silo add-on", () => {
+  const addon = (extra: any = {}) => ({
+    stripe_subscription_id: "sub_silo", workspace_id: "w", silo_tb: 3, status: "active",
+    current_period_end: at(7), cancel_at: null, past_due_at: null, ...extra,
+  });
+  beforeEach(() => {
+    details = { ...details, renewalCents: 8900 };
+  });
+
+  it("reminds the owner once, a week before it renews, with the whole price", async () => {
+    addons.data = [addon()];
+    for (const day of [-1, 0, 1, 6, 8]) await run(day);
+    expect(kinds()).toEqual(["silo-renewal"]);
+    expect(sent[0].values).toMatchObject({ silo_tb: 3, amount: "$267", silo_link: "https://app.test/acme/storage/silo" });
+  });
+
+  it("doesn't remind when Stripe says it won't renew, or nothing is bought", async () => {
+    addons.data = [addon({ silo_tb: 0 })];
+    await run();
+    addons.data = [addon()];
+    details.cancelAt = at(7);
+    await run();
+    expect(sent).toEqual([]);
+  });
+
+  it("tells a failed payment once per failure", async () => {
+    addons.data = [addon({ status: "past_due", past_due_at: at(0) })];
+    await run();
+    await run(1);
+    addons.data = [addon({ status: "past_due", past_due_at: at(400) })];
+    await run(400);
+    expect(kinds()).toEqual(["silo-payment-failed", "silo-payment-failed"]);
+  });
+
+  it("confirms a cancellation once, with the day it locks", async () => {
+    addons.data = [addon({ cancel_at: "2027-06-01T00:00:00Z" })];
+    for (const day of [0, 1, 3, 300]) await run(day);
+    expect(kinds()).toEqual(["silo-cancelled"]);
+    expect(sent[0].values).toMatchObject({ end_date: "1 June 2027", lock_date: "30 August 2027" });
+  });
+
+  it.each(["42P01", "42703", "PGRST205", "57014"])("holds nothing else back when the table can't be read (%s)", async (code) => {
+    addons = { data: null, error: { code, message: "x" } };
+    subs = [failing()];
+    await run();
+    expect(kinds()).toEqual(["payment-failed"]);
+  });
+});
+
+describe("what we are told about The Silo", () => {
+  const saved = { isSiloEnabled: env.isSiloEnabled, EMAIL_REPLY_TO: env.EMAIL_REPLY_TO };
+  let beats: Record<string, any>;
+  const heartbeat: any = {
+    get: async (name: string) => beats[name] ?? null,
+    finished: async (name: string) => void (beats[name] = { lastFinishedAt: now.toISOString() }),
+  };
+  let now: Date;
+  const watch = (minutes: number) => service.watchSiloWorker(heartbeat, (now = new Date(NOW.getTime() + minutes * 60_000)));
+  beforeEach(() => {
+    Object.assign(env, { isSiloEnabled: true, EMAIL_REPLY_TO: "us@test" });
+    beats = { silo: { lastFinishedAt: NOW.toISOString() } };
+  });
+  afterEach(() => void Object.assign(env, saved));
+
+  it("says once a day that the worker has stopped", async () => {
+    for (const minutes of [1, 29, 31, 60, 1400, 31 + 1441]) await watch(minutes);
+    expect(sent.map((s) => s.to)).toEqual(["us@test", "us@test"]);
+  });
+
+  it("says it when it never ran, not while The Silo is off, and again when the email failed", async () => {
+    beats = {};
+    env.isSiloEnabled = false;
+    expect(await watch(0)).toBe(false);
+    env.isSiloEnabled = true;
+    sendFromPedro.mockResolvedValueOnce({ success: false });
+    expect(await watch(0)).toBe(false);
+    expect(await watch(1)).toBe(true);
+    expect(await watch(2)).toBe(false);
+  });
+
+  it("lists what differs from AWS", async () => {
+    const sample = [{ archive_key: "silo/a", problem: "missing", detail: "5 bytes", found_at: at(0) }];
+    expect(await service.siloCheckAlert({ open: 1, untold: 1, sample } as any)).toBe(true);
+    expect(sent[0].values.details).toBe("missing: silo/a (5 bytes)");
+    env.EMAIL_REPLY_TO = "";
+    expect(await service.siloCheckAlert({ open: 1, untold: 1, sample } as any)).toBe(false);
+  });
 });

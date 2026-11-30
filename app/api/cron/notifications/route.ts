@@ -102,6 +102,10 @@ async function run(req: NextRequest) {
       log.error({ err }, "The comparison with Stripe failed");
     });
 
+    await services.billing.watchSiloWorker(services.heartbeat).catch((err: unknown) => {
+      log.error({ err }, "Watching the Silo's worker failed");
+    });
+
     // Its own heartbeat, so Admin -> Waitlist can say whether its emails are being sent.
     await beat(() => services.heartbeat.started(HEARTBEAT_JOBS.waitlist));
     const waitlist = await services.waitlistEmail.runScheduled(origin).catch((err: unknown) => {

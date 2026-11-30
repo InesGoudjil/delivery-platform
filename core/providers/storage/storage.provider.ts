@@ -183,6 +183,9 @@ export interface IStorageProvider {
     }
   ): Promise<{ uid: string; status?: string }>;
 
+  /** Keys of a delivery's private objects: its covers, or one file's own. */
+  listDeliveryObjects?(workspaceId: string, deliveryId: string, part: { cover: true } | { assetId: string }): Promise<string[]>;
+
   /** Erases every object under the workspace's own prefixes, in both buckets. Throws on any failure. */
   deleteWorkspaceObjects?(workspaceId: string): Promise<number>;
 }

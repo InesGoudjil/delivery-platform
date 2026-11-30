@@ -1,3 +1,4 @@
+import { IN_SILO_MESSAGE, isInSilo } from "@/core/entities/delivery";
 import { cookies } from "next/headers";
 import { getServerAdminServices, getServerServices } from "@/core/server";
 import type { Delivery } from "@/core/entities/delivery";
@@ -76,6 +77,7 @@ export async function resolveDeliveryActor(
   if (shareToken) {
     const room = await requireClientRoom(shareToken, need);
     if (room.member) {
+      if (need !== "view" && isInSilo(room.delivery)) throw new Error(IN_SILO_MESSAGE);
       if (!hasMinRole(room.member.role, memberMinRole)) {
         throw new Error(`Forbidden: Requires at least "${memberMinRole}" role permissions.`);
       }
@@ -103,6 +105,8 @@ export async function resolveDeliveryActor(
   const deliveryId = input.deliveryId?.trim();
   if (!deliveryId) throw new Error("Delivery not found.");
   const ctx = await requireDeliveryAccess(deliveryId, memberMinRole);
+  // From the studio's own pages. In the client room a member may still look.
+  if (need !== "view" && isInSilo(ctx.delivery)) throw new Error(IN_SILO_MESSAGE);
   return {
     kind: "member",
     delivery: ctx.delivery,

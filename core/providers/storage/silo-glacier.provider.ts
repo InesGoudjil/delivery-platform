@@ -7,6 +7,7 @@ import {
   AbortMultipartUploadCommand,
   RestoreObjectCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
   GetObjectCommand,
   DeleteObjectCommand,
 } from "@aws-sdk/client-s3";
@@ -37,6 +38,12 @@ export interface SiloRestoreStatusResult {
   inProgress: boolean;
   expiryDate?: Date;
   status: "ready" | "restoring" | "archived" | "not_found";
+}
+
+export interface SiloListedObject {
+  key: string;
+  sizeBytes: number;
+  storageClass: string;
 }
 
 /** What the archive bucket reports for a stored object (HeadObject). */
@@ -113,6 +120,9 @@ export interface ISiloStorageProvider {
    * Permanently deletes an object from the S3 Silo archive.
    */
   deleteArchiveObject(key: string): Promise<void>;
+
+  /** The bucket's objects after a key, in byte order, a thousand at most. */
+  listArchive(after: string): Promise<{ objects: SiloListedObject[]; more: boolean }>;
 }
 
 export interface AwsSiloGlacierConfig {
@@ -121,6 +131,8 @@ export interface AwsSiloGlacierConfig {
   secretAccessKey: string;
   bucket: string;
   storageClass?: GlacierStorageClass;
+  /** An AWS emulator on this machine. Empty: real AWS. */
+  endpoint?: string;
 }
 
 export class AwsSiloGlacierProvider implements ISiloStorageProvider {
@@ -138,6 +150,7 @@ export class AwsSiloGlacierProvider implements ISiloStorageProvider {
 
     this.s3Client = new S3Client({
       region: config.region || "us-east-1",
+      ...(config.endpoint ? { endpoint: config.endpoint, forcePathStyle: true } : {}),
       credentials: {
         accessKeyId: config.accessKeyId,
         secretAccessKey: config.secretAccessKey,
@@ -208,17 +221,22 @@ export class AwsSiloGlacierProvider implements ISiloStorageProvider {
     const PART_SIZE = Math.max(10 * 1024 * 1024, Math.ceil((params.contentLength ?? 0) / 9000));
     let partNumber = 1;
     let totalBytes = 0;
-    let buffer = Buffer.alloc(0);
+    // Chunks are joined once per part: joining on every chunk copies gigabytes for a large file.
+    let chunks: Buffer[] = [];
+    let buffered = 0;
 
     try {
       for await (const rawChunk of params.stream) {
         const chunk = Buffer.isBuffer(rawChunk) ? rawChunk : Buffer.from(rawChunk);
-        buffer = Buffer.concat([buffer, chunk]);
+        chunks.push(chunk);
+        buffered += chunk.length;
         totalBytes += chunk.length;
 
-        while (buffer.length >= PART_SIZE) {
-          const partBuffer = buffer.subarray(0, PART_SIZE);
-          buffer = buffer.subarray(PART_SIZE);
+        while (buffered >= PART_SIZE) {
+          const joined = Buffer.concat(chunks);
+          const partBuffer = joined.subarray(0, PART_SIZE);
+          chunks = [joined.subarray(PART_SIZE)];
+          buffered = chunks[0].length;
 
           const partRes = await this.s3Client.send(
             new UploadPartCommand({
@@ -240,6 +258,7 @@ export class AwsSiloGlacierProvider implements ISiloStorageProvider {
       }
 
       // Flush remaining bytes or single empty part
+      const buffer = Buffer.concat(chunks);
       if (buffer.length > 0 || parts.length === 0) {
         const partRes = await this.s3Client.send(
           new UploadPartCommand({
@@ -299,7 +318,7 @@ export class AwsSiloGlacierProvider implements ISiloStorageProvider {
     const cleanKey = params.key.replace(/^\/+/, "");
 
     try {
-      await this.s3Client.send(
+      const res = await this.s3Client.send(
         new RestoreObjectCommand({
           Bucket: this.bucket,
           Key: cleanKey,
@@ -312,6 +331,11 @@ export class AwsSiloGlacierProvider implements ISiloStorageProvider {
           },
         })
       );
+
+      // 202: thawing now. 200: still thawed from before, only for longer. No event follows that one.
+      if (res.$metadata.httpStatusCode === 200) {
+        return { status: "already_restored", estimatedHours: 0, tier };
+      }
 
       return {
         status: "in_progress",
@@ -469,6 +493,16 @@ export class AwsSiloGlacierProvider implements ISiloStorageProvider {
       })
     );
   }
+
+  async listArchive(after: string): Promise<{ objects: SiloListedObject[]; more: boolean }> {
+    const page = await this.s3Client.send(
+      new ListObjectsV2Command({ Bucket: this.bucket, Prefix: "silo/", StartAfter: after || undefined })
+    );
+    return {
+      objects: (page.Contents ?? []).map((o) => ({ key: o.Key!, sizeBytes: o.Size ?? 0, storageClass: o.StorageClass ?? "STANDARD" })),
+      more: page.IsTruncated === true,
+    };
+  }
 }
 
 /**
@@ -605,6 +639,14 @@ export class MockSiloGlacierProvider implements ISiloStorageProvider {
     const cleanKey = key.replace(/^\/+/, "");
     this.mockStore.delete(cleanKey);
   }
+
+  async listArchive(after: string): Promise<{ objects: SiloListedObject[]; more: boolean }> {
+    const keys = [...this.mockStore.keys()].filter((key) => key > after).sort();
+    return {
+      objects: keys.slice(0, 1000).map((key) => ({ key, sizeBytes: this.mockStore.get(key)!.buffer.length, storageClass: "DEEP_ARCHIVE" })),
+      more: keys.length > 1000,
+    };
+  }
 }
 
 /**
@@ -651,6 +693,10 @@ export class UnavailableSiloProvider implements ISiloStorageProvider {
   async deleteArchiveObject(): Promise<void> {
     return this.fail();
   }
+
+  async listArchive(): Promise<{ objects: SiloListedObject[]; more: boolean }> {
+    return this.fail();
+  }
 }
 
 let reportedMisconfiguration = false;
@@ -681,6 +727,7 @@ export class SiloProviderFactory {
         accessKeyId: env.AWS_ACCESS_KEY_ID,
         secretAccessKey: env.AWS_SECRET_ACCESS_KEY,
         bucket: env.AWS_S3_SILO_BUCKET,
+        endpoint: env.AWS_SILO_ENDPOINT,
         storageClass: (env.AWS_SILO_STORAGE_CLASS as GlacierStorageClass) || "DEEP_ARCHIVE",
       });
     }

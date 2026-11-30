@@ -1,159 +1,110 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import * as siloActions from "@/app/actions/silo";
-import { restoreDeliveryFromSiloAction, checkDeliverySiloStatusAction } from "@/app/actions/silo";
-import { archiveDeliveryAction } from "@/app/actions/deliveries/manage-delivery";
+import {
+  archiveDeliveryAction, checkSiloArchiveAction, checkSiloRestoreAction, deleteArchivedDeliveryAction, restoreDeliveryFromSiloAction,
+  setSiloCancellationAction,
+} from "@/app/actions/silo";
 import * as guards from "@/core/security/guards";
-import * as serverModule from "@/core/server";
 import { SILO_UNAVAILABLE_MESSAGE } from "@/core/providers/storage/silo-glacier.provider";
 import { env } from "@/lib/env";
 
 const DELIVERY = { id: "del_1", workspaceId: "ws_1", title: "Spot", siloStatus: "archived" };
+const wasEnabled = env.isSiloEnabled;
+let services: any;
 
-describe("app/actions/silo", () => {
-  const siloWasEnabled = env.isSiloEnabled;
-  let userServices: any;
-  let adminServices: any;
+beforeEach(() => {
+  vi.restoreAllMocks();
+  env.isSiloEnabled = true;
+  services = {
+    subscription: {
+      isSiloArchiveAllowed: vi.fn().mockResolvedValue(true),
+      getEntitlements: vi.fn().mockResolvedValue({ limits: { storageBytesMax: 1000 } }),
+    },
+    silo: {
+      precheck: vi.fn().mockResolvedValue({ bytes: 5, files: 1, problems: [] }),
+      usage: vi.fn().mockResolvedValue({ capacityBytes: 10, usedBytes: 4, reservedBytes: 1, allowanceBytes: 5, restoredBytes: 2 }),
+      list: vi.fn().mockResolvedValue([{ delivery_id: "del_1", bytes: "7" }]),
+      requestArchive: vi.fn().mockResolvedValue({ ok: true }),
+      requestRestore: vi.fn().mockResolvedValue({ ok: true }),
+      deleteArchived: vi.fn().mockResolvedValue(true),
+    },
+  };
+  vi.spyOn(guards, "requireDeliveryAccess").mockResolvedValue({
+    services, delivery: DELIVERY as any, workspace: { id: "ws_1" } as any, role: "admin", user: { id: "user_1" } as any,
+  });
+});
+afterEach(() => {
+  env.isSiloEnabled = wasEnabled;
+});
 
+const ALL: [string, () => Promise<any>][] = [
+  ["check an archive", () => checkSiloArchiveAction("del_1")],
+  ["archive", () => archiveDeliveryAction("del_1")],
+  ["check a restore", () => checkSiloRestoreAction("del_1")],
+  ["restore", () => restoreDeliveryFromSiloAction("del_1")],
+  ["delete", () => deleteArchivedDeliveryAction("del_1", "Spot")],
+];
+
+describe.each(ALL)("%s", (_name, run) => {
+  it("touches nothing while The Silo is off", async () => {
+    env.isSiloEnabled = false;
+    expect(await run()).toEqual({ success: false, error: SILO_UNAVAILABLE_MESSAGE });
+    expect(guards.requireDeliveryAccess).not.toHaveBeenCalled();
+  });
+
+  it("needs a workspace admin", async () => {
+    await run();
+    expect(guards.requireDeliveryAccess).toHaveBeenCalledWith("del_1", "admin");
+    vi.clearAllMocks();
+    vi.mocked(guards.requireDeliveryAccess).mockRejectedValue(new Error("Forbidden"));
+    expect((await run()).success).toBe(false);
+    for (const fn of Object.values(services.silo) as any[]) expect(fn).not.toHaveBeenCalled();
+  });
+});
+
+it("archives only on a plan with The Silo, but restores and deletes on any", async () => {
+  services.subscription.isSiloArchiveAllowed.mockResolvedValue(false);
+  expect((await archiveDeliveryAction("del_1")).error).toContain("isn't available on your plan");
+  expect((await checkSiloArchiveAction("del_1")).success).toBe(false);
+  expect(services.silo.requestArchive).not.toHaveBeenCalled();
+  expect((await restoreDeliveryFromSiloAction("del_1")).success).toBe(true);
+  expect((await deleteArchivedDeliveryAction("del_1", "Spot")).success).toBe(true);
+  expect(services.silo.deleteArchived).toHaveBeenCalledWith("del_1", "user_1");
+});
+
+it("restores within the plan's own storage", async () => {
+  await restoreDeliveryFromSiloAction("del_1");
+  expect(services.silo.requestRestore).toHaveBeenCalledWith("del_1", "user_1", 1000);
+});
+
+it("passes on why something was refused", async () => {
+  services.silo.requestArchive.mockResolvedValue({ ok: false, error: "No." });
+  expect(await archiveDeliveryAction("del_1")).toEqual({ success: false, error: "No." });
+});
+
+it.each(["", "spot", "Spot 2", undefined as any])("deletes nothing when %s is typed instead of the name", async (typed) => {
+  expect((await deleteArchivedDeliveryAction("del_1", typed)).success).toBe(false);
+  expect(services.silo.deleteArchived).not.toHaveBeenCalled();
+});
+
+describe("cancelling the add-on", () => {
   beforeEach(() => {
-    vi.restoreAllMocks();
-    env.isSiloEnabled = true;
-
-    userServices = {
-      subscription: { isSiloArchiveAllowed: vi.fn().mockResolvedValue(true) },
-      silo: {
-        archiveDelivery: vi.fn().mockResolvedValue({ success: true }),
-        requestRestoreDelivery: vi.fn().mockResolvedValue({
-          success: true,
-          deliveryId: DELIVERY.id,
-          status: "restoring",
-          tier: "Bulk",
-          estimatedHours: 48,
-        }),
-        checkAndFinalizeRestore: vi.fn(),
-      },
-      delivery: { getDeliveryById: vi.fn().mockResolvedValue(DELIVERY) },
-    };
-    adminServices = {
-      silo: {
-        checkAndFinalizeRestore: vi.fn().mockResolvedValue({
-          deliveryId: DELIVERY.id,
-          isReady: false,
-          status: "restoring",
-          thawedVersionsCount: 1,
-          totalVersionsCount: 2,
-        }),
-      },
-    };
-
-    vi.spyOn(guards, "requireDeliveryAccess").mockResolvedValue({
-      services: userServices,
-      delivery: DELIVERY as any,
-      workspace: { id: "ws_1", slug: "studio" } as any,
-      role: "admin",
-      user: { id: "user_1" } as any,
-    });
-    vi.spyOn(serverModule, "getServerAdminServices").mockResolvedValue(adminServices);
-    vi.spyOn(serverModule, "getServerServices").mockResolvedValue(userServices);
+    services.silo.billing = vi.fn().mockResolvedValue({ grantedTb: null, paid: { subscriptionId: "sub_silo" } });
+    services.stripe = { setSiloCancellation: vi.fn().mockResolvedValue({ endsAt: "2027-01-01" }) };
+    services.subscription.isSiloArchiveAllowed.mockResolvedValue(false);
+    vi.spyOn(guards, "requireWorkspaceMember").mockResolvedValue({ services, user: { id: "user_1" }, role: "owner" } as any);
   });
 
-  afterEach(() => {
-    env.isSiloEnabled = siloWasEnabled;
+  it("works on any plan, with the subscription we have on record", async () => {
+    expect(await setSiloCancellationAction("ws_1", true)).toEqual({ success: true, endsAt: "2027-01-01" });
+    expect(guards.requireWorkspaceMember).toHaveBeenCalledWith("ws_1", "owner");
+    expect(services.stripe.setSiloCancellation).toHaveBeenCalledWith({ workspaceId: "ws_1", userId: "user_1", subscriptionId: "sub_silo", cancel: true });
   });
 
-  it("exports only the guarded restore and status actions (the unused duplicates are gone)", () => {
-    expect(Object.keys(siloActions).sort()).toEqual(["checkDeliverySiloStatusAction", "restoreDeliveryFromSiloAction"]);
-  });
-
-  describe("while The Silo is switched off", () => {
-    it("refuses archive, restore and status checks before touching anything", async () => {
-      env.isSiloEnabled = false;
-
-      expect(await archiveDeliveryAction(DELIVERY.id)).toEqual({ error: SILO_UNAVAILABLE_MESSAGE });
-      expect(await restoreDeliveryFromSiloAction(DELIVERY.id, "Bulk")).toEqual({
-        success: false,
-        error: SILO_UNAVAILABLE_MESSAGE,
-      });
-      expect(await checkDeliverySiloStatusAction(DELIVERY.id)).toEqual({
-        success: false,
-        error: SILO_UNAVAILABLE_MESSAGE,
-      });
-
-      expect(guards.requireDeliveryAccess).not.toHaveBeenCalled();
-      expect(serverModule.getServerAdminServices).not.toHaveBeenCalled();
-      expect(userServices.silo.archiveDelivery).not.toHaveBeenCalled();
-      expect(userServices.silo.requestRestoreDelivery).not.toHaveBeenCalled();
-      expect(adminServices.silo.checkAndFinalizeRestore).not.toHaveBeenCalled();
-    });
-  });
-
-  describe("restoreDeliveryFromSiloAction", () => {
-    it("requires workspace admin access and a plan with The Silo", async () => {
-      const result = await restoreDeliveryFromSiloAction(DELIVERY.id, "Standard");
-
-      expect(guards.requireDeliveryAccess).toHaveBeenCalledWith(DELIVERY.id, "admin");
-      expect(userServices.subscription.isSiloArchiveAllowed).toHaveBeenCalledWith("ws_1");
-      expect(userServices.silo.requestRestoreDelivery).toHaveBeenCalledWith(DELIVERY.id, "Standard", 7);
-      expect(result).toMatchObject({ success: true, status: "restoring", deliveryId: DELIVERY.id });
-    });
-
-    it("refuses when the plan does not include The Silo", async () => {
-      userServices.subscription.isSiloArchiveAllowed.mockResolvedValue(false);
-
-      const result = await restoreDeliveryFromSiloAction(DELIVERY.id);
-
-      expect(result.success).toBe(false);
-      expect(result.error).toContain("isn't available on your plan");
-      expect(userServices.silo.requestRestoreDelivery).not.toHaveBeenCalled();
-    });
-
-    it("refuses callers below admin", async () => {
-      vi.mocked(guards.requireDeliveryAccess).mockRejectedValue(
-        new Error('Forbidden: Requires at least "admin" role permissions.')
-      );
-
-      const result = await restoreDeliveryFromSiloAction(DELIVERY.id);
-
-      expect(result).toEqual({ success: false, error: 'Forbidden: Requires at least "admin" role permissions.' });
-      expect(userServices.silo.requestRestoreDelivery).not.toHaveBeenCalled();
-    });
-
-    it("rejects the Expedited tier, which Deep Archive does not offer", async () => {
-      const result = await restoreDeliveryFromSiloAction(DELIVERY.id, "Expedited" as any);
-
-      expect(result.success).toBe(false);
-      expect(guards.requireDeliveryAccess).not.toHaveBeenCalled();
-    });
-  });
-
-  describe("checkDeliverySiloStatusAction", () => {
-    it("requires viewer access and finalizes with the service role", async () => {
-      const result = await checkDeliverySiloStatusAction(DELIVERY.id);
-
-      expect(guards.requireDeliveryAccess).toHaveBeenCalledWith(DELIVERY.id, "viewer");
-      expect(adminServices.silo.checkAndFinalizeRestore).toHaveBeenCalledWith(DELIVERY.id);
-      expect(userServices.silo.checkAndFinalizeRestore).not.toHaveBeenCalled();
-      expect(result).toMatchObject({ success: true, isReady: false, thawedVersionsCount: 1, totalVersionsCount: 2 });
-    });
-
-    it("does nothing for callers without access to the delivery", async () => {
-      vi.mocked(guards.requireDeliveryAccess).mockRejectedValue(
-        new Error("Forbidden: You do not have access to this workspace.")
-      );
-
-      const result = await checkDeliverySiloStatusAction(DELIVERY.id);
-
-      expect(result.success).toBe(false);
-      expect(serverModule.getServerAdminServices).not.toHaveBeenCalled();
-      expect(adminServices.silo.checkAndFinalizeRestore).not.toHaveBeenCalled();
-    });
-  });
-
-  describe("archiveDeliveryAction", () => {
-    it("requires workspace admin access before archiving", async () => {
-      await archiveDeliveryAction(DELIVERY.id);
-
-      expect(guards.requireDeliveryAccess).toHaveBeenCalledWith(DELIVERY.id, "admin");
-      expect(userServices.silo.archiveDelivery).toHaveBeenCalledWith(DELIVERY.id, { userId: "user_1" });
-    });
+  it("does nothing for others, or where nothing is paid", async () => {
+    vi.mocked(guards.requireWorkspaceMember).mockRejectedValueOnce(new Error("Forbidden"));
+    expect((await setSiloCancellationAction("ws_1", true)).success).toBe(false);
+    services.silo.billing.mockResolvedValue({ grantedTb: 2, paid: null });
+    expect((await setSiloCancellationAction("ws_1", true)).success).toBe(false);
+    expect(services.stripe.setSiloCancellation).not.toHaveBeenCalled();
   });
 });

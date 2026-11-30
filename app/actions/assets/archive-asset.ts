@@ -1,5 +1,6 @@
 "use server";
 
+import { normalizeActionError } from "../safe-action";
 import { getServerServices } from "@/core/server";
 import { requireWorkspaceMember } from "@/core/security/guards";
 import { deleteAssetOptionsSchema, safeValidate } from "@/lib/validations";
@@ -51,7 +52,7 @@ export async function deleteAssetAction(
     log.error({ err: error, assetId }, "deleteAssetAction error");
     return {
       success: false,
-      error: error.message || "Failed to move asset to trash.",
+      error: normalizeActionError(error, "Failed to move asset to trash."),
     };
   }
 }

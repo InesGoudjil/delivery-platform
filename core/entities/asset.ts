@@ -9,6 +9,8 @@ export interface Asset {
   type: AssetType;
   sortOrder: number;
   isArchived: boolean;
+  /** In The Silo: archived too, but not in Trash. */
+  inSilo?: boolean;
   isApproved: boolean;
   /** A standalone piece on the public portfolio (explicit; "not in a delivery" doesn't mean public). */
   isPortfolio: boolean;

@@ -1,12 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { IStorageProvider } from '@/core/providers/storage/storage.provider';
-import type { ISiloStorageProvider } from '@/core/providers/storage/silo-glacier.provider';
 import type { ISubscriptionRepository } from '@/core/repositories/subscription.repository';
 import { isUnknownColumn } from '@/lib/db-errors';
 import { isUuid, parseStoredMedia } from '@/lib/storage/keys';
 import { createScopedLogger } from '@/lib/logger';
 import type { AssetUploadService } from './asset-upload.service';
-import { isSiloKeyInWorkspace } from './silo.service';
+import type { SiloService } from './silo.service';
 import type { StripeService } from './stripe.service';
 
 const log = createScopedLogger({ service: 'WorkspaceDeletionService' });
@@ -20,7 +19,7 @@ export interface WorkspaceDeletionDeps {
   subscriptions: ISubscriptionRepository;
   upload: Pick<AssetUploadService, 'deleteStoredFiles'>;
   storage: IStorageProvider;
-  silo: ISiloStorageProvider;
+  silo: Pick<SiloService, 'eraseWorkspace'>;
   /** WORKSPACE_PURGE_ENABLED: nothing is erased for good while it's off. */
   purgeEnabled: boolean;
 }
@@ -97,6 +96,9 @@ export class WorkspaceDeletionService {
     // Once more: something may have been bought through a checkout page left open.
     await this.deps.stripe.cancelAllForWorkspace(workspaceId);
 
+    // Glacier first: its rows don't go with the workspace, but nothing may be left to pay for.
+    if (!(await silo.eraseWorkspace(workspaceId))) return false;
+
     const { data: assets, error } = await supabase
       .from('assets')
       .select('id, workspace_id')
@@ -114,13 +116,7 @@ export class WorkspaceDeletionService {
         rawFileUrl: v.raw_file_url,
         hlsManifestUrl: v.hls_manifest_url,
         thumbnailUrl: v.thumbnail_url,
-        siloArchiveKey: v.silo_archive_key ?? null,
       }));
-      for (const { siloArchiveKey } of versions) {
-        if (!siloArchiveKey || !isSiloKeyInWorkspace(siloArchiveKey, workspaceId)) continue;
-        if (!silo.isConfigured()) throw new Error("The Silo isn't configured, so its copies can't be erased");
-        await silo.deleteArchiveObject(siloArchiveKey);
-      }
       await upload.deleteStoredFiles({ id: asset.id, workspaceId } as any, versions as any);
       // It doesn't throw: make sure the Stream copies are gone before their ids are.
       for (const version of versions) {

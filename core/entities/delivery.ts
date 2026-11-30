@@ -1,5 +1,5 @@
 export type DeliveryStatus = "draft" | "in_review" | "approved" | "archived";
-export type SiloStatus = "archived" | "restoring" | "restored";
+export type SiloStatus = "archiving" | "archived" | "restoring" | "restored";
 
 export interface DeliveryAppearanceSettings {
   cardSize: "S" | "M" | "L";
@@ -73,6 +73,16 @@ export interface CreateDeliveryDTO {
 export function countsAsRoom(delivery: Pick<Delivery, "status" | "isRecovery">): boolean {
   if (delivery.status === "archived") return false;
   return !(delivery.isRecovery && delivery.status === "draft");
+}
+
+export const IN_SILO_MESSAGE = "This project is in The Silo. Restore it before changing it.";
+
+export const IN_SILO_LINK_MESSAGE = "This project is in The Silo, so its client link is closed. Restore it before sharing it.";
+
+/** In The Silo or on its way in or out: its files and status can't change (the database refuses too). */
+export function isInSilo(delivery: Pick<Delivery, "siloStatus"> | null | undefined): boolean {
+  const status = delivery?.siloStatus;
+  return status === "archiving" || status === "archived" || status === "restoring";
 }
 
 /** What the client link allows. Parts depend on the plan, so only the server writes these. */

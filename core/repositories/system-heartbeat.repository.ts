@@ -10,6 +10,10 @@ export const HEARTBEAT_JOBS = {
   billing: "billing",
   /** The nightly comparison with Stripe. */
   stripeCheck: "stripe-check",
+  /** /api/cron/silo: archives, restores and deletions. */
+  silo: "silo",
+  /** When we were last told that the Silo's worker has stopped. */
+  siloWatch: "silo-watch",
 } as const;
 
 export interface SystemHeartbeat {

@@ -46,14 +46,7 @@ describe("POST /api/silo/restore-webhook", () => {
     env.SILO_WEBHOOK_SECRET = SECRET;
     env.AWS_S3_SILO_BUCKET = "silo-test-bucket";
 
-    adminServices = {
-      delivery: {
-        getDeliveryById: vi.fn().mockResolvedValue({ id: DELIVERY, workspaceId: WS, siloStatus: "restoring" }),
-      },
-      silo: {
-        checkAndFinalizeRestore: vi.fn().mockResolvedValue({ deliveryId: DELIVERY, isReady: true, status: "ready" }),
-      },
-    };
+    adminServices = { silo: { wake: vi.fn().mockResolvedValue(true) } };
     vi.spyOn(serverModule, "getServerAdminServices").mockResolvedValue(adminServices);
   });
 
@@ -76,7 +69,7 @@ describe("POST /api/silo/restore-webhook", () => {
       const res = await POST(request(restoreEvent(archiveKey()), { authorization: `Bearer ${configured}` }));
       expect(res.status).toBe(503);
     }
-    expect(adminServices.silo.checkAndFinalizeRestore).not.toHaveBeenCalled();
+    expect(adminServices.silo.wake).not.toHaveBeenCalled();
   });
 
   it("rejects a missing or wrong secret, and a secret in the query string", async () => {
@@ -90,41 +83,28 @@ describe("POST /api/silo/restore-webhook", () => {
       const res = await POST(request(restoreEvent(archiveKey()), headers, url));
       expect(res.status).toBe(401);
     }
-    expect(adminServices.silo.checkAndFinalizeRestore).not.toHaveBeenCalled();
+    expect(adminServices.silo.wake).not.toHaveBeenCalled();
   });
 
-  it("finalizes the delivery named by an archive object key (Bearer, X-Silo-Secret or Basic auth)", async () => {
+  it("wakes the job of the delivery named by an archive object key (Bearer, X-Silo-Secret or Basic auth)", async () => {
     const basic = `Basic ${Buffer.from(`sns:${SECRET}`).toString("base64")}`;
     for (const headers of [{ authorization: `Bearer ${SECRET}` }, { "x-silo-secret": SECRET }, { authorization: basic }]) {
       const res = await POST(request(restoreEvent(archiveKey()), headers));
       expect(res.status).toBe(200);
     }
 
-    expect(adminServices.delivery.getDeliveryById).toHaveBeenCalledWith(DELIVERY);
-    expect(adminServices.silo.checkAndFinalizeRestore).toHaveBeenCalledTimes(3);
-    expect(adminServices.silo.checkAndFinalizeRestore).toHaveBeenCalledWith(DELIVERY);
+    expect(adminServices.silo.wake.mock.calls).toEqual([[archiveKey()], [archiveKey()], [archiveKey()]]);
   });
 
-  it("ignores a free-form deliveryId, other buckets, and keys that do not match the delivery's workspace", async () => {
+  it("ignores a free-form deliveryId, and other buckets", async () => {
     const auth = { authorization: `Bearer ${SECRET}` };
 
     expect((await POST(request({ deliveryId: DELIVERY }, auth))).status).toBe(200);
     expect((await POST(request(restoreEvent(archiveKey(), "someone-elses-bucket"), auth))).status).toBe(200);
-    expect(adminServices.delivery.getDeliveryById).not.toHaveBeenCalled();
+    expect(adminServices.silo.wake).not.toHaveBeenCalled();
 
-    const res = await POST(request(restoreEvent(archiveKey(OTHER_WS)), auth));
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ processed: [{ deliveryId: DELIVERY, status: "unknown_delivery" }] });
-
-    expect(adminServices.silo.checkAndFinalizeRestore).not.toHaveBeenCalled();
-  });
-
-  it("leaves deliveries that are not restoring alone", async () => {
-    adminServices.delivery.getDeliveryById.mockResolvedValue({ id: DELIVERY, workspaceId: WS, siloStatus: "archived" });
-
-    const res = await POST(request(restoreEvent(archiveKey()), { authorization: `Bearer ${SECRET}` }));
-
-    expect(res.status).toBe(200);
-    expect(adminServices.silo.checkAndFinalizeRestore).not.toHaveBeenCalled();
+    // The key names the object; the database knows which job it belongs to.
+    await POST(request(restoreEvent(archiveKey(OTHER_WS)), auth));
+    expect(adminServices.silo.wake).toHaveBeenCalledWith(archiveKey(OTHER_WS));
   });
 });

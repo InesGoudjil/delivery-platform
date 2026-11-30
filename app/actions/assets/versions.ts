@@ -1,5 +1,6 @@
 "use server";
 
+import { normalizeActionError } from "../safe-action";
 import { getServerServices } from "@/core/server";
 import { requireWorkspaceMember } from "@/core/security/guards";
 import { log, revalidateAssetPaths } from "./helpers";
@@ -51,7 +52,7 @@ export async function setActiveVersionAction(
     log.error({ err: error, assetId, versionId }, "setActiveVersionAction error");
     return {
       success: false,
-      error: error.message || "Failed to set active version.",
+      error: normalizeActionError(error, "Failed to set active version."),
     };
   }
 }

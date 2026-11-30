@@ -117,6 +117,170 @@ describe("StripeService", () => {
     });
   });
 
+  describe("the Silo add-on", () => {
+    const siloSub = (extra: Record<string, any> = {}) => ({
+      id: "sub_silo", status: "active", customer: "cus_1", cancel_at_period_end: false,
+      metadata: { type: "silo_addon", workspace_id: "ws_1" },
+      items: { data: [{ id: "si_1", quantity: 2, current_period_end: 1900000000 }] },
+      ...extra,
+    });
+    const buy = (extra: Record<string, any> = {}) =>
+      service.setSiloStorage({ workspaceId: "ws_1", userId: "owner_1", origin: "https://app.test", tb: 3, minimumTb: 0, ...extra });
+
+    beforeEach(() => {
+      stripe.checkout.sessions.list = vi.fn().mockResolvedValue({ data: [{ id: "cs_old", metadata: { type: "silo_addon" } }, { id: "cs_plan", metadata: {} }] });
+      stripe.checkout.sessions.expire = vi.fn();
+      stripe.checkout.sessions.create = vi.fn().mockResolvedValue({ url: "https://stripe.test/pay" });
+      stripe.subscriptions.update = vi.fn();
+      stripe.subscriptions.retrieve.mockResolvedValue(siloSub());
+    });
+
+    it("is for the owner only", async () => {
+      await expect(buy({ userId: "someone" })).rejects.toThrow(/Only the owner/);
+      expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
+    });
+
+    it.each([0, 51, 1.5])("refuses %s TB", async (tb) => {
+      await expect(buy({ tb })).rejects.toThrow(/between 1 and 50/);
+    });
+
+    it("is bought per TB, yearly, at $89, with one checkout open at a time", async () => {
+      expect(await buy()).toEqual({ action: "checkout", url: "https://stripe.test/pay" });
+      expect(stripe.checkout.sessions.expire.mock.calls).toEqual([["cs_old"]]);
+      const [session] = stripe.checkout.sessions.create.mock.calls[0];
+      expect(session.line_items[0]).toMatchObject({ quantity: 3, price_data: { unit_amount: 8900, currency: "usd", recurring: { interval: "year" } } });
+      expect(session.subscription_data.metadata).toMatchObject({ type: "silo_addon", workspace_id: "ws_1" });
+      expect(session).not.toHaveProperty("discounts");
+    });
+
+    it("changes the subscription it has, once confirmed, and never opens a second one", async () => {
+      stripe.subscriptions.list.mockResolvedValue({ data: [siloSub()] });
+      expect(await buy()).toMatchObject({ action: "confirm" });
+      expect(stripe.subscriptions.update).not.toHaveBeenCalled();
+      expect(await buy({ confirmed: true })).toMatchObject({ action: "updated" });
+      expect(stripe.subscriptions.update).toHaveBeenCalledWith("sub_silo", expect.objectContaining({
+        items: [{ id: "si_1", quantity: 3 }], payment_behavior: "error_if_incomplete", proration_behavior: "always_invoice",
+      }));
+      expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
+    });
+
+    it("gives no more storage when the card is declined", async () => {
+      stripe.subscriptions.list.mockResolvedValue({ data: [siloSub()] });
+      stripe.subscriptions.update.mockRejectedValue(new Error("declined"));
+      await expect(buy({ confirmed: true })).rejects.toThrow("declined");
+      expect(addonRepo.save).not.toHaveBeenCalled();
+    });
+
+    it("can't be lowered below what's archived", async () => {
+      stripe.subscriptions.list.mockResolvedValue({ data: [siloSub()] });
+      await expect(buy({ tb: 1, minimumTb: 2, confirmed: true })).rejects.toThrow(/Restore or delete/);
+    });
+
+    it.each(["past_due", "unpaid"])("isn't changed or bought twice while it's %s", async (status) => {
+      stripe.subscriptions.list.mockResolvedValue({ data: [siloSub({ status })] });
+      await expect(buy({ confirmed: true })).rejects.toThrow(/payment issue/);
+      expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
+    });
+
+    it("can't be handed back after its restores were used, though it can stay or grow", async () => {
+      stripe.subscriptions.list.mockResolvedValue({ data: [siloSub({ items: { data: [{ id: "si_1", quantity: 4 }] } })] });
+      await expect(buy({ tb: 1, restoredTb: 3, confirmed: true })).rejects.toThrow(/below 3 TB/);
+      expect(stripe.subscriptions.update).not.toHaveBeenCalled();
+      expect(await buy({ tb: 3, restoredTb: 3, confirmed: true })).toMatchObject({ action: "updated" });
+      // More restored than bought (storage we gave once): growing stays possible.
+      expect(await buy({ tb: 5, restoredTb: 9, confirmed: true })).toMatchObject({ action: "updated" });
+    });
+
+    it("can be lowered where nothing more is sold", async () => {
+      const refuseMore = "Not on your plan.";
+      subscriptionRepo.findByWorkspaceId.mockResolvedValue(null);
+      await expect(buy({ tb: 1, refuseMore })).rejects.toThrow(refuseMore);
+      subscriptionRepo.findByWorkspaceId.mockResolvedValue({ paymentProviderCustId: "cus_1" });
+      await expect(buy({ tb: 1, refuseMore })).rejects.toThrow(refuseMore);
+      stripe.subscriptions.list.mockResolvedValue({ data: [siloSub()] });
+      await expect(buy({ tb: 3, refuseMore, confirmed: true })).rejects.toThrow(refuseMore);
+      expect(await buy({ tb: 1, refuseMore, confirmed: true })).toMatchObject({ action: "updated" });
+      expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [3, { cancel_at_period_end: true }, { cancel_at_period_end: false }],
+      [3, { cancel_at: 1900000000 }, { cancel_at: "" }],
+      [2, { cancel_at_period_end: true }, { cancel_at_period_end: false }],
+      [1, { cancel_at_period_end: true }, {}],
+    ])("going to %s TB with %o scheduled sends %o", async (tb, scheduled, expected) => {
+      stripe.subscriptions.list.mockResolvedValue({ data: [siloSub(scheduled)] });
+      await buy({ tb, confirmed: true });
+      const [, params] = stripe.subscriptions.update.mock.calls[0];
+      const { cancel_at, cancel_at_period_end } = params;
+      expect(JSON.parse(JSON.stringify({ cancel_at, cancel_at_period_end }))).toEqual(expected);
+    });
+
+    describe("cancelling", () => {
+      const change = (cancel: boolean, extra: Record<string, any> = {}) =>
+        service.setSiloCancellation({ workspaceId: "ws_1", userId: "owner_1", subscriptionId: "sub_silo", cancel, ...extra });
+      beforeEach(() => {
+        stripe.subscriptions.cancel = vi.fn();
+      });
+
+      it("is for the owner, and for this workspace's own Silo subscription", async () => {
+        await expect(change(true, { userId: "someone" })).rejects.toThrow(/Only the owner/);
+        for (const metadata of [{ type: "silo_addon", workspace_id: "ws_2" }, { workspace_id: "ws_1" }, { type: "storage_addon", workspace_id: "ws_1" }]) {
+          stripe.subscriptions.retrieve.mockResolvedValue(siloSub({ metadata }));
+          await expect(change(true)).rejects.toThrow(/couldn't find/);
+        }
+        expect(stripe.subscriptions.update).not.toHaveBeenCalled();
+        expect(stripe.subscriptions.cancel).not.toHaveBeenCalled();
+      });
+
+      it("ends with the paid year, and is saved", async () => {
+        stripe.subscriptions.update.mockImplementation(async () => {
+          stripe.subscriptions.retrieve.mockResolvedValue(siloSub({ cancel_at_period_end: true }));
+        });
+        const end = new Date(1900000000 * 1000).toISOString();
+        expect(await change(true)).toEqual({ endsAt: end });
+        expect(stripe.subscriptions.update).toHaveBeenCalledWith("sub_silo", { cancel_at_period_end: true });
+        expect(stripe.subscriptions.cancel).not.toHaveBeenCalled();
+        expect(addonRepo.save).toHaveBeenLastCalledWith(expect.objectContaining({ cancelAt: end }));
+      });
+
+      it("can be taken back, and asking twice changes nothing", async () => {
+        await change(false);
+        expect(stripe.subscriptions.update).not.toHaveBeenCalled();
+        stripe.subscriptions.retrieve.mockResolvedValue(siloSub({ cancel_at_period_end: true }));
+        await change(true);
+        expect(stripe.subscriptions.update).not.toHaveBeenCalled();
+        await change(false);
+        expect(stripe.subscriptions.update).toHaveBeenCalledWith("sub_silo", { cancel_at_period_end: false });
+      });
+
+      it.each(["past_due", "unpaid"])("ends at once while %s: that year isn't paid", async (status) => {
+        stripe.subscriptions.retrieve.mockResolvedValue(siloSub({ status }));
+        await change(true);
+        expect(stripe.subscriptions.cancel).toHaveBeenCalledWith("sub_silo");
+        await expect(change(false)).rejects.toThrow(/payment issue/);
+      });
+
+      it("corrects our record when it has ended already", async () => {
+        stripe.subscriptions.retrieve.mockResolvedValue(siloSub({ status: "canceled" }));
+        await expect(change(true)).rejects.toThrow(/already ended/);
+        expect(addonRepo.save).toHaveBeenCalledWith(expect.objectContaining({ status: "canceled" }));
+      });
+    });
+
+    it.each(["active", "past_due", "unpaid", "canceled"])("follows Stripe's status %s and never touches the plan", async (status) => {
+      stripe.subscriptions.retrieve.mockResolvedValue(siloSub({ status }));
+      const event = siloSub() as any;
+      await service.applySubscriptionUpdate(event, subscriptionService);
+      await service.applySubscriptionDeleted(event, subscriptionService);
+      await service.applyCompletedCheckout({ id: "cs", client_reference_id: "ws_1", subscription: "sub_silo", metadata: { type: "silo_addon" } } as any, subscriptionService);
+      expect(addonRepo.save).toHaveBeenCalledTimes(3);
+      for (const [saved] of addonRepo.save.mock.calls) expect(saved).toMatchObject({ kind: "silo", siloTb: 2, storageGb: 0, status });
+      expect(subscriptionService.upgradePlan).not.toHaveBeenCalled();
+      expect(subscriptionService.cancelSubscription ?? vi.fn()).not.toHaveBeenCalled();
+    });
+  });
+
   describe("syncCheckoutSession", () => {
     const addonSub = (status = "active", extra: Record<string, any> = {}) => ({
       id: "sub_addon", status, customer: "cus_1",
@@ -132,8 +296,8 @@ describe("StripeService", () => {
         expect((await service.syncCheckoutSession("cs_addon_1", subscriptionService)).success).toBe(true);
       }
       expect(addonRepo.save).toHaveBeenCalledWith({
-        stripeSubscriptionId: "sub_addon", workspaceId: "ws_1", storageGb: 1024, status: "active",
-        currentPeriodEnd: new Date(1900000000 * 1000).toISOString(),
+        stripeSubscriptionId: "sub_addon", workspaceId: "ws_1", kind: "storage", siloTb: 0, storageGb: 1024, status: "active",
+        cancelAt: null, currentPeriodEnd: new Date(1900000000 * 1000).toISOString(),
       });
       // No permanent total, and Stripe's own invoice is the only one.
       expect(subscriptionService.updateWorkspaceFeatures).not.toHaveBeenCalled();

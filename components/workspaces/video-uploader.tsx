@@ -15,6 +15,7 @@ import { TypographyH3, TypographyMuted, TypographySpan } from "@/components/ui/t
 import {
   requestAssetUploadAction,
   confirmUploadCompletedAction,
+  discardUploadAction,
   requestDeliveryCoverUploadAction,
   confirmDeliveryCoverUploadAction,
 } from "@/app/actions/upload";
@@ -250,6 +251,21 @@ export async function directUploadDeliveryCover({
   return { coverUrl: confirmRes.coverUrl ?? null };
 }
 
+/** When to try again to take back a failed upload: the connection that broke it may still be down. */
+const DISCARD_RETRIES_MS = [0, 3_000, 15_000, 60_000];
+
+/**
+ * Takes back an upload that failed or was cancelled, so no empty file stays in the delivery. In the
+ * background: the error the user is waiting for is the upload's own.
+ */
+async function discardUpload(assetVersionId: string): Promise<void> {
+  for (const delay of DISCARD_RETRIES_MS) {
+    if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+    const result = await discardUploadAction({ assetVersionId }).catch(() => null);
+    if (result?.success) return;
+  }
+}
+
 export async function directUploadMediaFile({
   workspaceId,
   projectId,
@@ -293,9 +309,7 @@ export async function directUploadMediaFile({
   onStatusChange?.("Requesting direct upload token...");
 
   // 1. Request direct upload URL from server (checks the file type, size and storage quota).
-  // A cancel can't stop this call: what the server records stays pending and is never
-  // confirmed, like a transfer cancelled midway.
-  const initRes = await unlessCancelled(requestAssetUploadAction({
+  const request = requestAssetUploadAction({
     workspaceId,
     projectId,
     assetId: assetId || undefined,
@@ -308,7 +322,15 @@ export async function directUploadMediaFile({
     width: dimensions?.width,
     height: dimensions?.height,
     placement,
-  }), signal);
+  });
+  let initRes: Awaited<typeof request>;
+  try {
+    initRes = await unlessCancelled(request, signal);
+  } catch (err) {
+    // A cancel can't stop the call: what the server recorded is taken back once it answers.
+    void request.then((late) => late.assetVersion && discardUpload(late.assetVersion.id), () => undefined);
+    throw err;
+  }
 
   if (!initRes.success || !initRes.directUpload || !initRes.assetVersion) {
     throw new Error(initRes.error || "Failed to initialize upload.");
@@ -319,7 +341,12 @@ export async function directUploadMediaFile({
   onStatusChange?.(`Uploading directly (${initRes.directUpload.uploadType})...`);
 
   // 2. Perform direct upload from client to Cloudflare (or mock)
-  await sendDirectUpload(initRes.directUpload, file, { onProgress, onXhrCreated, signal });
+  try {
+    await sendDirectUpload(initRes.directUpload, file, { onProgress, onXhrCreated, signal });
+  } catch (err) {
+    void discardUpload(assetVersionId);
+    throw err;
+  }
 
   // 3. Confirm upload on backend and fetch playback & transcoding records. The file is there
   // now, so this runs even if a cancel comes in.
@@ -330,6 +357,7 @@ export async function directUploadMediaFile({
   });
 
   if (!confirmRes.success) {
+    void discardUpload(assetVersionId);
     throw new Error(confirmRes.error || "Failed to finalize upload records.");
   }
 

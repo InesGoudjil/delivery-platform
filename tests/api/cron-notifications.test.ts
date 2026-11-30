@@ -16,7 +16,7 @@ describe("/api/cron/notifications", () => {
   let whatsapp: { isConfigured: ReturnType<typeof vi.fn>; flushQuietCommentBatches: ReturnType<typeof vi.fn> };
   let commentEmail: { flushDue: ReturnType<typeof vi.fn> };
   let waitlistEmail: { runScheduled: ReturnType<typeof vi.fn> };
-  let billing: { run: ReturnType<typeof vi.fn> };
+  let billing: { run: ReturnType<typeof vi.fn>; watchSiloWorker: ReturnType<typeof vi.fn> };
   let workspaceDeletion: { purgeDue: ReturnType<typeof vi.fn> };
   let stripeCheck: { runIfDue: ReturnType<typeof vi.fn> };
   let heartbeat: { started: ReturnType<typeof vi.fn>; finished: ReturnType<typeof vi.fn> };
@@ -30,7 +30,7 @@ describe("/api/cron/notifications", () => {
     };
     commentEmail = { flushDue: vi.fn(async () => ({ sent: 1, skipped: 0, failed: 0 })) };
     waitlistEmail = { runScheduled: vi.fn(async () => ({ reminders: 0, sent: 3, failed: 0 })) };
-    billing = { run: vi.fn(async () => ({ sent: 0, failed: 0, seats: 0 })) };
+    billing = { watchSiloWorker: vi.fn().mockResolvedValue(false), run: vi.fn(async () => ({ sent: 0, failed: 0, seats: 0 })) };
     workspaceDeletion = { purgeDue: vi.fn(async () => ({ purged: 0, skipped: 0 })) };
     stripeCheck = { runIfDue: vi.fn(async () => null) };
     heartbeat = { started: vi.fn(async () => undefined), finished: vi.fn(async () => undefined) };

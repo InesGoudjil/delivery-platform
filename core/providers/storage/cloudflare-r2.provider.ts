@@ -1,3 +1,4 @@
+import { isLoopbackUrl } from "@/lib/silo/local-endpoint";
 import {
   S3Client,
   PutObjectCommand,
@@ -87,7 +88,8 @@ export class CloudflareR2StorageProvider implements IStorageProvider {
     this.publicDomain = rawDomain.replace(/\/$/, "");
 
     this.s3Client = new S3Client({
-      region: "auto",
+      // "auto" is R2's own; an S3 emulator on this machine wants a real one.
+      region: isLoopbackUrl(config.endpoint) ? "us-east-1" : "auto",
       endpoint: config.endpoint,
       credentials: {
         accessKeyId: config.accessKeyId,
@@ -333,6 +335,21 @@ export class CloudflareR2StorageProvider implements IStorageProvider {
       Key: key,
     });
     await this.s3Client.send(command);
+  }
+
+  async listDeliveryObjects(workspaceId: string, deliveryId: string, part: { cover: true } | { assetId: string }): Promise<string[]> {
+    // The prefix is the only thing that limits this: never with anything but full ids.
+    const ids = [workspaceId, deliveryId, ...("assetId" in part ? [part.assetId] : [])];
+    if (!ids.every(isUuid)) throw new Error("listDeliveryObjects needs full ids");
+    const Prefix = `private/workspaces/${workspaceId}/deliveries/${deliveryId}/${"assetId" in part ? `assets/${part.assetId}` : "cover"}/`.toLowerCase();
+    const keys: string[] = [];
+    let ContinuationToken: string | undefined;
+    do {
+      const page = await this.s3Client.send(new ListObjectsV2Command({ Bucket: this.privateBucket, Prefix, ContinuationToken }));
+      keys.push(...(page.Contents ?? []).map((o) => o.Key).filter((key): key is string => Boolean(key?.startsWith(Prefix))));
+      ContinuationToken = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (ContinuationToken);
+    return keys;
   }
 
   async deleteWorkspaceObjects(workspaceId: string): Promise<number> {

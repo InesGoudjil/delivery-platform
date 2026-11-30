@@ -146,6 +146,7 @@ function setup(options: Setup = {}) {
     create: vi.fn(async (dto: any) => makeVersion({ id: NEW_VERSION, ...dto })),
     update: vi.fn(async (id: string, data: Partial<AssetVersion>) => ({ ...(versions.get(id) ?? makeVersion({ id })), ...data })),
     setActiveVersion: vi.fn().mockResolvedValue(undefined),
+    deleteUnconfirmed: vi.fn(async (_id: string, _state: string) => true),
     listByStreamUid: vi.fn(async () => Array.from(versions.values())),
   };
   const subscriptionService = {
@@ -798,5 +799,72 @@ describe("AssetUploadService delivery covers", () => {
 
     storage.deleteAsset.mockRejectedValueOnce(new Error("R2 unavailable"));
     expect(await service.deleteDeliveryCover(WS, DEL, COVER_KEY)).toBe(false);
+  });
+});
+
+describe("discarding an upload that failed", () => {
+  const JPG = KEY.replace("cut.mp4", "still.jpg");
+
+  it("removes the version, what arrived in storage, and the file made for it", async () => {
+    const { service, storage, assetRepo, versionRepo } = setup();
+    expect(await service.discardUpload(VERSION)).toBe(true);
+    expect(versionRepo.deleteUnconfirmed).toHaveBeenCalledWith(VERSION, "pending");
+    expect(assetRepo.delete).toHaveBeenCalledWith(ASSET);
+    expect(storage.deleteAsset.mock.calls).toEqual([[KEY]]);
+  });
+
+  it("keeps a file that has other versions", async () => {
+    const { service, assetRepo, versionRepo } = setup();
+    versionRepo.listByAssetId.mockResolvedValue([makeVersion({ id: NEW_VERSION, isActiveVersion: true })] as never);
+    expect(await service.discardUpload(VERSION)).toBe(true);
+    expect(assetRepo.delete).not.toHaveBeenCalled();
+  });
+
+  it("touches nothing when the confirm got there first", async () => {
+    const { service, storage, assetRepo, versionRepo } = setup();
+    versionRepo.deleteUnconfirmed.mockResolvedValue(false);
+    expect(await service.discardUpload(VERSION)).toBe(false);
+    expect(assetRepo.delete).not.toHaveBeenCalled();
+    expect(storage.deleteAsset).not.toHaveBeenCalled();
+  });
+
+  it("removes one the server refused, whose object is gone", async () => {
+    const { service, versionRepo } = setup({ versions: [makeVersion({ transcodingStatus: "failed" })], head: null });
+    expect(await service.discardUpload(VERSION)).toBe(true);
+    expect(versionRepo.deleteUnconfirmed).toHaveBeenCalledWith(VERSION, "failed");
+  });
+
+  it.each<[string, Partial<AssetVersion>, Partial<Asset>]>([
+    ["is ready", { transcodingStatus: "ready" }, {}],
+    ["is being transcoded", { transcodingStatus: "processing" }, {}],
+    ["is the active version", { isActiveVersion: true }, {}],
+    ["arrived, but couldn't be transcoded", { transcodingStatus: "failed", hlsManifestUrl: STREAM_MANIFEST }, {}],
+    ["is marked failed, but whose file is in storage", { transcodingStatus: "failed" }, {}],
+    ["is in The Silo", {}, { inSilo: true }],
+  ])("keeps one that %s", async (_why, version, asset) => {
+    const { service, storage, assetRepo, versionRepo } = setup({ versions: [makeVersion(version)], asset: makeAsset(asset) });
+    expect(await service.discardUpload(VERSION)).toBe(false);
+    expect(versionRepo.deleteUnconfirmed).not.toHaveBeenCalled();
+    expect(assetRepo.delete).not.toHaveBeenCalled();
+    expect(storage.deleteAsset).not.toHaveBeenCalled();
+  });
+
+  it("never deletes another workspace's object", async () => {
+    const { service, storage } = setup({ versions: [makeVersion({ rawFileUrl: FOREIGN_KEY, thumbnailUrl: FOREIGN_IMAGE })] });
+    await service.discardUpload(VERSION);
+    expect(storage.deleteAsset).not.toHaveBeenCalled();
+  });
+
+  it("does nothing for an unknown id", async () => {
+    const { service, versionRepo } = setup();
+    expect(await service.discardUpload("nope")).toBe(false);
+    expect(await service.discardUpload(NEW_VERSION)).toBe(false);
+    expect(versionRepo.deleteUnconfirmed).not.toHaveBeenCalled();
+  });
+
+  it("removes a still's object once, though it's its own thumbnail", async () => {
+    const { service, storage } = setup({ versions: [makeVersion({ rawFileUrl: JPG, thumbnailUrl: JPG })] });
+    await service.discardUpload(VERSION);
+    expect(storage.deleteAsset.mock.calls).toEqual([[JPG]]);
   });
 });

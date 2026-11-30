@@ -1,3 +1,4 @@
+import { isInSilo } from "@/core/entities/delivery";
 import type { ClientRoom } from "@/core/security/client-room";
 import { loadRoomAssets, signRoomCover } from "@/lib/client-room/content";
 import { recordRoomOpen } from "@/app/actions/deliveries/link-activity";
@@ -35,7 +36,8 @@ export async function ClientRoomPage({ room }: { room: ClientRoom }) {
   const portfolioUrl =
     portfolio?.isPublished && !room.suspended ? `/p/${portfolio.slug || branding.slug}` : undefined;
 
-  if (!room.canView && (room.state === "expired" || room.state === "unavailable" || room.state === "revoked")) {
+  // In The Silo the files aren't here for anyone, members included: the room would look empty.
+  if ((!room.canView || isInSilo(delivery)) && (room.state === "expired" || room.state === "unavailable" || room.state === "revoked")) {
     return (
       <DeliveryExpiredScreen
         title={delivery.title}
@@ -43,6 +45,14 @@ export async function ClientRoomPage({ room }: { room: ClientRoom }) {
         workspace={branding}
         portfolioUrl={portfolioUrl}
         reason={room.state}
+        // Not for a suspended studio: it can't bring anything back.
+        silo={
+          room.state === "unavailable" && !room.suspended && isInSilo(delivery)
+            ? delivery.siloStatus === "restoring"
+              ? "restoring"
+              : "archived"
+            : null
+        }
       />
     );
   }

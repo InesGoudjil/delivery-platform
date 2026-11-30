@@ -10,7 +10,6 @@ import type { IClientRepository } from "@/core/repositories/client.repository";
 import type { IAuthEmailLookup } from "@/core/repositories/auth-user-email.repository";
 import {
   IEmailProvider,
-  renderSiloRestoreCompletedEmail,
   renderClientDownloadEmail,
 } from "@/core/providers/email";
 import { renderLibraryEmail, type EmailLayout, type EmailValues } from "@/core/notifications/render-email";
@@ -517,71 +516,6 @@ export class NotificationService {
     });
 
     return { success: sent.success, log: sent.log, error: sent.error };
-  }
-
-  /**
-   * Notifies workspace creator/team that AWS S3 Glacier thawing has completed for a project.
-   */
-  async notifySiloRestoreCompleted(params: {
-    deliveryId: string;
-    recipientEmails: string | string[];
-    origin?: string;
-    thawedDays?: number;
-  }): Promise<{
-    success: boolean;
-    logs: NotificationLog[];
-  }> {
-    const delivery = await this.deliveryRepo.findById(params.deliveryId);
-    if (!delivery) throw new Error("Delivery not found");
-
-    const workspace = await this.workspaceRepo.findById(delivery.workspaceId);
-    const brandName = workspace?.brandName || "Studio";
-
-    const baseUrl = linkOrigin(params.origin);
-    const manageUrl = `${baseUrl}/${workspace?.slug || "workspace"}/deliveries/${delivery.id}`;
-
-    const { subject, html } = renderSiloRestoreCompletedEmail({
-      projectTitle: delivery.title,
-      manageUrl,
-      brandName,
-      thawedDays: params.thawedDays || 7,
-    });
-
-    const recipients = Array.isArray(params.recipientEmails)
-      ? params.recipientEmails
-      : [params.recipientEmails];
-
-    if (recipients.length === 0) {
-      return { success: true, logs: [] };
-    }
-
-    const logs: NotificationLog[] = [];
-    for (const email of recipients) {
-      const sendRes = await this.emailProvider.sendEmail({
-        to: email,
-        subject,
-        html,
-      });
-
-      const log = await this.notificationRepo.create({
-        workspaceId: delivery.workspaceId,
-        projectId: delivery.id,
-        clientId: delivery.clientId,
-        channel: "email",
-        recipientEmail: email,
-        subject,
-        status: sendRes.success ? "sent" : "failed",
-        providerMessageId: sendRes.messageId,
-        errorMessage: sendRes.error,
-      });
-
-      logs.push(log);
-    }
-
-    return {
-      success: logs.some((l) => l.status === "sent"),
-      logs,
-    };
   }
 
   /** Library email 33: the client's confirmation of what they approved. */

@@ -1,3 +1,5 @@
+import { SiloRepository } from "./repositories/silo.repository";
+import { configuredAppOrigin } from "@/lib/app-origin";
 import { SupabaseWorkspaceAddonRepository } from "./repositories/workspace-addon.repository";
 import { WorkspaceDeletionService } from "./services/workspace-deletion.service";
 import { StripeCheckService } from "./services/stripe-check.service";
@@ -306,13 +308,19 @@ export function createCoreServices(
     stripe: stripeService,
   });
   const systemWorkspaceRepo = timed("workspace", new SupabaseWorkspaceRepository(systemClient));
+  const siloService = new SiloService({
+    repo: new SiloRepository(systemClient),
+    glacier: siloProvider,
+    storage: storageProvider,
+    notify: (event, job, detail) => billingService.siloEvent(event, job, configuredAppOrigin(), detail),
+  });
   const workspaceDeletionService = new WorkspaceDeletionService({
     supabase: systemClient,
     stripe: stripeService,
     subscriptions: subscriptionRepo,
     upload: uploadService,
     storage: storageProvider,
-    silo: siloProvider,
+    silo: siloService,
     purgeEnabled: process.env.WORKSPACE_PURGE_ENABLED === "true",
   });
   const stripeCheckService = new StripeCheckService(
@@ -345,18 +353,6 @@ export function createCoreServices(
     subscriptionService,
     supabase: systemClient,
   });
-  const siloService = new SiloService(
-    siloProvider,
-    storageProvider,
-    deliveryRepo,
-    assetRepo,
-    assetVersionRepo,
-    workspaceRepo,
-    subscriptionService,
-    notificationService,
-    memberService,
-    systemDeliveryRepo
-  );
 
 
   return {

@@ -33,7 +33,7 @@ export function compareWithStripe(
   const plansPerCustomer = new Map<string, Stripe.Subscription[]>();
 
   for (const sub of live) {
-    const isAddon = sub.metadata?.type === 'storage_addon';
+    const isAddon = sub.metadata?.type === 'storage_addon' || sub.metadata?.type === 'silo_addon';
     const workspaceId = sub.metadata?.workspace_id ?? ours.find((o) => o.paymentProviderSubId === sub.id)?.workspaceId;
     const workspace = workspaceId ? workspaceById.get(workspaceId) : undefined;
     if (!workspace) {
