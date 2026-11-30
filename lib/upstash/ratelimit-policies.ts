@@ -106,6 +106,15 @@ export const RATELIMIT_POLICIES = {
       `Too many waitlist submissions. Please try again in ${retryAfter}.`,
   },
 
+  // "Email me my place" and unsubscribing
+  waitlistStatus: {
+    attempts: 5,
+    window: "1 h",
+    keyPrefix: "rl:waitlist:status",
+    message: ({ retryAfter }: RatelimitMessageContext) =>
+      `Too many requests. Please try again in ${retryAfter}.`,
+  },
+
   // Client feedback submissions on delivery review cuts
   feedbackAdd: {
     attempts: 20,
@@ -173,6 +182,27 @@ export const RATELIMIT_POLICIES = {
     keyPrefix: "rl:admin:write",
     message: ({ retryAfter }: RatelimitMessageContext) =>
       `Too many admin changes in a short time. Please try again in ${retryAfter}.`,
+  },
+
+  // Short links (/r/<code>, lib/share-links/short-link-limits.ts), per visitor: every request, and
+  // codes that open nothing. The site-wide count of those only raises an alert, so nobody can
+  // lock real clients out by guessing.
+  shortLinkRequest: {
+    attempts: 120,
+    window: "1 m",
+    keyPrefix: "rl:short-link:request",
+  },
+
+  shortLinkMiss: {
+    attempts: 20,
+    window: "10 m",
+    keyPrefix: "rl:short-link:miss",
+  },
+
+  shortLinkMissGlobal: {
+    attempts: 300,
+    window: "10 m",
+    keyPrefix: "rl:short-link:miss-site",
   },
 
   // Direct media streaming / downloads

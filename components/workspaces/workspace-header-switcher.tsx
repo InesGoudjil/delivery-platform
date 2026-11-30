@@ -128,7 +128,7 @@ export function WorkspaceHeaderSwitcher({
                     )}
                   </div>
                   <TypographySpan variant="muted" className="truncate text-[10px] ">
-                    {ws.plan || (ws.accountType === "studio" ? "Studio • 5 Seats" : "Personal")}
+                    {ws.plan || (ws.accountType === "studio" ? "Team workspace" : "Personal")}
                   </TypographySpan>
                 </div>
                 {isCurrent && <Check className="size-3.5 text-primary shrink-0 ml-auto" />}

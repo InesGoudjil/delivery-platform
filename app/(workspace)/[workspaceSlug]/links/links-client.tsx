@@ -123,7 +123,7 @@ export function LinksClient({
   };
 
   const copy = async (link: WorkspaceShareLinkView) => {
-    if (!(await copyToClipboard(shareLinkUrl(link.token), "the link"))) return;
+    if (!(await copyToClipboard(shareLinkUrl(link), "the link"))) return;
     setCopiedId(link.id);
     setTimeout(() => setCopiedId((id) => (id === link.id ? null : id)), 1800);
   };

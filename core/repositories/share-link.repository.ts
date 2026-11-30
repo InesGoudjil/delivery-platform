@@ -20,6 +20,8 @@ export function mapShareLinkRow(row: any): ShareLink {
     workspaceId: row.workspace_id,
     deliveryId: row.delivery_id,
     token: row.token,
+    // Absent before 20261128120000_share_link_short_codes.sql: the link keeps its long URL then.
+    shortCode: row.short_code ?? null,
     label: row.label,
     recipientName: row.recipient_name ?? null,
     recipientEmail: row.recipient_email ?? null,
@@ -84,21 +86,34 @@ export class SupabaseShareLinkRepository {
     return this.supabase as any;
   }
 
-  /** The link with this token and its delivery, or null. Throws when share_links can't be read. */
-  async findByTokenWithDelivery(token: string): Promise<{ link: ShareLink; delivery: Delivery } | null> {
-    const { data, error } = await this.db.from("share_links").select(WITH_DELIVERY).eq("token", token).maybeSingle();
-    if (error) throw new Error(`Error fetching share link by token: ${error.message}`);
+  /** One live link, matched on `column`, with its delivery; null when there's none. */
+  private async findOneWithDelivery(
+    column: "id" | "token" | "short_code",
+    value: string,
+    failure: string
+  ): Promise<{ link: ShareLink; delivery: Delivery } | null> {
+    const { data, error } = await this.db.from("share_links").select(WITH_DELIVERY).eq(column, value).maybeSingle();
+    if (error) throw new Error(`${failure}: ${error.message}`);
     if (!data?.delivery || !isLive(data)) return null;
     const { delivery, ...link } = data;
     return { link: mapShareLinkRow(link), delivery: mapDeliveryRow(delivery) };
   }
 
-  async findByIdWithDelivery(id: string): Promise<{ link: ShareLink; delivery: Delivery } | null> {
-    const { data, error } = await this.db.from("share_links").select(WITH_DELIVERY).eq("id", id).maybeSingle();
-    if (error) throw new Error(`Error fetching share link: ${error.message}`);
-    if (!data?.delivery || !isLive(data)) return null;
-    const { delivery, ...link } = data;
-    return { link: mapShareLinkRow(link), delivery: mapDeliveryRow(delivery) };
+  /** The link with this token and its delivery, or null. Throws when share_links can't be read. */
+  findByTokenWithDelivery(token: string): Promise<{ link: ShareLink; delivery: Delivery } | null> {
+    return this.findOneWithDelivery("token", token, "Error fetching share link by token");
+  }
+
+  /**
+   * The link with this short code and its delivery, or null. Throws when share_links can't be
+   * read, and before the short-codes migration (there's no short_code column to match).
+   */
+  findByShortCodeWithDelivery(code: string): Promise<{ link: ShareLink; delivery: Delivery } | null> {
+    return this.findOneWithDelivery("short_code", code, "Error fetching share link by short code");
+  }
+
+  findByIdWithDelivery(id: string): Promise<{ link: ShareLink; delivery: Delivery } | null> {
+    return this.findOneWithDelivery("id", id, "Error fetching share link");
   }
 
   async findById(id: string): Promise<ShareLink | null> {
@@ -136,6 +151,37 @@ export class SupabaseShareLinkRepository {
         deliveryStatus: delivery?.status ?? "in_review",
       };
     });
+  }
+
+  /**
+   * The short code of each delivery's primary link in the workspace, by delivery id. Deliveries
+   * whose link has no code yet are left out. Throws before the short-codes migration.
+   * (Primary links can't be deleted, so there's no deleted_at to check.)
+   */
+  async listPrimaryShortCodes(workspaceId: string): Promise<Map<string, string>> {
+    const { data, error } = await this.db
+      .from("share_links")
+      .select("delivery_id, short_code")
+      .eq("workspace_id", workspaceId)
+      .eq("is_primary", true);
+    if (error) throw new Error(`Error listing short codes: ${error.message}`);
+    const codes = new Map<string, string>();
+    for (const row of data ?? []) {
+      if (row.short_code) codes.set(row.delivery_id, row.short_code);
+    }
+    return codes;
+  }
+
+  /** The short code of the delivery's primary link, or null when it has none yet. Throws before the migration. */
+  async findPrimaryShortCode(deliveryId: string): Promise<string | null> {
+    const { data, error } = await this.db
+      .from("share_links")
+      .select("short_code")
+      .eq("delivery_id", deliveryId)
+      .eq("is_primary", true)
+      .maybeSingle();
+    if (error) throw new Error(`Error fetching the main link's short code: ${error.message}`);
+    return data?.short_code ?? null;
   }
 
   /** How many of the delivery's links aren't revoked or deleted (expired ones count until then). */

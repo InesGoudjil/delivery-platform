@@ -86,6 +86,8 @@ export interface DeliveryDetailClientProps {
     description?: string | null;
     status: string;
     shareToken: string;
+    /** The primary link's short code, when short links are on: what sharing sends. */
+    shortCode?: string | null;
     isDownloadAllowed: boolean;
     isCommentAllowed?: boolean;
     notifyOnDownload?: boolean;

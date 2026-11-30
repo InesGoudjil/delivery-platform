@@ -102,7 +102,7 @@ describe("app/actions/silo", () => {
       const result = await restoreDeliveryFromSiloAction(DELIVERY.id);
 
       expect(result.success).toBe(false);
-      expect(result.error).toContain("requires a Studio or Enterprise plan");
+      expect(result.error).toContain("isn't available on your plan");
       expect(userServices.silo.requestRestoreDelivery).not.toHaveBeenCalled();
     });
 

@@ -2,6 +2,8 @@ import React from "react";
 import { describe, it, expect } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PricingSection, resolvePricingPlans, type PricingPlanItem } from "@/components/landing/PricingSection";
+import { SEED_PLANS } from "@/core/entities/plan";
+import { SiloSection } from "@/components/landing/SiloSection";
 import { PlanComparisonGrid, type PlanItem } from "@/app/(workspace)/[workspaceSlug]/subscription/_components/plan-comparison-grid";
 
 /**
@@ -44,27 +46,51 @@ describe("landing page pricing", () => {
     expect(html).toContain("billed monthly");
   });
 
-  it("opens on yearly when yearly plans exist, with the real yearly price", () => {
+  it("opens on monthly, with the yearly toggle offering the real saving", () => {
     const html = renderLanding(withYearly);
     expect(html).toContain("Save 25%");
-    expect(html).toContain("$21.75");
-    expect(html).toContain("$261 billed yearly · save 25%");
-    // Basic has no yearly plan, so it stays monthly rather than showing a made-up discount.
-    expect(html).toContain("$12");
+    expect(html).toContain("$29");
+    expect(html).not.toContain("billed yearly");
   });
 
-  it("lists The Silo under Pro when Pro includes it, not again under Studio", () => {
-    const html = renderLanding(monthlyPlans);
-    expect(html.match(/The Silo secure cold archive/g)).toHaveLength(1);
-    const proCard = html.slice(html.indexOf("Everything in Basic"), html.indexOf("Everything in Pro"));
-    expect(proCard).toContain("The Silo secure cold archive");
+  const newPlans = ["starter", "basic", "pro", "studio"].map((slug) => {
+    const seed = SEED_PLANS[slug];
+    return plan(slug, seed.name!, seed.priceCents!, "month", seed.features);
   });
 
-  it("lists The Silo under Studio when only Studio includes it", () => {
-    const plans = monthlyPlans.map((p) => (p.slug === "pro" ? { ...p, features: {} } : p));
-    const html = renderLanding(plans);
-    expect(html.match(/The Silo secure cold archive/g)).toHaveLength(1);
-    expect(html.slice(html.indexOf("Everything in Pro"))).toContain("The Silo secure cold archive");
+  it("sells Pedro's four plans, with names from the plans themselves", () => {
+    const html = renderLanding(newPlans);
+    for (const text of [
+      "Super 8", "16mm", "35mm", "70mm", "$14", "$35", "$72",
+      "10 GB storage", "500 GB storage", "1 TB storage", "3 TB storage",
+      "2 client delivery links", "Unlimited client links",
+      "Public portfolio with booking button",
+      "Watermarked previews, password and expiring links", "Download alerts",
+      "Your own logo and colours, no CineSpace branding", "5 team seats",
+      "Everything in Super 8", "Everything in 16mm", "Everything in 35mm",
+      "For working filmmakers.", "MOST POPULAR",
+    ]) expect(html).toContain(text);
+    expect(html).not.toMatch(/>(Starter|Basic|Pro|Studio)</);
+  });
+
+  it("says save up to 17% with Pedro's yearly prices", () => {
+    const yearly = { basic: 13900, pro: 34900, studio: 72900 };
+    const plans = [...newPlans, ...Object.entries(yearly).map(([slug, cents]) => plan(`${slug}-yearly`, SEED_PLANS[slug].name!, cents, "year"))];
+    expect(renderLanding(plans)).toContain("Save up to 17%");
+  });
+
+  it("only lists what a plan's features grant", () => {
+    const html = renderLanding(newPlans.map((p) => (p.slug === "starter" ? { ...p, features: { ...p.features, whatsapp_delivery: false } } : p)));
+    expect(html).toContain("Email alerts");
+    expect(html).not.toContain("WhatsApp and email alerts");
+  });
+
+  it("lists The Silo once, on the first plan that has it, as coming soon", () => {
+    expect(renderLanding(newPlans).match(/Access to The Silo \(coming soon\)/g)!.length).toBeGreaterThan(0);
+    const silo = renderToStaticMarkup(<SiloSection planNames={["16mm", "35mm", "70mm"]} />);
+    expect(silo).toContain("Coming soon");
+    expect(silo).toContain("$89/yr per TB");
+    expect(silo).not.toContain("no restore fees, ever");
   });
 });
 

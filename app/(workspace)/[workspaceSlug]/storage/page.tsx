@@ -405,9 +405,7 @@ async function StorageContent({
                   <Card className="flex flex-row items-center gap-2.5 p-3 rounded-xl bg-muted/40 border border-border hover:translate-y-0 shadow-none">
                     <CheckCircle2 className="size-4 text-emerald-500 shrink-0" />
                     <TypographySpan>
-                      {canSiloArchive
-                        ? `${quotaDisplay} cold storage included in your ${currentPlan?.name || "Studio"} Plan`
-                        : "Cold storage archive requires Studio or Enterprise plan"}
+                      {canSiloArchive ? "Cold storage archive available on your plan" : "The Silo is coming soon"}
                     </TypographySpan>
                   </Card>
                   <Card className="flex flex-row items-center gap-2.5 p-3 rounded-xl bg-muted/40 border border-border hover:translate-y-0 shadow-none">

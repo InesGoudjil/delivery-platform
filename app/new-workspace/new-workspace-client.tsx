@@ -1,5 +1,6 @@
 "use client";
 
+import { formatStorage } from "@/lib/billing/plan-copy";
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -101,9 +102,9 @@ export function NewWorkspaceClient({
   };
 
   const studioPlan = plans.find((p) => p.slug === "studio") || {
-    name: "Studio",
-    priceCents: 6900,
-    features: { team_seats: 5, storage_gb: 2048 },
+    name: "70mm",
+    priceCents: 7200,
+    features: { team_seats: 5, storage_gb: 3072 },
   };
 
   return (
@@ -130,7 +131,7 @@ export function NewWorkspaceClient({
 
         <div className="hidden sm:flex items-center gap-2">
           <Badge variant={isEligible ? "default" : "outline"} className="px-3 py-1  text-xs">
-            {isEligible ? "14-Day Studio Trial (5 Seats)" : `Current: ${currentPlanName}`}
+            {isEligible ? `14-Day ${studioPlan.name} Trial (${studioPlan.features?.team_seats ?? 5} Seats)` : `Current: ${currentPlanName}`}
           </Badge>
         </div>
       </div>
@@ -155,11 +156,11 @@ export function NewWorkspaceClient({
                 <span>Subscription Upgrade Required</span>
               </div>
               <CardTitle className="text-xl sm:text-2xl font-bold font-heading text-foreground">
-                Collaborative Team Seats Require the Studio Plan
+                Collaborative Team Seats Require the {studioPlan.name} Plan
               </CardTitle>
               <CardDescription className="text-sm text-muted-foreground max-w-xl">
-                Personal workspaces on Starter, Basic, and Pro tiers are configured for solo creators (1 seat).
-                Upgrading to the <strong>Studio Plan</strong> unlocks secondary team workspaces with up to{" "}
+                Personal workspaces on the other plans are configured for solo creators (1 seat).
+                Upgrading to the <strong>{studioPlan.name} Plan</strong> unlocks secondary team workspaces with up to{" "}
                 <strong>5 team collaborator seats</strong>, enabling shared project rooms, client note reviews, and multi-editor delivery workflows.
               </CardDescription>
             </CardHeader>
@@ -178,7 +179,7 @@ export function NewWorkspaceClient({
                 <div className="flex items-start gap-2.5 text-xs text-foreground p-3 rounded-xl bg-muted/60 border border-border">
                   <Check className="size-4 text-primary shrink-0 mt-0.5" />
                   <div>
-                    <span className="font-bold">2,048 GB (2 TB) High-Speed Storage</span>
+                    <span className="font-bold">{formatStorage(studioPlan.features?.storage_gb ?? 3072)} High-Speed Storage</span>
                     <p className="text-muted-foreground text-[11px]">Ample space for ProRes cuts and project master exports</p>
                   </div>
                 </div>
@@ -195,7 +196,7 @@ export function NewWorkspaceClient({
                   <Check className="size-4 text-primary shrink-0 mt-0.5" />
                   <div>
                     <span className="font-bold">White-Label Branding &amp; Watermarking</span>
-                    <p className="text-muted-foreground text-[11px]">Your custom studio logos, player watermarks, and domains</p>
+                    <p className="text-muted-foreground text-[11px]">Your custom studio logos and player watermarks</p>
                   </div>
                 </div>
               </div>
@@ -246,7 +247,7 @@ export function NewWorkspaceClient({
 
             <CardFooter className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-6 border-t border-border">
               <div className="text-xs text-muted-foreground ">
-                Studio Plan: ${(studioPlan.priceCents / 100).toFixed(0)}/mo • Cancel anytime
+                {studioPlan.name} Plan: ${(studioPlan.priceCents / 100).toFixed(0)}/mo • Cancel anytime
               </div>
 
               <div className="flex flex-col sm:flex-row items-center gap-2.5">
@@ -277,7 +278,7 @@ export function NewWorkspaceClient({
                 Set up your Team Workspace
               </CardTitle>
               <CardDescription className="text-xs text-muted-foreground">
-                This creates a dedicated workspace with 5 team collaborator seats alongside your personal workspace. Includes a 14-day free trial of the Studio tier.
+                This creates a dedicated workspace with 5 team collaborator seats alongside your personal workspace. Includes a 14-day free trial of the {studioPlan.name} plan.
               </CardDescription>
             </CardHeader>
 

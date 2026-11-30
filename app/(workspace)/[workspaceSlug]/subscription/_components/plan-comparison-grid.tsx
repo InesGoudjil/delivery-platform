@@ -207,11 +207,11 @@ export function PlanComparisonGrid({
               included: branding,
             },
             {
-              label: "Burn-in watermark & PIN security",
+              label: "Watermarked previews",
               included: watermark,
             },
             {
-              label: "100% White-label client view",
+              label: "No CineSpace branding",
               included: whiteLabel,
             },
             {

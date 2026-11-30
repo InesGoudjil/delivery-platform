@@ -1,8 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
   wrapEmailTemplate,
-  renderWaitlistWelcomeEmail,
-  renderWaitlistInviteEmail,
   renderResetPasswordEmail,
   renderMemberInvitationEmail,
   renderDeliveryReviewEmail,
@@ -111,11 +109,6 @@ const TEXT_CASES: { name: string; inSubject: boolean; render: (text: string) => 
       }),
   },
   {
-    name: "waitlist welcome",
-    inSubject: false,
-    render: (text) => renderWaitlistWelcomeEmail({ position: 3, referralCode: text, referralLink: LINK }),
-  },
-  {
     name: "reset password",
     inSubject: false,
     render: (text) => renderResetPasswordEmail({ resetLink: LINK, userEmail: text }),
@@ -148,11 +141,6 @@ describe.each(TEXT_CASES)("$name email: user text", ({ render, inSubject }) => {
 
 // Each case puts the same URL into the template's link.
 const URL_CASES: { name: string; render: (url: string) => Rendered }[] = [
-  {
-    name: "waitlist welcome",
-    render: (url) => renderWaitlistWelcomeEmail({ position: 1, referralCode: "R", referralLink: url }),
-  },
-  { name: "waitlist invite", render: (url) => renderWaitlistInviteEmail({ inviteLink: url }) },
   { name: "reset password", render: (url) => renderResetPasswordEmail({ resetLink: url }) },
   {
     name: "member invitation",

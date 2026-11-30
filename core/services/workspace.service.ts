@@ -5,6 +5,7 @@ import { ISubscriptionRepository } from '@/core/repositories/subscription.reposi
 import { IPlanRepository } from '@/core/repositories/plan.repository';
 import { IWorkspaceMemberRepository } from '@/core/repositories/workspace-member.repository';
 import { createScopedLogger } from '@/lib/logger';
+import { isReservedWorkspaceSlug } from '@/lib/workspaces/reserved-slugs';
 
 const log = createScopedLogger({ service: 'WorkspaceService' });
 
@@ -121,7 +122,7 @@ export class WorkspaceService {
     return {
       eligible: true,
       maxSeats: studioPlan?.features?.team_seats ?? 5,
-      planName: 'Studio (14-Day Free Trial)',
+      planName: `${studioPlan?.name ?? '70mm'} (14-Day Free Trial)`,
       planSlug: 'studio',
     };
   }
@@ -234,11 +235,11 @@ export class WorkspaceService {
     return this.workspaceRepo.update(workspaceId, { brandName: name, slug });
   }
 
-  /** `base`, or `base-1`, `base-2`… if it's taken. */
+  /** `base`, or `base-1`, `base-2`… if it's taken, or one of the site's own routes uses it. */
   private async uniqueSlug(base: string): Promise<string> {
     let slug = base;
     let counter = 1;
-    while (await this.workspaceRepo.findBySlug(slug)) {
+    while (isReservedWorkspaceSlug(slug) || (await this.workspaceRepo.findBySlug(slug))) {
       slug = `${base}-${counter}`;
       counter++;
     }

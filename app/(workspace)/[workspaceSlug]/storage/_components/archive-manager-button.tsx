@@ -20,7 +20,7 @@ export function ArchiveManagerButton({
 }: ArchiveManagerButtonProps) {
   const handleArchive = (e: React.MouseEvent) => {
     if (!canSiloArchive) {
-      toast.error("The Silo Cold Storage Archive requires a Pro, Studio or Enterprise subscription.");
+      toast.error("The Silo isn't available on your plan yet.");
       return;
     }
     e.preventDefault();
@@ -32,7 +32,7 @@ export function ArchiveManagerButton({
       <Tooltip>
         <TooltipTrigger
           render={
-            <Link href={workspaceSlug ? `/${workspaceSlug}/settings` : "#"} className="block w-full sm:w-auto">
+            <Link href={workspaceSlug ? `/${workspaceSlug}/subscription` : "#"} className="block w-full sm:w-auto">
               <Button
                 variant="outline"
                 onClick={handleArchive}
@@ -44,14 +44,14 @@ export function ArchiveManagerButton({
                   variant="outline"
                   className="text-[9px]  uppercase bg-blue-500/20 text-blue-400 border-blue-500/30 px-1.5 py-0.5 font-bold"
                 >
-                  Studio+
+                  Soon
                 </Badge>
               </Button>
             </Link>
           }
         />
         <TooltipContent>
-          Upgrade to Studio or Enterprise to access long-term cold archives
+          Long-term cold archive, coming soon
         </TooltipContent>
       </Tooltip>
     );

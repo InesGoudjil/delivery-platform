@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useTransition, useEffect, useRef } from "react";
+import { useRef } from "react";
 import Link from "next/link";
 import {
   Lock,
@@ -15,20 +15,12 @@ import {
   Palette,
   MessageCircle,
   Download,
-  Copy,
-  Sparkles,
-  Share2,
-  Loader2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { joinWaitlistAction, WaitlistActionState } from "@/app/actions/waitlist";
-import { TurnstileWidget, isCaptchaEnabled, type TurnstileHandle } from "@/components/security/turnstile-widget";
+import { WaitlistForm } from "./WaitlistForm";
 import { getWaitlistImageUrl, CLOUDFLARE_PUBLIC_DOMAIN } from "@/lib/assets";
-import { COPY_BY_HAND, copyToClipboard } from "@/lib/clipboard";
-import { trackLead } from "@/lib/meta/pixel";
 import {
   motion,
-  AnimatePresence,
   FadeIn,
   StaggerContainer,
   StaggerItem,
@@ -37,79 +29,15 @@ import {
 } from "@/components/ui/motion";
 import "./waitlist.css";
 
-const ROLES = ["Filmmaker", "Studio", "Agency", "Other"];
-const BASE_COUNT = 300;
-
 interface WaitlistScreenProps {
   initialReferralCode?: string;
-  initialCount?: number;
+  /** How many joined, or null to show no number. */
+  count: number | null;
+  joinsOpen: boolean;
 }
 
-export function WaitlistScreen({
-  initialReferralCode = "",
-  initialCount = 0,
-}: WaitlistScreenProps) {
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [role, setRole] = useState("Filmmaker");
-  const [referralCode] = useState(initialReferralCode);
-  const [isPending, startTransition] = useTransition();
-  const [result, setResult] = useState<WaitlistActionState | null>(null);
-  const [copied, setCopied] = useState(false);
-  // Bot check; the server verifies the token, which works once.
-  const captchaRef = useRef<TurnstileHandle>(null);
-  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+export function WaitlistScreen({ initialReferralCode = "", count, joinsOpen }: WaitlistScreenProps) {
   const emailInputRef = useRef<HTMLInputElement>(null);
-
-  const displayCount = BASE_COUNT + initialCount;
-
-  const handleJoin = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const formData = new FormData();
-    formData.append("email", email);
-    if (name.trim()) formData.append("name", name.trim());
-    if (role) formData.append("role", role);
-    if (referralCode) formData.append("referralCode", referralCode);
-    if (captchaToken) formData.append("captcha_token", captchaToken);
-
-    startTransition(async () => {
-      const res = await joinWaitlistAction(null, formData);
-      captchaRef.current?.reset();
-      setResult(res);
-      if (res?.data?.eventId) {
-        trackLead({ email, eventId: res.data.eventId });
-      }
-    });
-  };
-
-  const referralLink =
-    typeof window !== "undefined" && result?.data?.referralCode
-      ? `${window.location.origin}/waitlist?ref=${result.data.referralCode}`
-      : "";
-
-  const handleCopyLink = async () => {
-    if (!referralLink) return;
-    if (!(await copyToClipboard(referralLink, "your referral link", COPY_BY_HAND))) return;
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  const shareOnTwitter = () => {
-    const text = encodeURIComponent(
-      `I just joined the waitlist for CineSpace! Deliver films like a studio. Jump the line with my link:`
-    );
-    window.open(
-      `https://twitter.com/intent/tweet?text=${text}&url=${encodeURIComponent(referralLink)}`,
-      "_blank"
-    );
-  };
-
-  const shareOnWhatsApp = () => {
-    const text = encodeURIComponent(
-      `Join me on the CineSpace waitlist: ${referralLink}`
-    );
-    window.open(`https://api.whatsapp.com/send?text=${text}`, "_blank");
-  };
 
   const scrollToForm = () => {
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -161,7 +89,7 @@ export function WaitlistScreen({
                 <p className="wl-sub">
                   Your portfolio, client feedback, and delivery — in one place.
                   CineSpace is opening in private beta. Join the waitlist and get
-                  early access, founder pricing, and a say in what we build.
+                  early access and a say in what we build.
                 </p>
               </FadeIn>
             </div>
@@ -173,188 +101,20 @@ export function WaitlistScreen({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               transition={{ duration: 0.65, delay: 0.2, ease: [0.16, 1, 0.3, 1] }}
             >
-              <AnimatePresence mode="wait">
-                {!result?.data ? (
-                  <motion.div
-                    key="form-card"
-                    className="wl-card"
-                    initial={{ opacity: 0, scale: 0.96 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.96 }}
-                    transition={{ duration: 0.3 }}
-                  >
-                    <form onSubmit={handleJoin}>
-                      {/* Honeypot hidden input */}
-                      <div style={{ display: "none" }}>
-                        <input
-                          type="text"
-                          name="hp_field"
-                          tabIndex={-1}
-                          autoComplete="off"
-                        />
-                      </div>
-
-                      <div className="wl-field">
-                        <label>
-                          Name <span className="opt">(optional)</span>
-                        </label>
-                        <input
-                          value={name}
-                          onChange={(e) => setName(e.target.value)}
-                          placeholder="Pedro Concreato"
-                        />
-                      </div>
-
-                      <div className="wl-field">
-                        <label>Email</label>
-                        <input
-                          ref={emailInputRef}
-                          value={email}
-                          required
-                          onChange={(e) => setEmail(e.target.value)}
-                          placeholder="you@studio.com"
-                          type="email"
-                        />
-                      </div>
-
-                      <div className="wl-field">
-                        <label>I'm a…</label>
-                        <div className="wl-roles">
-                          {ROLES.map((r) => (
-                            <Button
-                              key={r}
-                              type="button"
-                              variant="ghost"
-                              className={"wl-role h-auto " + (role === r ? "on" : "")}
-                              onClick={() => setRole(r)}
-                            >
-                              {r}
-                            </Button>
-                          ))}
-                        </div>
-                      </div>
-
-                      {result?.error && (
-                        <div className="wl-err">{result.error}</div>
-                      )}
-
-                      <TurnstileWidget ref={captchaRef} action="waitlist" onToken={setCaptchaToken} />
-
-                      <Button
-                        type="submit"
-                        className="wl-cta h-auto"
-                        disabled={isPending || !email || (isCaptchaEnabled() && !captchaToken)}
-                      >
-                        {isPending ? (
-                          "Joining…"
-                        ) : (
-                          <>
-                            Join the waitlist <ArrowRight size={17} />
-                          </>
-                        )}
-                      </Button>
-
+              <div className="wl-card">
+                <WaitlistForm
+                  referralCode={initialReferralCode}
+                  joinsOpen={joinsOpen}
+                  emailRef={emailInputRef}
+                  footer={
+                    count !== null && (
                       <div className="wl-count">
-                        <Users size={14} />{" "}
-                        <AnimatedCounter to={displayCount} duration={1.6} /> filmmakers already waiting
+                        <Users size={14} /> <AnimatedCounter to={count} duration={1.6} /> people have joined
                       </div>
-                    </form>
-                  </motion.div>
-                ) : (
-                  /* Success View */
-                  <motion.div
-                    key="success-card"
-                    className="wl-card wl-success"
-                    initial={{ opacity: 0, scale: 0.92, y: 15 }}
-                    animate={{ opacity: 1, scale: 1, y: 0 }}
-                    exit={{ opacity: 0, scale: 0.92 }}
-                    transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-                  >
-                    <motion.div
-                      className="wl-check"
-                      initial={{ scale: 0, rotate: -30 }}
-                      animate={{ scale: 1, rotate: 0 }}
-                      transition={{ type: "spring", stiffness: 350, damping: 20, delay: 0.1 }}
-                    >
-                      <Check size={30} strokeWidth={2.6} />
-                    </motion.div>
-                    <h2>You're on the list.</h2>
-                    <p>
-                      We'll email <b>{email}</b> the moment your invite is ready.
-                      {result.data.position ? (
-                        <> Early access is rolling out to founders first. Your priority spot is <strong>#{result.data.position}</strong>.</>
-                      ) : (
-                        <> Early access is rolling out to founders first.</>
-                      )}
-                    </p>
-
-                    <div className="my-4 rounded-xl bg-white/5 border border-white/10 p-3 text-left">
-                      <div className="text-[11px] font-semibold text-white/70 mb-1">
-                        Bump up in line with your personal referral link:
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="text"
-                          readOnly
-                          value={referralLink}
-                          className="flex-1 bg-black/50 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white/90  select-all focus:outline-none"
-                        />
-                        <Button
-                          type="button"
-                          size="sm"
-                          onClick={handleCopyLink}
-                          className="flex items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-xs font-bold text-primary-foreground hover:bg-primary/90 transition-colors h-auto"
-                        >
-                          {copied ? <Check size={13} /> : <Copy size={13} />}
-                          <span>{copied ? "Copied" : "Copy"}</span>
-                        </Button>
-                      </div>
-                      <div className="text-[10.5px] text-white/50 mt-1.5">
-                        Each friend who signs up moves you <strong>10 spots forward</strong>.
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-center gap-2 pt-1">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={shareOnTwitter}
-                        className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-white/80 hover:bg-white/10 hover:text-white transition-colors h-auto"
-                      >
-                        Share on X
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={shareOnWhatsApp}
-                        className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-white/80 hover:bg-white/10 hover:text-white transition-colors h-auto"
-                      >
-                        WhatsApp
-                      </Button>
-                    </div>
-
-                    <div className="wl-count">
-                      <Users size={14} />{" "}
-                      <AnimatedCounter to={displayCount + 1} duration={1.6} /> filmmakers already waiting
-                    </div>
-
-                    <Button
-                      variant="ghost"
-                      className="wl-ghost h-auto"
-                      onClick={() => {
-                        setResult(null);
-                        setName("");
-                        setEmail("");
-                        setRole("Filmmaker");
-                      }}
-                    >
-                      Add another email
-                    </Button>
-                  </motion.div>
-                )}
-              </AnimatePresence>
+                    )
+                  }
+                />
+              </div>
             </motion.div>
           </div>
 
@@ -377,13 +137,6 @@ export function WaitlistScreen({
               <div>
                 <b>Early access</b>
                 <span>Be first in when we open the doors.</span>
-              </div>
-            </StaggerItem>
-            <StaggerItem className="wl-perk">
-              <Users size={16} />
-              <div>
-                <b>Founder pricing</b>
-                <span>Locked-in rates for early members.</span>
               </div>
             </StaggerItem>
             <StaggerItem className="wl-perk">
@@ -583,7 +336,7 @@ export function WaitlistScreen({
               <p>
                 Move delivered projects to secure cold storage to free up your
                 active space. Nothing lost, nothing expiring — restore any
-                project in 24–48h.
+                project in 12–48h. Coming soon.
               </p>
             </motion.div>
           </div>
@@ -673,17 +426,15 @@ export function WaitlistScreen({
             <div className="wl-eyebrow">Plans</div>
             <h2 className="wl-h2">Start free. Grow when you're ready.</h2>
             <p className="wl-sec-sub">
-              From a free portfolio to a full studio setup. Early members lock
-              in founder pricing for life — exact plans and pricing are shared
-              with waitlist members first.
+              From a free portfolio to a full studio setup.
             </p>
           </div>
 
           <div className="wl-plannames">
-            <motion.span className="wl-planpill" whileHover={{ scale: 1.05 }} transition={{ duration: 0.15 }}>Starter</motion.span>
-            <motion.span className="wl-planpill" whileHover={{ scale: 1.05 }} transition={{ duration: 0.15 }}>Basic</motion.span>
-            <motion.span className="wl-planpill pop" whileHover={{ scale: 1.06 }} transition={{ duration: 0.15 }}>Pro</motion.span>
-            <motion.span className="wl-planpill" whileHover={{ scale: 1.05 }} transition={{ duration: 0.15 }}>Studio</motion.span>
+            <motion.span className="wl-planpill" whileHover={{ scale: 1.05 }} transition={{ duration: 0.15 }}>Super 8</motion.span>
+            <motion.span className="wl-planpill" whileHover={{ scale: 1.05 }} transition={{ duration: 0.15 }}>16mm</motion.span>
+            <motion.span className="wl-planpill pop" whileHover={{ scale: 1.06 }} transition={{ duration: 0.15 }}>35mm</motion.span>
+            <motion.span className="wl-planpill" whileHover={{ scale: 1.05 }} transition={{ duration: 0.15 }}>70mm</motion.span>
           </div>
         </ScrollReveal>
 
@@ -691,7 +442,9 @@ export function WaitlistScreen({
         <ScrollReveal className="wl-endcta">
           <h2 className="wl-h2">Be first in.</h2>
           <p className="wl-sec-sub">
-            Join {displayCount.toLocaleString()} filmmakers already on the list.
+            {count !== null
+              ? `Join ${count.toLocaleString("en-US")} people already on the list.`
+              : "We're opening in small groups."}
           </p>
           <Button
             className="wl-cta h-auto"

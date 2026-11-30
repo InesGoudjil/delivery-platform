@@ -166,7 +166,7 @@ export async function updateDeliveryAppearanceAction(
     const canWatermark = await services.subscription.isWatermarkAllowed(existing.workspaceId);
     if (validated.data.watermarkMedia === true && !canWatermark) {
       return {
-        error: "Video watermarking is available on Pro and Studio plans. Please upgrade your subscription.",
+        error: "Video watermarking isn't included in your plan. Please upgrade your plan.",
       };
     }
 
@@ -220,7 +220,7 @@ export async function archiveDeliveryAction(deliveryId: string) {
     if (!canArchive) {
       return {
         error:
-          "The Silo Glacier Cold Storage archive requires a Studio or Enterprise plan. Please upgrade your subscription.",
+          "The Silo isn't available on your plan.",
       };
     }
 
@@ -259,7 +259,7 @@ export async function updateDeliverySecurityAction(
       if (!canPasswordProtect) {
         return {
           error:
-            "Passcode protection is available on Pro and Studio plans. Please upgrade your subscription.",
+            "Passcode protection isn't included in your plan. Please upgrade your plan.",
         };
       }
     }
@@ -271,7 +271,7 @@ export async function updateDeliverySecurityAction(
       if (!canNotify) {
         return {
           error:
-            "Download notifications are available on Pro and Studio plans. Please upgrade your subscription.",
+            "Download notifications aren't included in your plan. Please upgrade your plan.",
         };
       }
     }

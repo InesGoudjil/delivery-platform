@@ -11,6 +11,9 @@
  */
 
 export type LibraryEmailId =
+  | "waitlist-confirmation"
+  | "waitlist-invite"
+  | "waitlist-reminder"
   | "account-setup"
   | "second-client-link"
   | "cut-approved"
@@ -49,6 +52,66 @@ export interface LibraryEmail {
 
 export const LIBRARY_EMAILS: Record<LibraryEmailId, LibraryEmail> = {
   /*
+   * #1 "Waitlist confirmation". The wording is ours: the library's copy states the founding offer
+   * ("50% off for life"), which waits on a decision, and has no queue position or referral link.
+   */
+  "waitlist-confirmation": {
+    number: 1,
+    title: "Waitlist confirmation",
+    from: "pedro",
+    stream: "transactional",
+    subject: "Your place on the CineSpace waitlist",
+    required: ["first_name"],
+    optional: ["position", "referral_link", "invited", "registered"],
+    body: [
+      { kind: "p", text: "Hi {{first_name}}," },
+      { kind: "p", text: "You're on the CineSpace waitlist, at number {{position}}.", when: "position" },
+      { kind: "p", text: "We're opening in small groups. When it's your turn, you get an invite at this address.", when: "position" },
+      { kind: "p", text: "Want to move up? Share your link. You move up the queue each time someone joins with it:", when: "referral_link" },
+      { kind: "link", variable: "referral_link", when: "referral_link" },
+      { kind: "p", text: "Good news: you've already been invited. Look for our invite email in this inbox.", when: "invited" },
+      { kind: "p", text: "You already have a CineSpace account with this address. Sign in to open it.", when: "registered" },
+      { kind: "p", text: "Pedro" },
+    ],
+    button: "Your referral link",
+  },
+
+  /* Not in the library (number 0): the library's launch email links to open sign-up. */
+  "waitlist-invite": {
+    number: 0,
+    title: "Waitlist invite",
+    from: "pedro",
+    stream: "transactional",
+    subject: "Your CineSpace invite",
+    required: ["first_name", "invite_link", "invite_days"],
+    body: [
+      { kind: "p", text: "Hi {{first_name}}," },
+      { kind: "p", text: "Your turn on the waitlist has come. Create your CineSpace account here:" },
+      { kind: "link", variable: "invite_link" },
+      { kind: "p", text: "The link is for this email address only. It works once, for {{invite_days}} days." },
+      { kind: "p", text: "Pedro" },
+    ],
+    button: "Create your account",
+  },
+
+  /* Not in the library. */
+  "waitlist-reminder": {
+    number: 0,
+    title: "Waitlist invite reminder",
+    from: "pedro",
+    stream: "marketing",
+    subject: "Your CineSpace invite expires on {{expires_on}}",
+    required: ["first_name", "invite_link", "expires_on"],
+    body: [
+      { kind: "p", text: "Hi {{first_name}}," },
+      { kind: "p", text: "Your CineSpace invite is still open. It expires on {{expires_on}}." },
+      { kind: "link", variable: "invite_link" },
+      { kind: "p", text: "Pedro" },
+    ],
+    button: "Create your account",
+  },
+
+  /*
    * #7 "Welcome to CineSpace", for an account the team made (Admin → Users → New client). Not in
    * the library: the person has no password yet, so the link sets one instead of opening the
    * dashboard, with the two lines around it.
@@ -64,7 +127,7 @@ export const LIBRARY_EMAILS: Record<LibraryEmailId, LibraryEmail> = {
       { kind: "p", text: "Hi {{first_name}}," },
       {
         kind: "p",
-        text: "Your account is ready. On the Free plan you have a full portfolio page, 2 GB of video storage, one client delivery link, and review, comments, and approvals.",
+        text: "Your account is ready. On the free Super 8 plan you have a full portfolio page, 10 GB of video storage, two client delivery links, and review, comments, and approvals.",
       },
       { kind: "p", text: "Choose a password to sign in:" },
       { kind: "link", variable: "setup_link" },
@@ -87,14 +150,14 @@ export const LIBRARY_EMAILS: Record<LibraryEmailId, LibraryEmail> = {
     title: "Delivery link limit reached",
     from: "pedro",
     stream: "transactional",
-    subject: "Need a second client link?",
-    required: ["first_name", "client_name", "basic_price", "upgrade_link"],
+    subject: "Need more client links?",
+    required: ["first_name", "basic_price", "upgrade_link"],
     body: [
       { kind: "p", text: "Hi {{first_name}}," },
-      { kind: "p", text: "The Free plan includes one client delivery link, and yours is in use with {{client_name}}." },
+      { kind: "p", text: "The free Super 8 plan includes two client delivery links, and both are in use." },
       {
         kind: "p",
-        text: "Basic gives you 20 client links for {{basic_price}} a month, and Pro makes them unlimited. Each client gets their own page and version history.",
+        text: "16mm gives you unlimited client links for {{basic_price}} a month. Each client gets their own page and version history.",
       },
       { kind: "link", variable: "upgrade_link" },
       { kind: "p", text: "Pedro" },

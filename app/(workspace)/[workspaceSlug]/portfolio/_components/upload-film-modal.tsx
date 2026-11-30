@@ -549,7 +549,7 @@ export function UploadFilmModal({
             <div className="flex items-center gap-2">
               <AlertCircle className="size-4 text-amber-400 shrink-0" />
               <TypographySpan>
-                Portfolio film limit reached ({limit} allowed on Starter plan).
+                Portfolio film limit reached ({limit} allowed on your plan).
               </TypographySpan>
             </div>
             {workspaceSlug && (

@@ -20,6 +20,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { TypographyH3, TypographyMuted } from "@/components/ui/typography";
 import type { DeliveryActivityKind, DeliveryProjectItem } from "@/lib/deliveries/list-view";
+import { shareLinkUrl } from "@/lib/share-links/format";
 
 /** What the grid and the list view share: the status badge, the activity icons, the empty state. */
 
@@ -60,9 +61,9 @@ export function DeliveryStatusBadge({ status }: { status: DeliveryProjectItem["s
   }
 }
 
-/** Opens WhatsApp with the room's review link in a message to the client. */
+/** Opens WhatsApp with the room's review link (the short one when there is one) in a message to the client. */
 export function shareRoomOnWhatsApp(item: DeliveryProjectItem) {
-  const url = `${window.location.origin}/deliver/${item.shareToken}`;
+  const url = shareLinkUrl({ token: item.shareToken, shortCode: item.shortCode });
   const message = `Hi ${item.clientName}, your review cut for ${item.title} is ready: ${url}`;
   window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");
 }

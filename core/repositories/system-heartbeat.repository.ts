@@ -4,6 +4,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export const HEARTBEAT_JOBS = {
   /** /api/cron/notifications: comment emails and WhatsApp comment alerts. */
   notifications: "notifications",
+  /** The waitlist part of the same route: its outbox and reminders. */
+  waitlist: "waitlist",
 } as const;
 
 export interface SystemHeartbeat {

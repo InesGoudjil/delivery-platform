@@ -91,7 +91,7 @@ export function PartnershipSection() {
             title: "CREATOR ACCESS",
             description: (
               <>
-                Get the <strong>Studio plan</strong> free for 12 months. Build your own client galleries, add your own branding, and use it across your workflow and tutorials.
+                Get the <strong>70mm plan</strong> free for 12 months. Build your own client galleries, add your own branding, and use it across your workflow and tutorials.
               </>
             ),
           },
@@ -109,7 +109,7 @@ export function PartnershipSection() {
             title: "GROW TOGETHER",
             description: (
               <>
-                Keep inspiring your community and driving sign-ups. If the review near the end of your 12 months goes well, your Studio plan <strong>renews free</strong>.
+                Keep inspiring your community and driving sign-ups. If the review near the end of your 12 months goes well, your 70mm plan <strong>renews free</strong>.
               </>
             ),
           },
@@ -277,7 +277,7 @@ export function PartnershipSection() {
                 className="mt-0.5 size-4 accent-primary rounded border-white/10"
               />
               <label htmlFor="partner-agree" className="text-[11px] leading-relaxed text-[#aeaeb4]">
-                I understand the partnership includes 12 months of Studio access, with a review near the end of the term based on content engagement and referrals.
+                I understand the partnership includes 12 months of 70mm access, with a review near the end of the term based on content engagement and referrals.
               </label>
             </div>
 

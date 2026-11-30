@@ -310,7 +310,7 @@ describe("core/services/SiloService", () => {
       ctx.subscriptionService.isSiloArchiveAllowed.mockResolvedValue(false);
       const service = ctx.build(new TestSilo());
 
-      await expect(service.archiveDelivery(DELIVERY)).rejects.toThrow(/requires a Pro, Studio, or Enterprise/);
+      await expect(service.archiveDelivery(DELIVERY)).rejects.toThrow(/isn't available on your plan/);
       expect(ctx.activeStorage.getObjectStream).not.toHaveBeenCalled();
     });
   });
@@ -399,6 +399,19 @@ describe("core/services/SiloService", () => {
 
     it("builds email links from the configured app URL", () => {
       expect(siloEmailOrigin()).toBe(new URL(env.NEXT_PUBLIC_APP_URL).origin);
+    });
+
+    it("gives no origin in production without the app URL, so the email isn't sent rather than linking elsewhere", () => {
+      const saved = { nodeEnv: process.env.NODE_ENV, appUrl: process.env.NEXT_PUBLIC_APP_URL };
+      (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+      process.env.NEXT_PUBLIC_APP_URL = "http://localhost:3000";
+      try {
+        expect(siloEmailOrigin()).toBeUndefined();
+      } finally {
+        (process.env as Record<string, string | undefined>).NODE_ENV = saved.nodeEnv;
+        if (saved.appUrl === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
+        else process.env.NEXT_PUBLIC_APP_URL = saved.appUrl;
+      }
     });
   });
 });

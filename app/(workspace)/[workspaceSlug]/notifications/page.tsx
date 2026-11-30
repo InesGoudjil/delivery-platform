@@ -239,7 +239,7 @@ export default function NotificationsPage() {
                       href={`/${workspaceSlug}/subscription`}
                       className="text-[10px] text-primary hover:underline block pt-0.5"
                     >
-                      Upgrade to Pro for download alerts &rarr;
+                      Upgrade for download alerts &rarr;
                     </Link>
                   )}
                 </div>
@@ -286,7 +286,7 @@ export default function NotificationsPage() {
               {!whatsapp.available
                 ? "WhatsApp alerts aren't switched on for CineSpace yet. Email alerts work as usual."
                 : !canWhatsApp
-                  ? "WhatsApp alerts come with the Basic, Pro and Studio plans."
+                  ? "WhatsApp alerts aren't included in your plan."
                   : whatsapp.verifiedNumber
                     ? "WhatsApp alerts are paused. Turn them back on below."
                     : "Verify your studio's WhatsApp number below to get these alerts on WhatsApp."}
@@ -441,7 +441,7 @@ function WhatsAppNumberCard({
         </div>
       ) : !planAllows ? (
         <Link href={`/${workspaceSlug}/subscription`} className="text-xs text-primary hover:underline">
-          Upgrade to Basic or higher for WhatsApp alerts &rarr;
+          Upgrade for WhatsApp alerts &rarr;
         </Link>
       ) : (
         <>

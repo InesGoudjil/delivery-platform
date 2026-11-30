@@ -36,7 +36,17 @@ const AREA_LABELS: Record<QueryArea, string> = {
 
 const AUTH_SEGMENTS = new Set(["login", "signup", "mfa", "forgot-password", "reset-password"]);
 const PUBLIC_SEGMENTS = new Set(["blog", "contact", "cookies", "copyright", "privacy", "refunds", "terms", "waitlist"]);
-const CLIENT_ROOM_SEGMENTS = new Set(["deliver", "demo", "delivery-view"]);
+const CLIENT_ROOM_SEGMENTS = new Set(["deliver", "demo", "delivery-view", "r"]);
+
+/**
+ * Paths whose next segment is a secret: a client room's share token, a short link's code, an
+ * invitation or account-setup token, a download ticket. Logs show "[secret]" in its place.
+ */
+const SECRET_SEGMENT = /^(\/(?:deliver|r|invite|welcome|api\/links\/dl))\/[^/]+/;
+
+export function maskSecretPath(path: string): string {
+  return path.replace(SECRET_SEGMENT, "$1/[secret]");
+}
 
 /** The area of a page path: "/" is the landing page, "/<slug>/..." a workspace page, and so on. */
 export function queryAreaForPath(path: string | null | undefined): QueryArea {
@@ -254,7 +264,7 @@ function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
 function contextFields(context: QueryLogContext): Record<string, unknown> {
   const fields: Record<string, unknown> = { area: context.area };
   if (context.requestId) fields.requestId = context.requestId;
-  if (context.path) fields.path = context.path;
+  if (context.path) fields.path = maskSecretPath(context.path);
   if (context.userId) fields.userId = context.userId;
   if (context.serverAction) fields.serverAction = true;
   if (context.prefetch) fields.prefetch = true;

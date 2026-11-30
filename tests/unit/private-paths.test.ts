@@ -6,6 +6,7 @@ describe("analytics private pages", () => {
     for (const path of [
       "/deliver/0f3c9a",
       "/deliver",
+      "/r/Xk7pQ2mA9d",
       "/invite/abc123",
       "/welcome/00000000-0000-4000-8000-000000000001.secret",
       "/login",
@@ -20,7 +21,7 @@ describe("analytics private pages", () => {
   });
 
   it("leave marketing, portfolio and workspace pages alone", () => {
-    for (const path of ["/", "/pricing", "/p/studio-a", "/delivery-view", "/studio-a/deliveries", "/loginhelp"]) {
+    for (const path of ["/", "/pricing", "/p/studio-a", "/delivery-view", "/studio-a/deliveries", "/loginhelp", "/rentals"]) {
       expect(isPrivateAnalyticsPath(path), path).toBe(false);
     }
   });

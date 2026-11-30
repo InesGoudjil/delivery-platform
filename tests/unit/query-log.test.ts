@@ -3,6 +3,7 @@ import {
   QueryLog,
   SLOW_QUERY_MS,
   SLOW_REQUEST_MS,
+  maskSecretPath,
   queryAreaForPath,
   timeQueries,
   timeQuery,
@@ -29,6 +30,7 @@ describe("queryAreaForPath", () => {
     ["/new-workspace", "workspace"],
     ["/admin/users", "admin"],
     ["/deliver/abc", "client-room"],
+    ["/r/Xk7pQ2mA9d", "client-room"],
     ["/demo", "client-room"],
     ["/p/acme", "portfolio"],
     ["/login", "auth"],
@@ -37,6 +39,31 @@ describe("queryAreaForPath", () => {
     [null, "server"],
   ])("%s is %s", (path, area) => {
     expect(queryAreaForPath(path)).toBe(area);
+  });
+});
+
+describe("maskSecretPath", () => {
+  it.each([
+    ["/deliver/0f3c9a2b", "/deliver/[secret]"],
+    ["/r/Xk7pQ2mA9d", "/r/[secret]"],
+    ["/invite/abc123", "/invite/[secret]"],
+    ["/welcome/00000000-0000-4000-8000-000000000001.secret", "/welcome/[secret]"],
+    ["/api/links/dl/ticket.abc/Final_V1.mov", "/api/links/dl/[secret]/Final_V1.mov"],
+    ["/acme/deliveries/123", "/acme/deliveries/123"],
+    ["/deliver", "/deliver"],
+    ["/r", "/r"],
+    ["/rentals/2026", "/rentals/2026"],
+  ])("%s is logged as %s", (path, masked) => {
+    expect(maskSecretPath(path)).toBe(masked);
+  });
+
+  it("keeps the secret out of query lines and request summaries", () => {
+    const log = fakeLog();
+    const queryLog = new QueryLog(log, { area: "client-room", requestId: "req-9", path: "/deliver/agency-token-a-0001" });
+    queryLog.record("shareLink.findByToken", 0, 10, false);
+    queryLog.logSummary();
+    expect(log.debug).toHaveBeenCalledWith(expect.objectContaining({ path: "/deliver/[secret]" }), expect.any(String));
+    expect(JSON.stringify([log.debug.mock.calls, log.warn.mock.calls])).not.toContain("agency-token-a-0001");
   });
 });
 

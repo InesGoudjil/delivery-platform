@@ -1,37 +1,137 @@
 export type WaitlistStatus = "pending" | "invited" | "registered" | "rejected";
 
+export const WAITLIST_ROLES = ["Filmmaker", "Studio", "Agency", "Other"] as const;
+export type WaitlistRole = (typeof WAITLIST_ROLES)[number];
+
+/** What an invite link needs to know about its person. The token itself is never stored. */
 export interface WaitlistEntry {
   id: string;
   email: string;
   status: WaitlistStatus;
-  referralCode: string;
-  referredById?: string | null;
-  referralCount: number;
-  priorityScore: number;
-  inviteToken?: string | null;
-  invitedAt?: string | null;
-  registeredAt?: string | null;
-  role?: string | null;
-  companySize?: string | null;
-  metadata?: Record<string, any>;
-  createdAt: string;
-  updatedAt: string;
+  inviteExpiresAt: string | null;
 }
 
-export interface WaitlistPositionResult {
-  position: number;
-  totalPending: number;
-  referralCode: string;
-  referralCount: number;
-  priorityScore: number;
-  status: WaitlistStatus;
-}
-
-export interface CreateWaitlistEntryDTO {
+export interface JoinWaitlistDTO {
   email: string;
-  referralCode: string;
-  referredById?: string | null;
+  name?: string | null;
   role?: string | null;
-  companySize?: string | null;
-  metadata?: Record<string, any>;
+  referralCode?: string | null;
+}
+
+/** What an invite link opens. `used` and `expired` are told apart so the page can say which. */
+export type WaitlistInviteCheck =
+  | { state: "valid"; entry: WaitlistEntry }
+  | { state: "expired" | "used" | "unknown"; entry?: undefined };
+
+export type WaitlistMessageKind = "confirmation" | "invite" | "reminder" | "broadcast";
+export type WaitlistMessageState = "queued" | "sending" | "sent" | "failed" | "cancelled";
+
+/** An outbox message handed over for sending. */
+export interface WaitlistDueMessage {
+  id: string;
+  kind: WaitlistMessageKind;
+  attempts: number;
+  entryId: string;
+  email: string;
+  name: string | null;
+  status: WaitlistStatus;
+  referralCode: string;
+  position: number | null;
+  unsubscribeToken: string;
+  /** Broadcasts only. */
+  subject: string | null;
+  body: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// Admin -> Waitlist
+// ---------------------------------------------------------------------------
+
+export const WAITLIST_SORTS = ["queue", "email", "referrals", "created_at", "invited_at"] as const;
+export const WAITLIST_STATUS_FILTERS = ["pending", "invited", "expired", "registered", "rejected"] as const;
+export const WAITLIST_EMAIL_STATES = ["queued", "sending", "sent", "failed"] as const;
+export const WAITLIST_SOURCES = ["public", "admin"] as const;
+export const WAITLIST_AUDIENCES = ["pending", "invited", "registered", "all"] as const;
+export type WaitlistAudience = (typeof WAITLIST_AUDIENCES)[number];
+
+export interface AdminWaitlistQuery {
+  search?: string | null;
+  status?: string | null;
+  role?: string | null;
+  source?: string | null;
+  emailState?: string | null;
+  sort?: (typeof WAITLIST_SORTS)[number];
+  desc?: boolean;
+  limit: number;
+  offset: number;
+}
+
+export interface AdminWaitlistRow {
+  id: string;
+  email: string;
+  name: string | null;
+  status: WaitlistStatus;
+  role: string | null;
+  source: string;
+  referralCount: number;
+  priorityScore: number;
+  /** Place in the queue; null unless pending. */
+  position: number | null;
+  createdAt: string;
+  invitedAt: string | null;
+  inviteExpiresAt: string | null;
+  registeredAt: string | null;
+  registeredUserId: string | null;
+  unsubscribedAt: string | null;
+  adminNote: string | null;
+  referredById: string | null;
+  referredByEmail: string | null;
+  /** Their latest email that wasn't cancelled. */
+  emailKind: WaitlistMessageKind | null;
+  emailState: WaitlistMessageState | null;
+  emailError: string | null;
+}
+
+export interface AdminWaitlistMessage {
+  id: string;
+  kind: WaitlistMessageKind;
+  state: WaitlistMessageState;
+  attempts: number;
+  lastError: string | null;
+  createdAt: string;
+  sentAt: string | null;
+}
+
+export interface AdminWaitlistStats {
+  total: number;
+  pending: number;
+  invited: number;
+  registered: number;
+  rejected: number;
+  unsubscribed: number;
+  joined7d: number;
+  expiredInvites: number;
+  everInvited: number;
+  /** Signed up, of everInvited. */
+  invitesUsed: number;
+  failedEmails: number;
+  queuedEmails: number;
+}
+
+export interface AdminWaitlistBroadcast {
+  id: string;
+  subject: string;
+  body: string;
+  audienceStatus: WaitlistAudience;
+  audienceRole: string | null;
+  state: "draft" | "sending" | "cancelled";
+  testedAt: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  /** Recipients: now for a draft, when it was sent otherwise. */
+  audience: number;
+  queued: number;
+  sent: number;
+  failed: number;
+  cancelled: number;
 }

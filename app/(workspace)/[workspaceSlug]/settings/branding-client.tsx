@@ -168,7 +168,7 @@ export function BrandingClient({
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!canBranding) {
       toast.error(
-        "Custom studio logo is reserved for Pro, Studio, and Enterprise plans. Upgrade to unlock."
+        "A custom studio logo isn't included in your plan. Upgrade to unlock it."
       );
       return;
     }
@@ -189,7 +189,7 @@ export function BrandingClient({
   const handleEditLogo = () => {
     if (!canBranding) {
       toast.error(
-        "Custom studio logo is reserved for Pro, Studio, and Enterprise plans. Upgrade to unlock."
+        "A custom studio logo isn't included in your plan. Upgrade to unlock it."
       );
       return;
     }

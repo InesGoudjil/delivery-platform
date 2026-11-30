@@ -18,6 +18,8 @@ export interface DeliveryProjectItem {
   duration: string;
   status: DeliveryStatus;
   shareToken: string;
+  /** The primary link's short code, when short links are on and it has one: what copy and share send. */
+  shortCode?: string | null;
   passcodeProtected: boolean;
   downloadsAllowed: boolean;
   assetsCount?: number;

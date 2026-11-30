@@ -22,7 +22,7 @@ export default async function RefundsPage() {
 
   const sections = [
     {
-      title: "1. SUBSCRIPTIONS (BASIC, PRO & STUDIO)",
+      title: "1. SUBSCRIPTIONS (16MM, 35MM & 70MM)",
       content: (
         <p>
           All subscription fees are non-refundable. We do not provide refunds, credits, or prorated billing for unused time, downgrades, partial months, failure to use the service, or accounts suspended for policy violations. Once a billing cycle begins, charges for that cycle are final.
@@ -49,7 +49,7 @@ export default async function RefundsPage() {
       title: "4. THE SILO (STORAGE PURCHASES)",
       content: (
         <p>
-          Silo capacity purchases are one-time and non-refundable under any circumstances, including non-use, account cancellation, downgrade to Starter, or inaccessibility due to a lapsed subscription. Capacity is provisioned immediately as a digital service and is therefore not eligible for refunds. Silo access requires an active paid subscription — no refunds are issued for periods during which access is unavailable due to non-payment or cancellation.
+          Silo capacity is billed yearly as an add-on, and purchases are non-refundable under any circumstances, including non-use, account cancellation, downgrade to Super 8, or inaccessibility due to a lapsed subscription. Capacity is provisioned immediately as a digital service and is therefore not eligible for refunds. Silo access requires an active paid subscription — no refunds are issued for periods during which access is unavailable due to non-payment or cancellation.
         </p>
       ),
     },

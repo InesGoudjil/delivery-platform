@@ -126,7 +126,7 @@ export function StorefrontIdentitySection({
             <div className="flex items-center gap-2">
               <Sparkles className="size-4 text-amber-400 shrink-0" />
               <TypographySpan>
-                Custom studio branding (logo, profile avatar, and custom accent colors) requires a Pro or Studio plan.
+                Custom studio branding (logo, profile avatar, and custom accent colors) isn&apos;t included in your plan.
               </TypographySpan>
             </div>
             {workspaceSlug && (
@@ -134,7 +134,7 @@ export function StorefrontIdentitySection({
                 href={`/${workspaceSlug}/subscription`}
                 className="text-amber-400 hover:text-amber-300 font-semibold underline flex items-center gap-1 shrink-0 text-[11px]"
               >
-                Upgrade to Pro
+                Upgrade
               </Link>
             )}
           </div>
@@ -187,7 +187,7 @@ export function StorefrontIdentitySection({
                 </TooltipTrigger>
                 <TooltipContent side="top">
                   {!canBranding
-                    ? "Custom logo requires Pro or Studio plan"
+                    ? "Upgrade your plan to add a custom logo"
                     : "Upload studio logo mark (PNG, SVG, JPG)"}
                 </TooltipContent>
               </Tooltip>
@@ -483,7 +483,7 @@ export function StorefrontIdentitySection({
             />
             <TypographyMuted className="text-[11px] text-muted-foreground">
               {!canWhatsapp
-                ? "WhatsApp client inquiries & rapid review links require Basic, Pro, or Studio plan."
+                ? "WhatsApp client inquiries & rapid review links aren't included in your plan."
                 : "Powers one-click WhatsApp client inquiries and rapid review links across the Gulf."}
             </TypographyMuted>
           </div>
@@ -535,7 +535,7 @@ export function StorefrontIdentitySection({
                     />
                     <TooltipContent side="top">
                       {!canBranding
-                        ? "Custom accent colors require Pro, Studio, or Enterprise"
+                        ? "Upgrade your plan to use custom accent colors"
                         : `${preset.name} (${preset.color})`}
                     </TooltipContent>
                   </Tooltip>

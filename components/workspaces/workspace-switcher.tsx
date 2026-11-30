@@ -108,7 +108,7 @@ export function WorkspaceSwitcher({
                   {activeWorkspace.name}
                 </TypographySpan>
                 <TypographySpan variant="muted" className="truncate text-xs ">
-                  {activeWorkspace.plan || "Studio"}
+                  {activeWorkspace.plan || "Workspace"}
                 </TypographySpan>
               </div>
               <ChevronsUpDown className="ml-auto size-4 text-muted-foreground group-data-[collapsible=icon]:hidden" />
@@ -157,7 +157,7 @@ export function WorkspaceSwitcher({
                       )}
                     </div>
                     <TypographySpan variant="muted" className="text-[10px]">
-                      {ws.plan || (ws.accountType === "studio" ? "Studio • 5 Seats" : "Personal")}
+                      {ws.plan || (ws.accountType === "studio" ? "Team workspace" : "Personal")}
                     </TypographySpan>
                   </div>
                   {isCurrent && <Check className="size-3.5 text-primary ml-auto" />}

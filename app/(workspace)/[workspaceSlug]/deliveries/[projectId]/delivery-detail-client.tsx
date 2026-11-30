@@ -538,6 +538,8 @@ export function DeliveryDetailClient({
 
   const [feedbackList, setFeedbackList] = useState<FeedbackItem[]>(initialFeedback);
   const [currentShareToken, setCurrentShareToken] = useState(project.shareToken);
+  // The primary link's short code, kept with its token: a new URL replaces both.
+  const [currentShortCode, setCurrentShortCode] = useState(project.shortCode ?? null);
   const [isDownloadAllowed, setIsDownloadAllowed] = useState(project.isDownloadAllowed ?? false);
   const [isCommentAllowed, setIsCommentAllowed] = useState(project.isCommentAllowed ?? true);
   const shareUrl = `/deliver/${currentShareToken}`;
@@ -590,7 +592,7 @@ export function DeliveryDetailClient({
   };
 
   const handleRestoreFromSilo = async (tier: "Bulk" | "Standard" = "Bulk") => {
-    const hoursText = tier === "Standard" ? "~12 hours (Standard Tier)" : "24–48 hours (Bulk Tier)";
+    const hoursText = tier === "Standard" ? "~12 hours (Standard Tier)" : "up to 48 hours (Bulk Tier)";
     if (
       confirm(
         `Thaw this project from AWS S3 Glacier Deep Archive?\n\n• Retrieval SLA: ${hoursText}.\n• Master cut assets will be thawed and restored into your active workspace.\n• You will receive an email once files are ready.`
@@ -1270,6 +1272,7 @@ export function DeliveryDetailClient({
           totalAssetsCount={totalAssetsCount}
           approvedCount={approvedCount}
           shareUrl={shareUrl}
+          sendLink={{ token: currentShareToken, shortCode: currentShortCode }}
           clientName={projectMeta.clientName}
           clientPhone={projectMeta.clientPhone}
           siloStatus={projectMeta.siloStatus}
@@ -1379,7 +1382,10 @@ export function DeliveryDetailClient({
             whatsappAvailable={whatsappAvailable}
             features={features}
             workspaceSlug={workspace.slug}
-            onPrimaryTokenChange={setCurrentShareToken}
+            onPrimaryLinkChange={(link) => {
+              setCurrentShareToken(link.token);
+              setCurrentShortCode(link.shortCode);
+            }}
             triggerToast={triggerToast}
           />
         ) : (
@@ -1399,7 +1405,9 @@ export function DeliveryDetailClient({
           initialNotifyOnDownload={project.notifyOnDownload ?? false}
           canManage={canManageLinks}
           onShareTokenRegenerated={(newToken) => {
+            // The old dialog runs without share_links, so there's no short code to keep.
             setCurrentShareToken(newToken);
+            setCurrentShortCode(null);
           }}
           onDownloadAllowedChange={(allowed) => {
             setIsDownloadAllowed(allowed);

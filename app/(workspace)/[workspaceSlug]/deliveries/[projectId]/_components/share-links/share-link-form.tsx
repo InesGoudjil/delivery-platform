@@ -248,7 +248,7 @@ export function ShareLinkForm({ link, plan, saving, onCancel, onCreate, onUpdate
                 key={choice}
                 type="button"
                 disabled={locked}
-                title={locked ? "Longer links need Pro or Studio" : undefined}
+                title={locked ? "Longer links need a higher plan" : undefined}
                 onClick={() => {
                   setExpiry(choice);
                   custom();

@@ -1,6 +1,5 @@
 "use client";
 
-import React, { useTransition } from "react";
 import Link from "next/link";
 import { Sparkles, ArrowRight, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -26,7 +25,7 @@ export function WaitlistInviteClaim({ token, email }: WaitlistInviteClaimProps) 
           <Sparkles className="size-7" />
         </div>
         <CardTitle className="text-2xl font-bold font-heading">
-          You're In! Welcome to Cut.
+          You&apos;re in. Welcome to CineSpace.
         </CardTitle>
         <CardDescription className="text-sm text-white/60">
           Your waitlist spot has been unlocked for:
@@ -43,10 +42,6 @@ export function WaitlistInviteClaim({ token, email }: WaitlistInviteClaimProps) 
           </div>
           <div className="flex items-center gap-2">
             <CheckCircle2 className="size-4 text-primary" />
-            <span>3 months Pro access activated</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="size-4 text-primary" />
             <span>Dedicated client review workspace</span>
           </div>
         </div>
@@ -57,13 +52,13 @@ export function WaitlistInviteClaim({ token, email }: WaitlistInviteClaimProps) 
           asChild
           className="w-full rounded-full py-6 text-sm font-bold uppercase tracking-wider bg-primary hover:bg-primary/90 text-primary-foreground shadow-lg shadow-primary/20"
         >
-          <Link href={`/signup?email=${encodeURIComponent(email)}&waitlist_token=${token}`}>
+          <Link href={`/signup?email=${encodeURIComponent(email)}&waitlist_token=${encodeURIComponent(token)}`}>
             <span>Activate Account</span>
             <ArrowRight className="size-4 ml-2" />
           </Link>
         </Button>
         <p className="text-[11px] text-center text-white/40">
-          Token is reserved exclusively for this email address.
+          This invite only works with this email address.
         </p>
       </CardFooter>
     </Card>

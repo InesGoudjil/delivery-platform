@@ -8,6 +8,7 @@ import { randomUUID } from 'crypto';
 import { getServerAdminServices, getServerServices } from '@/core/server';
 import type { Workspace } from '@/core/entities/workspace';
 import { finishSignIn } from '@/core/security/finish-sign-in';
+import { checkSignupGate } from '@/core/security/signup-gate';
 import { sendServerEvent } from '@/lib/meta';
 import { captureSignup, captureLogin } from '@/lib/posthog';
 import {
@@ -310,6 +311,13 @@ export async function signupAction(prevState: AuthState | null, formData: FormDa
   const refusal = await rateLimitRefusal(RATELIMIT_POLICIES.authSignup, [await getClientIp()]);
   if (refusal) return { error: refusal };
 
+  const gate = await checkSignupGate({
+    waitlistToken: formData.get('waitlist_token') as string | null,
+    returnTo: requestedPath,
+    email,
+  });
+  if (!gate.allowed) return { error: gate.message };
+
   try {
     const services = await getServerServices();
     // Where the confirmation link should take the person (an invite, say). The confirm route reads
@@ -348,9 +356,10 @@ export async function signupAction(prevState: AuthState | null, formData: FormDa
     const waitlistToken = formData.get('waitlist_token') as string | null;
     if (waitlistToken && isNewAccount) {
       try {
-        await services.waitlist.claimInvite(waitlistToken);
+        const claimed = await services.waitlist.claimInvite(waitlistToken, data.user!);
+        if (!claimed) log.warn({ userId: data.user!.id }, "The waitlist invite wasn't valid for this account");
       } catch (e) {
-        log.warn({ err: e, waitlistToken }, "Could not claim waitlist token");
+        log.warn({ err: e, userId: data.user!.id }, "Could not claim the waitlist invite");
       }
     }
 

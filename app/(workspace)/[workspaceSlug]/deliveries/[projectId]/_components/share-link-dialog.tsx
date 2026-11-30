@@ -251,7 +251,7 @@ export function ShareLinkDialog({
 
   const handleToggleNotifyDownloads = async (val: boolean) => {
     if (!canNotifyDownloads) {
-      toast.error("Download notifications are available on Pro and Studio plans.");
+      toast.error("Download alerts aren't included in your plan.");
       return;
     }
     setNotifyDownloads(val);
@@ -374,7 +374,7 @@ export function ShareLinkDialog({
 
   const handleTogglePassphrase = async (enabled: boolean) => {
     if (enabled && !canPasswordProtect) {
-      toast.error("Passcode protection is available on Pro and Studio plans. Upgrade to unlock.");
+      toast.error("Passcode protection isn't included in your plan. Upgrade to unlock it.");
       return;
     }
     setSharePassphrase(enabled);
@@ -412,7 +412,7 @@ export function ShareLinkDialog({
       return;
     }
     if (sharePassphrase && !canPasswordProtect) {
-      toast.error("Passcode protection is available on Pro and Studio plans. Upgrade to unlock.");
+      toast.error("Passcode protection isn't included in your plan. Upgrade to unlock it.");
       return;
     }
     setIsSavingSecurity(true);
@@ -513,7 +513,7 @@ export function ShareLinkDialog({
               intent="secondary"
               onClick={() =>
                 toast.error(
-                  "WhatsApp delivery is available on Basic, Pro, and Studio plans. Upgrade to unlock."
+                  "WhatsApp delivery isn't included in your plan. Upgrade to unlock it."
                 )
               }
               icon={<MessageCircle />}
@@ -593,7 +593,7 @@ export function ShareLinkDialog({
                   href={workspaceSlug ? `/${workspaceSlug}/subscription` : "#"}
                   className="text-[10px] text-primary hover:underline  inline-block mt-0.5"
                 >
-                  Upgrade to Pro to unlock passcode protection
+                  Upgrade to unlock passcode protection
                 </Link>
               )}
             </div>
@@ -777,7 +777,7 @@ export function ShareLinkDialog({
                   href={workspaceSlug ? `/${workspaceSlug}/subscription` : "#"}
                   className="text-[10px] text-primary hover:underline inline-block mt-0.5"
                 >
-                  Upgrade to Pro for 90-day &amp; permanent links
+                  Upgrade for 90-day &amp; permanent links
                 </Link>
               )}
             </div>
@@ -832,7 +832,7 @@ export function ShareLinkDialog({
                       ? "bg-primary text-primary-foreground hover:bg-primary/90"
                       : "text-muted-foreground hover:text-white hover:bg-white/5"
                   } ${isLocked ? "opacity-70" : ""}`}
-                  title={isLocked ? "90-day and permanent links need Pro or Studio" : undefined}
+                  title={isLocked ? "90-day and permanent links need a higher plan" : undefined}
                 >
                   <span className="flex items-center justify-center gap-1">
                     {opt}

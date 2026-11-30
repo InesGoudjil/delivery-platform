@@ -46,7 +46,7 @@ export default async function NewWorkspacePage() {
       <NewWorkspaceClient
         isEligible={eligibility.eligible}
         maxSeats={eligibility.maxSeats}
-        currentPlanName={currentPlan?.name || "Starter"}
+        currentPlanName={currentPlan?.name || "Super 8"}
         primaryWorkspaceId={primaryWorkspace.id}
         primaryWorkspaceSlug={primaryWorkspace.slug}
         plans={displayPlans}

@@ -1,6 +1,7 @@
 import { SupabaseClient } from "@supabase/supabase-js";
 import { SupabaseSystemHeartbeatRepository, type ISystemHeartbeatRepository } from "./repositories/system-heartbeat.repository";
 import { SupabaseSiteSettingsRepository } from "./repositories/site-settings.repository";
+import { WaitlistEmailService } from "./services/waitlist-email.service";
 import { SiteSettingsService } from "./services/site-settings.service";
 import { SupabaseShareLinkRepository } from "./repositories/share-link.repository";
 import { ShareLinkService } from "./services/share-link.service";
@@ -110,6 +111,8 @@ export interface CoreServices {
     notification: NotificationService;
     stripe: StripeService;
     waitlist: WaitlistService;
+    /** Sends the waitlist outbox. Service role inside. */
+    waitlistEmail: WaitlistEmailService;
     storage: IStorageProvider;
     silo: SiloService;
     siloProvider: ISiloStorageProvider;
@@ -209,13 +212,21 @@ export function createCoreServices(
     deliveryRepo as any,
     invoiceRepo
   );
+  // Share links through the system client: the server's writes, and the primary links' short codes
+  // for the links in client emails (sent in the background, outside a member's session).
+  const systemShareLinkRepo = timed("shareLink", new SupabaseShareLinkRepository(systemClient));
   // Notification Service (Hub for multi-channel notifications). Built after subscriptions: plan footers and prices need them.
   const notificationService = new NotificationService(
     notificationRepo,
     deliveryRepo,
     workspaceRepo,
     emailProvider,
-    { clients: clientRepo, subscriptions: subscriptionService, authEmails: authEmailLookup }
+    {
+      clients: clientRepo,
+      subscriptions: subscriptionService,
+      authEmails: authEmailLookup,
+      shortCodes: { primaryShortCode: (deliveryId) => systemShareLinkRepo.findPrimaryShortCode(deliveryId) },
+    }
   );
   const memberService = new MemberService(
     workspaceMemberRepo,
@@ -271,7 +282,10 @@ export function createCoreServices(
     workspaceRepo,
     billingEventRepo
   );
-  const waitlistService = new WaitlistService(waitlistRepo, emailProvider);
+  const waitlistService = new WaitlistService(waitlistRepo);
+  const siteSettingsService = new SiteSettingsService(
+    timed("siteSettings", new SupabaseSiteSettingsRepository(systemClient))
+  );
   const sessionService = new SessionService(userSessionRepo);
   const commentEmailService = new CommentEmailService({
     supabase: systemClient,
@@ -345,6 +359,7 @@ export function createCoreServices(
       notification: notificationService,
       stripe: stripeService,
       waitlist: waitlistService,
+      waitlistEmail: new WaitlistEmailService(waitlistRepo, emailProvider, siteSettingsService),
       storage: storageProvider,
       silo: siloService,
       siloProvider,
@@ -354,11 +369,8 @@ export function createCoreServices(
       whatsapp: whatsappService,
       commentEmail: commentEmailService,
       heartbeat: timed("heartbeat", new SupabaseSystemHeartbeatRepository(systemClient)),
-      siteSettings: new SiteSettingsService(timed("siteSettings", new SupabaseSiteSettingsRepository(systemClient))),
-      shareLink: new ShareLinkService(
-        timed("shareLink", new SupabaseShareLinkRepository(supabase)),
-        timed("shareLink", new SupabaseShareLinkRepository(systemClient))
-      ),
+      siteSettings: siteSettingsService,
+      shareLink: new ShareLinkService(timed("shareLink", new SupabaseShareLinkRepository(supabase)), systemShareLinkRepo),
     },
   };
 }

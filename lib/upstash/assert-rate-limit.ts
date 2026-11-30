@@ -53,7 +53,8 @@ export class RateLimitError extends Error {
 // Cache of instanced limiters per policy key
 const limiterCache = new Map<string, ReturnType<typeof createRatelimiter>>();
 
-function getLimiterForPolicy(policy: RatelimitPolicy) {
+/** The policy's limiter (Upstash, or in memory without Redis), made once per server process. */
+export function getLimiterForPolicy(policy: RatelimitPolicy) {
   const cacheKey = `${policy.keyPrefix}:${policy.attempts}:${policy.window}`;
   let limiter = limiterCache.get(cacheKey);
   if (!limiter) {

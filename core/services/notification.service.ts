@@ -18,6 +18,8 @@ import { renderLinkOpenedEmail } from "@/core/notifications/share-link-emails";
 import type { LibraryEmailId } from "@/core/notifications/email-library";
 import type { SubscriptionService } from "./subscription.service";
 import { env } from "@/lib/env";
+import { linkOrigin } from "@/lib/app-origin";
+import { clientLinkUrl, shortLinksEnabled } from "@/lib/share-links/urls";
 import { oneLine } from "@/lib/security/html";
 
 export interface DispatchWhatsAppParams {
@@ -37,8 +39,8 @@ export interface SendDeliveryEmailParams {
   origin?: string;
   /** The filmmaker who sent the link: where the client's replies go. Defaults to the owner. */
   replyTo?: string | null;
-  /** Send this share link instead of the delivery's primary link. */
-  link?: { token: string; hasPasscode: boolean };
+  /** Send this share link instead of the delivery's primary link (its short code too, when it has one). */
+  link?: { token: string; shortCode?: string | null; hasPasscode: boolean };
 }
 
 /** Someone who gets a studio alert: the address to write to, and their first name for the greeting. */
@@ -81,6 +83,8 @@ export interface NotificationLibraryDeps {
   clients: IClientRepository;
   subscriptions: Pick<SubscriptionService, "getCurrentPlan" | "getPlanBySlug">;
   authEmails: IAuthEmailLookup;
+  /** The primary link's short code, for the link in client emails. Without it, links stay long. */
+  shortCodes?: { primaryShortCode(deliveryId: string): Promise<string | null> };
 }
 
 /** One library email, before it's rendered. */
@@ -114,7 +118,6 @@ interface ClientContext {
 
 /** Emails from Pedro to a filmmaker. */
 const PEDRO_SENDER = "Pedro from CineSpace";
-const APP_FALLBACK = "https://cut.app";
 const CUSTOM_MESSAGE_MAX = 1000;
 const REPLY_PREVIEW_MAX = 300;
 const PREMIUM_PLANS = new Set(["pro", "studio", "enterprise"]);
@@ -126,10 +129,6 @@ const TIME_FORMAT = new Intl.DateTimeFormat("en-GB", {
 });
 const DOLLARS = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 
-function appOrigin(origin?: string): string {
-  return (origin || APP_FALLBACK).replace(/\/+$/, "");
-}
-
 function studioName(workspace: Pick<Workspace, "brandName"> | null | undefined): string {
   return oneLine(workspace?.brandName ?? "", 80) || "CineSpace";
 }
@@ -139,7 +138,7 @@ function clientSender(studio: string): string {
   return `${oneLine(studio.replace(/["<>]/g, ""), 60) || "CineSpace"} via CineSpace`;
 }
 
-/** Pro, Studio and Enterprise show the filmmaker's logo and colours; Starter and Basic get the footer. */
+/** 35mm and up show the filmmaker's logo and colours; Super 8 and 16mm get the footer. */
 function clientLayout(workspace: Workspace, planSlug: string | null | undefined): EmailLayout {
   const premium = PREMIUM_PLANS.has(planTier(planSlug ?? ""));
   return {
@@ -169,6 +168,15 @@ export class NotificationService {
   ) {}
 
   /**
+   * The primary link's short code, when short links are on. Null when they're off, when it has no
+   * code yet, or when the lookup fails: the email then carries the long link.
+   */
+  private async primaryShortCode(deliveryId: string): Promise<string | null> {
+    if (!shortLinksEnabled() || !this.library?.shortCodes) return null;
+    return this.library.shortCodes.primaryShortCode(deliveryId).catch(() => null);
+  }
+
+  /**
    * Dispatches WhatsApp share URL and creates a notification audit log.
    */
   async dispatchWhatsAppDelivery(params: DispatchWhatsAppParams): Promise<{
@@ -182,8 +190,10 @@ export class NotificationService {
     const workspace = await this.workspaceRepo.findById(params.workspaceId);
     const brandName = workspace?.brandName || "Studio";
 
-    const baseUrl = params.origin || "https://cut.app";
-    const reviewLink = `${baseUrl}/deliver/${delivery.shareToken}`;
+    const reviewLink = clientLinkUrl(
+      { token: delivery.shareToken, shortCode: await this.primaryShortCode(delivery.id) },
+      linkOrigin(params.origin)
+    );
 
     const defaultMessage = `🎬 *${brandName}* shared a new video cut for review:\n\n*${delivery.title}*\n\n👉 Watch & leave timecoded feedback here (no login required):\n${reviewLink}`;
     const finalMessage = params.customMessage || defaultMessage;
@@ -256,6 +266,10 @@ export class NotificationService {
     const client = clientId && this.library ? await this.library.clients.findById(clientId) : null;
     const plan = this.library ? await this.library.subscriptions.getCurrentPlan(workspace.id) : null;
     const studio = studioName(workspace);
+    // The chosen link with its own code (never another link's), else the primary link.
+    const sentLink = params.link
+      ? { token: params.link.token, shortCode: params.link.shortCode ?? null }
+      : { token: delivery.shareToken, shortCode: await this.primaryShortCode(delivery.id) };
 
     const sent = await this.sendLibraryEmail({
       emailId: "client-review-link",
@@ -263,7 +277,7 @@ export class NotificationService {
       values: {
         client_name: client?.name || "there",
         project_name: delivery.title,
-        delivery_link: `${appOrigin(params.origin)}/deliver/${params.link?.token ?? delivery.shareToken}`,
+        delivery_link: clientLinkUrl(sentLink, linkOrigin(params.origin)),
         filmmaker_name: studio,
         custom_message: clip(params.customMessage ?? "", CUSTOM_MESSAGE_MAX),
         passcode_required: (params.link ? params.link.hasPasscode : Boolean(delivery.passcodeHash)) ? "yes" : "",
@@ -303,7 +317,7 @@ export class NotificationService {
           version_number: params.versionNumber,
           project_name: delivery.title,
           approval_timestamp: formatTime(delivery.approvedAt),
-          project_link: `${appOrigin(params.origin)}/${workspace.slug}/deliveries/${delivery.id}`,
+          project_link: `${linkOrigin(params.origin)}/${workspace.slug}/deliveries/${delivery.id}`,
         },
         layout: { kind: "cinespace" },
         fromName: PEDRO_SENDER,
@@ -333,7 +347,7 @@ export class NotificationService {
     if (params.recipientEmails.length === 0) return { success: true, logs: [] };
 
     const workspace = await this.workspaceRepo.findById(delivery.workspaceId);
-    const baseUrl = params.origin || "https://cut.app";
+    const baseUrl = linkOrigin(params.origin);
     const { subject, html } = renderClientDownloadEmail({
       brandName: workspace?.brandName || "Studio",
       accentColor: workspace?.accentColor,
@@ -374,7 +388,7 @@ export class NotificationService {
     if (params.recipientEmails.length === 0) return { success: true, logs: [] };
 
     const workspace = await this.workspaceRepo.findById(delivery.workspaceId);
-    const baseUrl = appOrigin(params.origin);
+    const baseUrl = linkOrigin(params.origin);
     const { subject, html } = renderLinkOpenedEmail({
       brandName: workspace?.brandName || "Studio",
       deliveryTitle: delivery.title,
@@ -435,7 +449,7 @@ export class NotificationService {
             project_name: delivery.title,
             version_number: Math.max(1, Math.floor(params.versionNumber)),
             comment_preview: oneLine(params.preview, 300) || "New comment",
-            project_link: `${appOrigin(params.origin)}/${workspace.slug}/deliveries/${delivery.id}`,
+            project_link: `${linkOrigin(params.origin)}/${workspace.slug}/deliveries/${delivery.id}`,
           },
           layout: { kind: "cinespace" },
           fromName: PEDRO_SENDER,
@@ -494,7 +508,7 @@ export class NotificationService {
       values: {
         inviter_name: oneLine(params.inviterName, 80) || "Someone",
         studio_name: studioName(workspace),
-        accept_invite_link: `${appOrigin(params.origin)}/invite/${params.inviteToken}`,
+        accept_invite_link: `${linkOrigin(params.origin)}/invite/${params.inviteToken}`,
       },
       layout: { kind: "cinespace" },
       fromName: PEDRO_SENDER,
@@ -523,7 +537,7 @@ export class NotificationService {
     const workspace = await this.workspaceRepo.findById(delivery.workspaceId);
     const brandName = workspace?.brandName || "Studio";
 
-    const baseUrl = params.origin || "https://cut.app";
+    const baseUrl = linkOrigin(params.origin);
     const manageUrl = `${baseUrl}/${workspace?.slug || "workspace"}/deliveries/${delivery.id}`;
 
     const { subject, html } = renderSiloRestoreCompletedEmail({
@@ -612,8 +626,8 @@ export class NotificationService {
   }
 
   /**
-   * Library email 14: the Free plan's one client link is in use and the filmmaker tried to add another.
-   * The price comes from the Basic plan, so a price change doesn't need an edit here.
+   * Library email 14: the free plan's client links are in use and the filmmaker tried to add another.
+   * The price comes from the 16mm plan (slug `basic`), so a price change doesn't need an edit here.
    */
   async notifyFilmmakerOfDeliveryLimit(params: {
     workspaceId: string;
@@ -628,20 +642,15 @@ export class NotificationService {
     if (!workspace) return { sent: false, reason: "The workspace wasn't found." };
 
     const basic = await library.subscriptions.getPlanBySlug("basic");
-    if (!basic) return { sent: false, reason: "The Basic plan isn't set up." };
-
-    const deliveries = await this.deliveryRepo.listByWorkspaceId(workspace.id);
-    const active = deliveries.find((d) => d.status !== "archived" && d.clientId);
-    const activeClient = active?.clientId ? await library.clients.findById(active.clientId) : null;
+    if (!basic) return { sent: false, reason: "The 16mm plan isn't set up." };
 
     const sent = await this.sendLibraryEmail({
       emailId: "second-client-link",
       to: params.recipientEmail,
       values: {
         first_name: params.firstName || "there",
-        client_name: activeClient?.name || "a client",
         basic_price: DOLLARS.format(basic.priceCents / 100),
-        upgrade_link: `${appOrigin(params.origin)}/${workspace.slug}/subscription`,
+        upgrade_link: `${linkOrigin(params.origin)}/${workspace.slug}/subscription`,
       },
       layout: { kind: "cinespace" },
       fromName: PEDRO_SENDER,
@@ -690,7 +699,10 @@ export class NotificationService {
       workspace,
       client,
       studio,
-      deliveryLink: `${appOrigin(options.origin)}/deliver/${delivery.shareToken}`,
+      deliveryLink: clientLinkUrl(
+        { token: delivery.shareToken, shortCode: await this.primaryShortCode(delivery.id) },
+        linkOrigin(options.origin)
+      ),
     };
 
     const sent = await this.sendLibraryEmail({

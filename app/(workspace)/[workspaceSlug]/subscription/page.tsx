@@ -54,7 +54,7 @@ export default async function SubscriptionPage({
     services.subscription.getFeatures(workspace.id),
   ]);
 
-  const currentPlanName = currentPlan?.name || "Starter";
+  const currentPlanName = currentPlan?.name || "Super 8";
   const currentPlanSlug = currentPlan?.slug || "starter";
   const subStatus = subscription?.status || "active";
   const periodEnd = subscription?.currentPeriodEnd || null;

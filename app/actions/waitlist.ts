@@ -1,215 +1,160 @@
 "use server";
 
+import { createHash } from "crypto";
 import { headers } from "next/headers";
-import { randomUUID } from "crypto";
-import { getServerServices } from "@/core/server";
-import { revalidatePath } from "next/cache";
-import { createPlatformAdminAction } from "./safe-action";
+import { after } from "next/server";
+import { getServerAdminServices, getServerServices } from "@/core/server";
+import { WaitlistInputError } from "@/core/services/waitlist.service";
+import { captchaTokenFrom } from "@/lib/auth/form-helpers";
 import { configuredAppOrigin } from "@/lib/app-origin";
+import { createScopedLogger } from "@/lib/logger";
 import { sendServerEvent } from "@/lib/meta";
 import { captureWaitlistLead } from "@/lib/posthog";
-import {
-  joinWaitlistSchema,
-  checkStatusSchema,
-  inviteCohortSchema,
-} from "@/lib/validations/waitlist";
-import { WaitlistPositionResult } from "@/core/entities/waitlist";
-import { checkRateLimit, getClientIp, RATELIMIT_POLICIES } from "@/lib/upstash";
 import { CAPTCHA_FAILED_MESSAGE, verifyTurnstileToken } from "@/lib/security/turnstile";
-import { captchaTokenFrom } from "@/lib/auth/form-helpers";
+import { defaultSiteSetting } from "@/lib/site-settings";
+import { checkRateLimit, getClientIp, RATELIMIT_POLICIES } from "@/lib/upstash";
+import { checkStatusSchema, joinWaitlistSchema } from "@/lib/validations/waitlist";
+
+const log = createScopedLogger({ action: "waitlist" });
 
 export interface WaitlistActionState {
-  success?: boolean;
-  error?: string | null;
-  data?: (WaitlistPositionResult & { eventId?: string }) | null;
+  success: boolean;
+  error?: string;
+  /** The same for a repeat, so it says nothing about whether the address was already there. */
+  eventId?: string;
 }
 
-export async function joinWaitlistAction(
-  prevState: WaitlistActionState | null,
-  formData: FormData
-): Promise<WaitlistActionState> {
-  const email = formData.get("email") as string;
-  const referralCode = (formData.get("referralCode") as string) || undefined;
-  const role = (formData.get("role") as string) || undefined;
-  const companySize = (formData.get("companySize") as string) || undefined;
-  const honeypot = (formData.get("hp_field") as string) || "";
+const FAILED = "Something went wrong. Please try again in a minute.";
 
+/** Meta counts a Lead once per id, so someone joining twice is counted once. */
+function leadEventId(email: string): string {
+  return `lead_${createHash("sha256").update(`waitlist:${email.toLowerCase()}`).digest("hex").slice(0, 32)}`;
+}
+
+async function waitlistSettings() {
+  try {
+    const services = await getServerServices();
+    return await services.siteSettings.get("waitlist");
+  } catch (err) {
+    log.warn({ err }, "Could not read the waitlist settings; using the defaults");
+    return defaultSiteSetting("waitlist");
+  }
+}
+
+/** Sends what was queued once the response is out. The scheduled route sends it otherwise. */
+function flushAfterResponse() {
+  const origin = configuredAppOrigin();
+  if (!origin) return;
+  after(async () => {
+    try {
+      const services = await getServerAdminServices();
+      await services.waitlistEmail.flush(origin, 5);
+    } catch (err) {
+      log.error({ err }, "Could not send the waitlist emails; they stay queued");
+    }
+  });
+}
+
+/**
+ * Joins the waitlist. Someone already on it gets exactly the same answer: their place and referral
+ * link only ever go to their inbox.
+ */
+export async function joinWaitlistAction(formData: FormData): Promise<WaitlistActionState> {
+  const field = (name: string) => String(formData.get(name) ?? "").trim() || undefined;
   const parsed = joinWaitlistSchema.safeParse({
-    email,
-    referralCode,
-    role,
-    companySize,
-    honeypot,
+    email: field("email") ?? "",
+    name: field("name"),
+    role: field("role"),
+    referralCode: field("referralCode"),
   });
+  if (!parsed.success) return { success: false, error: parsed.error.issues[0]?.message ?? "Check the form." };
+  const { email, name, role, referralCode } = parsed.data;
 
-  if (!parsed.success) {
-    return {
-      success: false,
-      error: parsed.error.issues[0]?.message || "Invalid email or input.",
-    };
-  }
+  // Honeypot: people don't see this field. Bots get the same answer, and nothing happens.
+  if (field("hp_field")) return { success: true, eventId: leadEventId(email) };
 
-  // Honeypot anti-spam trigger
-  if (parsed.data.honeypot && parsed.data.honeypot.length > 0) {
-    // Silently succeed to trick bots without adding to database
-    return {
-      success: true,
-      data: {
-        position: 1,
-        totalPending: 100,
-        referralCode: "PROMO",
-        referralCount: 0,
-        priorityScore: 0,
-        status: "pending",
-      },
-    };
-  }
-
-  // Rate limit check per IP
   const ip = await getClientIp();
-  const rateLimit = await checkRateLimit({
-    policy: RATELIMIT_POLICIES.waitlistJoin,
-    identifier: [ip],
-  });
-  if (!rateLimit.success) {
-    return {
-      success: false,
-      error: rateLimit.error,
-    };
+  const limit = await checkRateLimit({ policy: RATELIMIT_POLICIES.waitlistJoin, identifier: [ip] });
+  if (!limit.success) return { success: false, error: limit.error };
+  if (!(await verifyTurnstileToken(captchaTokenFrom(formData), ip))) {
+    return { success: false, error: CAPTCHA_FAILED_MESSAGE };
   }
 
-  // Bot check (Turnstile), once TURNSTILE_SECRET_KEY is set.
+  const settings = await waitlistSettings();
+  if (!settings.joinsOpen) return { success: false, error: "The waitlist is closed to new people right now." };
+
+  try {
+    const services = await getServerServices();
+    const { created, emailQueued } = await services.waitlist.join({
+      email,
+      name,
+      role,
+      referralCode,
+      referralPoints: settings.referralsEnabled ? settings.referralPoints : 0,
+    });
+    if (emailQueued) flushAfterResponse();
+
+    const eventId = leadEventId(email);
+    if (created) {
+      const headerList = await headers();
+      after(async () => {
+        try {
+          captureWaitlistLead({ email, role, referralCode, status: "pending" });
+          await sendServerEvent({
+            eventName: "Lead",
+            eventId,
+            eventSourceUrl: headerList.get("referer") || undefined,
+            actionSource: "website",
+            userData: { email },
+            customData: { content_name: "waitlist", content_category: "waitlist", status: "pending" },
+            clientIp: ip,
+            userAgent: headerList.get("user-agent") || undefined,
+          });
+        } catch (err) {
+          log.warn({ err }, "Could not record the lead");
+        }
+      });
+    }
+    return { success: true, eventId };
+  } catch (err) {
+    if (err instanceof WaitlistInputError) return { success: false, error: err.message };
+    log.error({ err }, "Could not join the waitlist");
+    return { success: false, error: FAILED };
+  }
+}
+
+/** Emails someone their place in the queue. The answer is the same whether they're on it or not. */
+export async function checkWaitlistStatusAction(formData: FormData): Promise<WaitlistActionState> {
+  const parsed = checkStatusSchema.safeParse({ email: String(formData.get("email") ?? "") });
+  if (!parsed.success) return { success: false, error: parsed.error.issues[0]?.message ?? "Check the form." };
+
+  const ip = await getClientIp();
+  const limit = await checkRateLimit({ policy: RATELIMIT_POLICIES.waitlistStatus, identifier: [ip] });
+  if (!limit.success) return { success: false, error: limit.error };
   if (!(await verifyTurnstileToken(captchaTokenFrom(formData), ip))) {
     return { success: false, error: CAPTCHA_FAILED_MESSAGE };
   }
 
   try {
-    const headerList = await headers();
-    const host = headerList.get("host") || "localhost:3000";
-    const protocol = host.includes("localhost") ? "http" : "https";
-    const baseUrl = `${protocol}://${host}`;
-
     const services = await getServerServices();
-    const result = await services.waitlist.joinWaitlist({
-      email: parsed.data.email,
-      referralCode: parsed.data.referralCode,
-      role: parsed.data.role,
-      companySize: parsed.data.companySize,
-      baseUrl,
-    });
-
-    // Fire server-side Lead. The same eventId is returned to the client
-    // so the browser pixel can echo it and Meta dedupes.
-    const eventId = `lead_${randomUUID()}`;
-    try {
-      const ip =
-        headerList.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-        headerList.get("x-real-ip") ||
-        undefined;
-      const userAgent = headerList.get("user-agent") || undefined;
-      const referer = headerList.get("referer") || undefined;
-      await sendServerEvent({
-        eventName: "Lead",
-        eventId,
-        eventSourceUrl: referer,
-        actionSource: "website",
-        userData: { email: parsed.data.email },
-        customData: {
-          content_name: "waitlist",
-          content_category: "waitlist",
-          status: result.status,
-        },
-        clientIp: ip,
-        userAgent,
-      });
-    } catch (e) {
-      // sendServerEvent already swallows + logs; defensive only.
-    }
-
-    // PostHog: server-side waitlist_joined. PostHog will merge this
-    // with the client's anonymous `$anon_id` once the same visitor
-    // signs up via PostHogIdentify.
-    try {
-      captureWaitlistLead({
-        email: parsed.data.email,
-        role: parsed.data.role,
-        companySize: parsed.data.companySize,
-        referralCode: parsed.data.referralCode,
-        status: result.status,
-      });
-    } catch (e) {
-      // already logged
-    }
-
-    return {
-      success: true,
-      data: { ...result, eventId },
-    };
-  } catch (err: any) {
-    return {
-      success: false,
-      error: err?.message || "Something went wrong while joining the waitlist.",
-    };
+    if (await services.waitlist.queueStatusEmail(parsed.data.email)) flushAfterResponse();
+    return { success: true };
+  } catch (err) {
+    log.error({ err }, "Could not check the waitlist status");
+    return { success: false, error: FAILED };
   }
 }
 
-export async function checkWaitlistStatusAction(
-  email: string
-): Promise<WaitlistActionState> {
-  const parsed = checkStatusSchema.safeParse({ email });
-  if (!parsed.success) {
-    return {
-      success: false,
-      error: parsed.error.issues[0]?.message || "Please enter a valid email.",
-    };
-  }
-
+/** The button on /waitlist/unsubscribe. The token in the email is the credential. */
+export async function unsubscribeWaitlistAction(token: string): Promise<WaitlistActionState> {
+  const limit = await checkRateLimit({ policy: RATELIMIT_POLICIES.waitlistStatus, identifier: ["unsubscribe", await getClientIp()] });
+  if (!limit.success) return { success: false, error: limit.error };
   try {
     const services = await getServerServices();
-    const result = await services.waitlist.getStatusByEmail(parsed.data.email);
-
-    if (!result) {
-      return {
-        success: false,
-        error: "This email is not registered on the waitlist yet.",
-      };
-    }
-
-    return {
-      success: true,
-      data: result,
-    };
-  } catch (err: any) {
-    return {
-      success: false,
-      error: err?.message || "Failed to retrieve waitlist status.",
-    };
+    const found = await services.waitlist.unsubscribe(String(token));
+    return found ? { success: true } : { success: false, error: "This unsubscribe link isn't valid." };
+  } catch (err) {
+    log.error({ err }, "Could not unsubscribe");
+    return { success: false, error: FAILED };
   }
-}
-
-/**
- * Invites the next cohort from the waitlist (sends the invite emails). Platform admins only,
- * with a reason; audited like every admin change.
- */
-export const inviteWaitlistCohortAction = createPlatformAdminAction(
-  {
-    action: "waitlist.invite_cohort",
-    schema: inviteCohortSchema,
-    target: (input) => ({ type: "waitlist", label: `Next ${input.limit} on the waitlist` }),
-  },
-  async (input, ctx) => {
-    const baseUrl = configuredAppOrigin() ?? (await requestOrigin());
-    const result = await ctx.services.waitlist.inviteCohort(input.limit, baseUrl);
-    ctx.recordChanges({ after: { invitedCount: result.invitedCount } });
-    revalidatePath("/admin/waitlist");
-    return result;
-  }
-);
-
-/** Where invite links point when NEXT_PUBLIC_APP_URL isn't set (local development). */
-async function requestOrigin(): Promise<string> {
-  const headerList = await headers();
-  const host = headerList.get("host") || "localhost:3000";
-  const protocol = host.includes("localhost") ? "http" : "https";
-  return `${protocol}://${host}`;
 }

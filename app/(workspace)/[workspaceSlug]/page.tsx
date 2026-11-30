@@ -19,6 +19,7 @@ import {
   CalendarClock,
 } from "lucide-react";
 import { getServerServices } from "@/core/server";
+import { shortLinksEnabled } from "@/lib/share-links/urls";
 import type { Delivery, DeliverySummaryItem } from "@/core/entities/delivery";
 import type { WorkspaceEntitlements } from "@/core/entities/workspace";
 import {
@@ -115,17 +116,21 @@ async function DashboardBody({
   const services = await getServerServices();
   const seatsMax = entitlements?.limits?.teamSeatsMax ?? 1;
 
-  const [deliveries, summaries, seatStats] = await Promise.all([
+  const [deliveries, summaries, seatStats, shortCodes] = await Promise.all([
     services.delivery.listWorkspaceDeliveries(workspace.id).catch(() => [] as Delivery[]),
     services.delivery.listWorkspaceDeliveriesSummary(workspace.id).catch(() => [] as DeliverySummaryItem[]),
     // Seats only matter on plans that have more than one.
     seatsMax > 1 ? services.member.getWorkspaceSeatStats(workspace.id).catch(() => null) : Promise.resolve(null),
+    // The primary links' short codes, for "Copy Link" (none on failure: links stay long).
+    shortLinksEnabled()
+      ? services.shareLink.primaryShortCodes(workspace.id).catch(() => new Map<string, string>())
+      : new Map<string, string>(),
   ]);
 
   const deliveryById = new Map(deliveries.map((d) => [d.id, d]));
   const rooms: Room[] = (summaries.length > 0 ? summaries : deliveries.map(toSummary))
     .filter((s) => s.status !== "archived")
-    .map((s) => ({ ...s, delivery: deliveryById.get(s.id) }));
+    .map((s) => ({ ...s, delivery: deliveryById.get(s.id), shortCode: shortCodes.get(s.id) ?? null }));
 
   // "draft" is only used by the system's recovered-uploads room; everywhere else it reads as in review.
   const inReview = rooms.filter((r) => r.status === "in_review" || r.status === "draft");
@@ -169,7 +174,7 @@ async function DashboardBody({
   );
 }
 
-type Room = DeliverySummaryItem & { delivery?: Delivery };
+type Room = DeliverySummaryItem & { delivery?: Delivery; shortCode?: string | null };
 
 function toSummary(d: Delivery): DeliverySummaryItem {
   return {
@@ -720,7 +725,9 @@ function RecentDeliveryCard({ room, workspaceSlug, now }: { room: Room; workspac
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          {room.shareToken && <CopyReviewLinkButton shareToken={room.shareToken} projectTitle={room.title} />}
+          {room.shareToken && (
+            <CopyReviewLinkButton shareToken={room.shareToken} shortCode={room.shortCode} projectTitle={room.title} />
+          )}
           <Link
             href={href}
             className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "h-7 px-2.5 rounded-lg text-xs font-semibold text-primary hover:text-primary/90 hover:bg-primary/10 transition-colors cursor-pointer flex items-center gap-1")}

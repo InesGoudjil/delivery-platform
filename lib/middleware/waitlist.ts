@@ -1,130 +1,76 @@
 import { type NextRequest, NextResponse } from "next/server";
+import { getWaitlistMode } from "./waitlist-mode";
 
 export const WAITLIST_BYPASS_COOKIE_NAME = "waitlist_bypass";
 export const WAITLIST_BYPASS_COOKIE_MAX_AGE = 60 * 60 * 24 * 30; // 30 days
 
-/**
- * Checks whether waitlist-only mode is active via environment flags.
- */
-export function isWaitlistMode(): boolean {
-  return (
-    process.env.WAITLIST_ONLY === "true" ||
-    process.env.NEXT_PUBLIC_WAITLIST_ONLY === "true"
-  );
+/** What the bypass cookie holds: a hash, so the cookie doesn't give the secret away. */
+export async function bypassCookieValue(secret: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`waitlist-bypass:${secret}`));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export async function isWaitlistBypassed(request: NextRequest): Promise<boolean> {
+  const secret = process.env.WAITLIST_BYPASS_SECRET;
+  const cookie = request.cookies.get(WAITLIST_BYPASS_COOKIE_NAME)?.value;
+  return Boolean(secret && cookie && cookie === (await bypassCookieValue(secret)));
 }
 
 /**
- * Checks if the incoming request has a valid waitlist bypass cookie.
+ * Pages waitlist mode closes: the landing page only. Client rooms, portfolios, sign-in, invites and
+ * the admin panel always work. /signup checks for an invite itself (core/security/signup-gate.ts).
  */
-export function isWaitlistBypassed(request: NextRequest): boolean {
-  const bypassSecret = process.env.WAITLIST_BYPASS_SECRET;
-  if (!bypassSecret) return false;
+export function isClosedByWaitlist(pathname: string): boolean {
+  return pathname === "/";
+}
 
-  const bypassCookie = request.cookies.get(WAITLIST_BYPASS_COOKIE_NAME)?.value;
-  return Boolean(bypassCookie && bypassCookie === bypassSecret);
+/** A signed-in visitor keeps the landing page: /login sends them there, and it isn't secret. */
+function looksSignedIn(request: NextRequest): boolean {
+  return request.cookies.getAll().some(({ name, value }) => /^sb-.+-auth-token(\.\d+)?$/.test(name) && value !== "");
 }
 
 /**
- * Determines whether a pathname is allowed to be accessed in waitlist mode
- * without a bypass cookie.
+ * Waitlist mode in the middleware: sends visitors of the landing page to /waitlist, and handles the
+ * team's preview link (?preview=SECRET, ?preview=clear). Returns null when the request goes on.
  */
-export function isAllowedWaitlistPath(pathname: string): boolean {
-  // Allow internal Next.js assets, API endpoints, favicon, service worker, and webmanifest
-  if (
-    pathname.startsWith("/_next") ||
-    pathname.startsWith("/api") ||
-    pathname === "/favicon.ico" ||
-    pathname === "/sw.js" ||
-    pathname === "/manifest.webmanifest" ||
-    pathname === "/robots.txt"
-  ) {
-    return true;
-  }
-
-  // Allow waitlist page and demo showcase views
-  if (
-    pathname === "/waitlist" ||
-    pathname === "/delivery-view" ||
-    pathname === "/demo"
-  ) {
-    return true;
-  }
-
-  return false;
-}
-
-export interface WaitlistMiddlewareOptions {
-  requestId?: string;
-}
-
-/**
- * Handles waitlist gatekeeping, secret bypass tokens, cookie clearing, and redirects.
- *
- * Returns a `NextResponse` when a redirect or cookie mutation is performed.
- * Returns `null` when the request is allowed to proceed to standard application routing.
- */
-export function handleWaitlistMiddleware(
+export async function handleWaitlistMiddleware(
   request: NextRequest,
-  options?: WaitlistMiddlewareOptions
-): NextResponse | null {
-  if (!isWaitlistMode()) {
-    return null;
-  }
+  options?: { requestId?: string }
+): Promise<NextResponse | null> {
+  const { pathname, searchParams } = request.nextUrl;
+  const secret = process.env.WAITLIST_BYPASS_SECRET;
+  const preview = searchParams.get("preview") || searchParams.get("bypass");
 
-  const { pathname } = request.nextUrl;
-  const bypassSecret = process.env.WAITLIST_BYPASS_SECRET;
-  const previewParam =
-    request.nextUrl.searchParams.get("preview") ||
-    request.nextUrl.searchParams.get("bypass");
+  const redirectTo = (url: URL): NextResponse => {
+    const response = NextResponse.redirect(url);
+    if (options?.requestId) response.headers.set("x-request-id", options.requestId);
+    return response;
+  };
 
-  // 1. Support clearing the bypass cookie (?preview=clear or ?bypass=clear)
-  if (previewParam === "clear") {
-    const cleanUrl = request.nextUrl.clone();
-    cleanUrl.searchParams.delete("preview");
-    cleanUrl.searchParams.delete("bypass");
-    const response = NextResponse.redirect(cleanUrl);
-    response.cookies.delete(WAITLIST_BYPASS_COOKIE_NAME);
-    if (options?.requestId) {
-      response.headers.set("x-request-id", options.requestId);
+  if (preview && (preview === "clear" || (secret && preview === secret))) {
+    const url = request.nextUrl.clone();
+    url.searchParams.delete("preview");
+    url.searchParams.delete("bypass");
+    const response = redirectTo(url);
+    if (preview === "clear") {
+      response.cookies.delete(WAITLIST_BYPASS_COOKIE_NAME);
+    } else {
+      response.cookies.set(WAITLIST_BYPASS_COOKIE_NAME, await bypassCookieValue(preview), {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "lax",
+        maxAge: WAITLIST_BYPASS_COOKIE_MAX_AGE,
+        path: "/",
+      });
     }
     return response;
   }
 
-  // 2. Unlocking preview via secret query param (?preview=SECRET or ?bypass=SECRET)
-  if (bypassSecret && previewParam === bypassSecret) {
-    const cleanUrl = request.nextUrl.clone();
-    cleanUrl.searchParams.delete("preview");
-    cleanUrl.searchParams.delete("bypass");
-    const response = NextResponse.redirect(cleanUrl);
-    response.cookies.set(WAITLIST_BYPASS_COOKIE_NAME, bypassSecret, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      maxAge: WAITLIST_BYPASS_COOKIE_MAX_AGE,
-      path: "/",
-    });
-    if (options?.requestId) {
-      response.headers.set("x-request-id", options.requestId);
-    }
-    return response;
-  }
+  if (!isClosedByWaitlist(pathname) || looksSignedIn(request)) return null;
+  if (!(await getWaitlistMode()).on || (await isWaitlistBypassed(request))) return null;
 
-  // 3. Check if user already holds a valid bypass cookie
-  if (isWaitlistBypassed(request)) {
-    return null;
-  }
-
-  // 4. If path is public / permitted in waitlist mode, proceed
-  if (isAllowedWaitlistPath(pathname)) {
-    return null;
-  }
-
-  // 5. Redirect any protected/dashboard route to /waitlist
+  // The query stays: ?ref= is a referral.
   const url = request.nextUrl.clone();
   url.pathname = "/waitlist";
-  const redirectRes = NextResponse.redirect(url);
-  if (options?.requestId) {
-    redirectRes.headers.set("x-request-id", options.requestId);
-  }
-  return redirectRes;
+  return redirectTo(url);
 }

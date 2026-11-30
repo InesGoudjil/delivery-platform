@@ -80,7 +80,7 @@ export async function createTeamWorkspaceAction(formData: FormData): Promise<Wor
     if (!eligibility.eligible) {
       return {
         success: false,
-        error: eligibility.reason || "Creating a Team Workspace requires a subscription with team seats (Studio Plan). Please upgrade your plan.",
+        error: eligibility.reason || "Creating a Team Workspace requires a subscription with team seats. Please upgrade your plan.",
       };
     }
 

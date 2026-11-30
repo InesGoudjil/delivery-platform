@@ -132,7 +132,7 @@ export class SubscriptionService {
   private planForSubscription(sub: Subscription | null, plans: Plan[]): Plan {
     const starterPlan = plans.find((p) => p.slug === 'starter') || ({
       id: 'plan_starter',
-      name: 'Starter',
+      name: SEED_PLANS.starter.name!,
       slug: 'starter',
       priceCents: 0,
       currency: 'USD',
@@ -259,7 +259,7 @@ export class SubscriptionService {
     return {
       workspaceId,
       planSlug: plan?.slug || 'starter',
-      planName: plan?.name || 'Starter',
+      planName: plan?.name || 'Super 8',
       subscriptionStatus: sub?.status || 'active',
       isTrial,
       isActive,
@@ -420,7 +420,7 @@ export class SubscriptionService {
       maxAllowed: clientLinksLimit,
       reason: allowed
         ? undefined
-        : `Your current plan allows up to ${clientLinksLimit} active delivery room(s). Upgrade to Pro or Studio for unlimited delivery rooms.`,
+        : `Your current plan allows up to ${clientLinksLimit} active delivery room(s). Upgrade for more.`,
     };
   }
 
@@ -503,7 +503,7 @@ export class SubscriptionService {
       maxAllowed: portfolioLimit,
       reason: allowed
         ? undefined
-        : `Your current plan allows up to ${portfolioLimit} showcase film(s) on your portfolio. Upgrade to Basic or Pro for unlimited showcase films.`,
+        : `Your current plan allows up to ${portfolioLimit} showcase film(s) on your portfolio. Upgrade for more.`,
     };
   }
 

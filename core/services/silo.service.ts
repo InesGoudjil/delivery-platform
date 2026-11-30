@@ -12,6 +12,7 @@ import type { Delivery } from "@/core/entities/delivery";
 import { NotificationService } from "./notification.service";
 import { SubscriptionService } from "./subscription.service";
 import { env } from "@/lib/env";
+import { configuredAppOrigin } from "@/lib/app-origin";
 import { isR2KeyInWorkspace, isUuid, parseStoredMedia, streamUidOf } from "@/lib/storage/keys";
 import { createScopedLogger } from "@/lib/logger";
 
@@ -88,13 +89,12 @@ export function isSiloKeyInWorkspace(
   return parsed !== null && parsed.workspaceId === workspaceId.toLowerCase();
 }
 
-/** Base URL for links in Silo emails: the configured app URL, never a request's Host header. */
-export function siloEmailOrigin(): string {
-  try {
-    return new URL(env.NEXT_PUBLIC_APP_URL).origin;
-  } catch {
-    return "https://cut.app";
-  }
+/**
+ * Base URL for links in Silo emails: the configured app URL, never a request's Host header.
+ * Undefined when it isn't set (or is still localhost in production): the email then isn't sent.
+ */
+export function siloEmailOrigin(): string | undefined {
+  return configuredAppOrigin() ?? undefined;
 }
 
 /** Last path segment of a key, made safe to reuse as the file name inside a new object key. */
@@ -203,7 +203,7 @@ export class SiloService {
       const isAllowed = await this.subscriptionService.isSiloArchiveAllowed(delivery.workspaceId);
       if (!isAllowed) {
         throw new Error(
-          "The Silo Cold Storage Archive requires a Pro, Studio, or Enterprise subscription."
+          "The Silo isn't available on your plan."
         );
       }
     }

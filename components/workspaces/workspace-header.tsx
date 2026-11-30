@@ -126,7 +126,7 @@ export function WorkspaceHeader({
       id: w.id,
       name: isCurrent && workspace?.brandName ? workspace.brandName : w.brandName,
       slug: w.slug,
-      plan: planName ? `${planName} plan` : "Studio plan",
+      plan: planName ? `${planName} plan` : "Free plan",
     };
   });
 

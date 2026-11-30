@@ -37,7 +37,16 @@ import {
 import { useOptionalEntitlements } from "@/components/providers/entitlements-provider";
 import { copyToClipboard } from "@/lib/clipboard";
 import { hasExtendedLinkExpiry } from "@/lib/security/link-expiry";
-import { ACTIVITY_LABELS, expiryLabel, expiresSoon, shareLinkUrl, timeAgo } from "@/lib/share-links/format";
+import {
+  ACTIVITY_LABELS,
+  displayUrl,
+  expiryLabel,
+  expiresSoon,
+  fullShareLinkUrl,
+  shareLinkUrl,
+  timeAgo,
+} from "@/lib/share-links/format";
+import { shortLinksEnabled } from "@/lib/share-links/urls";
 import type { ShareLinkEvent } from "@/core/entities/share-link";
 import {
   createShareLinkAction,
@@ -67,8 +76,8 @@ interface ShareLinksDialogProps {
   whatsappAvailable?: boolean;
   features?: Record<string, any>;
   workspaceSlug?: string;
-  /** The main link's token changed (new URL, or another link made main). */
-  onPrimaryTokenChange?: (token: string) => void;
+  /** The main link changed (new URL, or another link made main): its token and short code. */
+  onPrimaryLinkChange?: (link: { token: string; shortCode: string | null }) => void;
   triggerToast: (msg: string) => void;
 }
 
@@ -102,7 +111,7 @@ export function ShareLinksDialog({
   whatsappAvailable = false,
   features,
   workspaceSlug,
-  onPrimaryTokenChange,
+  onPrimaryLinkChange,
   triggerToast,
 }: ShareLinksDialogProps) {
   const entitlements = useOptionalEntitlements();
@@ -146,11 +155,11 @@ export function ShareLinksDialog({
     void load();
   }, [isOpen, load]);
 
-  /** After a change that can move the main link: reload, and tell the page its new token. */
+  /** After a change that can move the main link: reload, and tell the page its new token and code. */
   const reloadAndSyncPrimary = async () => {
     const next = await load();
     const primary = next?.find((link) => link.isPrimary);
-    if (primary) onPrimaryTokenChange?.(primary.token);
+    if (primary) onPrimaryLinkChange?.({ token: primary.token, shortCode: primary.shortCode });
   };
 
   const unrevoked = (links ?? []).filter((link) => link.status !== "revoked").length;
@@ -164,8 +173,14 @@ export function ShareLinksDialog({
     return res.passcode;
   };
 
+  /** The room's long URL, for when the short one won't do. */
+  const copyFull = async (link: ShareLinkView) => {
+    if (!(await copyToClipboard(fullShareLinkUrl(link), "the full link"))) return;
+    triggerToast("Full link copied");
+  };
+
   const copy = async (link: ShareLinkView, withPasscode = false) => {
-    const url = shareLinkUrl(link.token);
+    const url = shareLinkUrl(link);
     const withCode = (passcode: string) => `Review link: ${url}\nPasscode: ${passcode}`;
     const known = passcodes[link.id];
     // A passcode still to fetch goes in as a promise: Safari only lets a copy start during the
@@ -290,7 +305,7 @@ export function ShareLinksDialog({
           intent="primary"
           onClick={async () => {
             const passcode = createdView.passcode;
-            const url = shareLinkUrl(createdView.link.token);
+            const url = shareLinkUrl(createdView.link);
             const text = passcode ? `Review link: ${url}\nPasscode: ${passcode}` : url;
             if (!(await copyToClipboard(text, passcode ? "the link and passcode" : "the link"))) return;
             triggerToast(passcode ? "Link and passcode copied" : "Link copied");
@@ -359,7 +374,7 @@ export function ShareLinksDialog({
             <TypographySpan className="text-xs font-bold text-white block">{view.link.label}</TypographySpan>
             <div className="flex items-center gap-2 rounded-xl bg-black/60 border border-white/10 px-3 py-2">
               <Link2 className="size-3.5 text-primary shrink-0" />
-              <span className="text-[11px] text-white truncate flex-1">{shareLinkUrl(view.link.token)}</span>
+              <span className="text-[11px] text-white truncate flex-1">{shareLinkUrl(view.link)}</span>
             </div>
             {view.passcode && (
               <div className="flex items-center gap-2 rounded-xl bg-black/60 border border-white/10 px-3 py-2">
@@ -430,6 +445,12 @@ export function ShareLinksDialog({
                           For {link.recipientName || link.recipientEmail}
                         </TypographyMuted>
                       ) : null}
+                      {/* What the copy button sends, so the studio sees it before sending. */}
+                      {shortLinksEnabled() && link.shortCode && !off ? (
+                        <TypographyMuted className="text-[10px] text-muted-foreground font-mono truncate">
+                          {displayUrl(shareLinkUrl(link))}
+                        </TypographyMuted>
+                      ) : null}
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
                       <Button
@@ -480,6 +501,11 @@ export function ShareLinksDialog({
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="w-56 rounded-2xl p-1.5">
+                          {shortLinksEnabled() && link.shortCode && !off && (
+                            <DropdownMenuItem onClick={() => copyFull(link)} className="text-xs gap-2 cursor-pointer">
+                              <Link2 className="size-3.5" /> Copy full link
+                            </DropdownMenuItem>
+                          )}
                           {link.hasPasscode && link.canShowPasscode && canManage && (
                             <>
                               <DropdownMenuItem onClick={() => reveal(link)} className="text-xs gap-2 cursor-pointer">

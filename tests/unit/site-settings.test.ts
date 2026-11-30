@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { SiteSettingsService } from "@/core/services/site-settings.service";
 import type { ISiteSettingsRepository, SiteSettingRow } from "@/core/repositories/site-settings.repository";
-import { isDemoRoomLive, loadDemoRoom, shareTokenFromReviewLink } from "@/lib/client-room/demo-room";
+import { isDemoRoomLive, loadDemoRoom, shareTokenFromReviewLink, shortCodeFromReviewLink } from "@/lib/client-room/demo-room";
 
 /**
  * Site settings (lib/site-settings.ts) read through SiteSettingsService, and the demo room built
@@ -78,6 +78,16 @@ describe("review links", () => {
     expect(shareTokenFromReviewLink("https://cinespace.app/p/studio")).toBeNull();
     expect(shareTokenFromReviewLink("short")).toBeNull();
     expect(shareTokenFromReviewLink("")).toBeNull();
+  });
+
+  it("find the code in a short review link, and only there", () => {
+    expect(shortCodeFromReviewLink("https://cinespace.pro/r/Xk7pQ2mA9d")).toBe("Xk7pQ2mA9d");
+    expect(shortCodeFromReviewLink(" cinespace.pro/r/Xk7pQ2mA9d?ref=x ")).toBe("Xk7pQ2mA9d");
+    expect(shareTokenFromReviewLink("https://cinespace.pro/r/Xk7pQ2mA9d")).toBeNull();
+    // A bare code reads like a bare token, which shareTokenFromReviewLink takes.
+    expect(shortCodeFromReviewLink("Xk7pQ2mA9d")).toBeNull();
+    expect(shortCodeFromReviewLink("https://cinespace.pro/r/short")).toBeNull();
+    expect(shortCodeFromReviewLink("https://cinespace.pro/deliver/abc123DEF_456")).toBeNull();
   });
 });
 

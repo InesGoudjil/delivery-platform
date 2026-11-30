@@ -78,7 +78,7 @@ export async function updateWorkspaceNotificationSettingsAction(
       if (!canDownloadNotif) {
         return {
           success: false,
-          error: "File download notifications are available on Pro and Studio plans. Please upgrade your plan.",
+          error: "File download notifications aren't included in your plan. Please upgrade your plan.",
         };
       }
     }
@@ -93,7 +93,7 @@ export async function updateWorkspaceNotificationSettingsAction(
       if (!canWhatsApp) {
         return {
           success: false,
-          error: "WhatsApp notifications and delivery alerts are available on Basic, Pro, and Studio plans. Please upgrade your plan.",
+          error: "WhatsApp notifications and delivery alerts aren't included in your plan. Please upgrade your plan.",
         };
       }
     }

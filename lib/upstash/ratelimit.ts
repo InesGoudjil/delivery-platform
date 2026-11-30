@@ -7,10 +7,23 @@ export interface RateLimitResult {
   limit: number;
   remaining: number;
   reset: number;
+  /**
+   * Set by Upstash for an unusual answer. "timeout": Redis didn't answer in time, so the request
+   * was let through (success is true) without being counted.
+   */
+  reason?: string;
+}
+
+export interface RateLimitRemaining {
+  remaining: number;
+  /** When the window frees up, in ms since the epoch. */
+  reset: number;
 }
 
 export interface IRateLimiter {
   limit(identifier: string): Promise<RateLimitResult>;
+  /** What's left in the current window, without using any of it. */
+  getRemaining(identifier: string): Promise<RateLimitRemaining>;
 }
 
 export function parseDurationMs(duration: RatelimitWindow): number {
@@ -75,6 +88,17 @@ export class InMemoryRatelimit implements IRateLimiter {
       limit: this.requests,
       remaining: this.requests - timestamps.length,
       reset: now + this.windowMs,
+    };
+  }
+
+  async getRemaining(identifier: string): Promise<RateLimitRemaining> {
+    const now = Date.now();
+    const timestamps = (InMemoryRatelimit.store.get(`${this.prefix}:${identifier}`) || []).filter(
+      (ts) => ts > now - this.windowMs
+    );
+    return {
+      remaining: Math.max(0, this.requests - timestamps.length),
+      reset: timestamps.length > 0 ? timestamps[0] + this.windowMs : now + this.windowMs,
     };
   }
 

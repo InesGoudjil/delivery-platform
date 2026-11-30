@@ -130,6 +130,12 @@ describe("core/services/WorkspaceService", () => {
       const ws = await service.getOrCreateWorkspace("user_new", "My Studio");
       expect(ws.slug).toBe("my-studio-1");
     });
+
+    it("never gives a studio a slug one of the site's own routes uses", async () => {
+      expect((await service.getOrCreateWorkspace("user_r", "R")).slug).toBe("r-1");
+      expect((await service.getOrCreateWorkspace("user_admin", "Admin")).slug).toBe("admin-1");
+      expect((await service.getOrCreateWorkspace("user_deliver", "Deliver!")).slug).toBe("deliver-1");
+    });
   });
 
   describe("getUserWorkspaces", () => {

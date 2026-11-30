@@ -26,7 +26,7 @@ export function LanguageToggle({ allowedLanguages, workspaceSlug }: LanguageTogg
   const handleSelectArabic = () => {
     if (!canArabic) {
       toast.error(
-        "Arabic language support requires Pro or Studio plan. Upgrade to unlock bilingual client deliveries & dashboard."
+        "Arabic isn't included in your plan. Upgrade to unlock bilingual client deliveries & dashboard."
       );
       return;
     }

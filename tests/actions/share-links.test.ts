@@ -28,6 +28,7 @@ function makeLink(overrides: Partial<ShareLink> = {}): ShareLink {
     workspaceId: WS,
     deliveryId: DEL,
     token: "agency-token-a-0001",
+    shortCode: null,
     label: "Agency",
     recipientName: null,
     recipientEmail: null,

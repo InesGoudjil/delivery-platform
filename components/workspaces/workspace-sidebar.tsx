@@ -179,7 +179,7 @@ export function WorkspaceSidebar({
   };
 
   const brandName = workspace?.brandName || "Pedro Concreato";
-  const planName = plan?.name || "Studio";
+  const planName = plan?.name || "Super 8";
 
   const listToMap = workspaces.length > 0 ? workspaces : workspace ? [workspace] : [];
   const workspaceItems: WorkspaceItem[] = listToMap.map((w) => {
@@ -190,7 +190,7 @@ export function WorkspaceSidebar({
       slug: w.slug,
       accountType: w.accountType,
       plan: w.accountType === "studio"
-        ? "Studio • 5 Seats"
+        ? "Team workspace"
         : (w.slug === workspace?.slug && planName ? `${planName} plan` : "Personal (1 Seat)"),
     };
   });

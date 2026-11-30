@@ -15,7 +15,7 @@ import { normalizeActionError } from "./safe-action";
  * change them: see the 20261112100000 migration), after the role check here.
  */
 
-const PLAN_ERROR = "WhatsApp alerts are available on Basic, Pro, and Studio plans. Please upgrade your plan.";
+const PLAN_ERROR = "WhatsApp alerts aren't included in your plan. Please upgrade your plan.";
 
 type ActionResult<T extends object = object> = { success: boolean; error?: string } & Partial<T>;
 

@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { renderLibraryEmail } from "@/core/notifications/render-email";
 import { ZeptoMailEmailProvider } from "@/core/providers/email";
 import {
-  renderWaitlistWelcomeEmail,
-  renderWaitlistInviteEmail,
   renderResetPasswordEmail,
   renderMemberInvitationEmail,
   renderDeliveryReviewEmail,
@@ -25,16 +24,21 @@ export async function GET(request: NextRequest) {
   const sendTo = searchParams.get("sendTo");
 
   const templates: Record<string, { subject: string; html: string }> = {
-    "waitlist-welcome": renderWaitlistWelcomeEmail({
-      position: 14,
-      referralCode: "PROMO2026",
-      referralLink: "http://localhost:3000?ref=PROMO2026",
-      totalWaiting: 1240,
-    }),
-    "waitlist-invite": renderWaitlistInviteEmail({
-      inviteLink: "http://localhost:3000/invite/dev-test-token",
-      expiresInDays: 7,
-    }),
+    "waitlist-confirmation": renderLibraryEmail(
+      "waitlist-confirmation",
+      { first_name: "Ann", position: 14, referral_link: "http://localhost:3000/waitlist?ref=PROMO2026" },
+      { kind: "cinespace" }
+    ),
+    "waitlist-invite": renderLibraryEmail(
+      "waitlist-invite",
+      { first_name: "Ann", invite_link: "http://localhost:3000/invite/dev-test-token", invite_days: 7 },
+      { kind: "cinespace" }
+    ),
+    "waitlist-reminder": renderLibraryEmail(
+      "waitlist-reminder",
+      { first_name: "Ann", invite_link: "http://localhost:3000/invite/dev-test-token", expires_on: "7 December" },
+      { kind: "cinespace" }
+    ),
     "password-reset": renderResetPasswordEmail({
       resetLink: "http://localhost:3000/reset-password?token=dev-test-token",
       userEmail: "creator@cinespace.pro",
@@ -72,9 +76,9 @@ export async function GET(request: NextRequest) {
     }),
   };
 
-  // If a live send was requested: ?sendTo=user@example.com&type=waitlist-welcome
+  // If a live send was requested: ?sendTo=user@example.com&type=waitlist-confirmation
   if (sendTo) {
-    const selectedTemplate = templates[type] || templates["waitlist-welcome"];
+    const selectedTemplate = templates[type] || templates["waitlist-confirmation"];
     const emailProvider = new ZeptoMailEmailProvider();
 
     const result = await emailProvider.sendEmail({

@@ -188,7 +188,7 @@ describe("app/actions/settings", () => {
       });
 
       expect(res.success).toBe(false);
-      expect(res.error).toContain("Pro and Studio");
+      expect(res.error).toContain("included in your plan");
       expect(mockServices.settings.upsert).not.toHaveBeenCalled();
     });
 
@@ -200,7 +200,7 @@ describe("app/actions/settings", () => {
       });
 
       expect(res.success).toBe(false);
-      expect(res.error).toContain("Basic, Pro, and Studio");
+      expect(res.error).toContain("aren't included in your plan");
       expect(mockServices.settings.upsert).not.toHaveBeenCalled();
     });
   });
@@ -223,7 +223,7 @@ describe("app/actions/settings", () => {
       for (const days of [null, 90]) {
         const res = await updateWorkspaceSecuritySettingsAction("cinespace", { defaultLinkExpirationDays: days });
         expect(res.success).toBe(false);
-        expect(res.error).toContain("Pro and Studio");
+        expect(res.error).toContain("included in your plan");
       }
       expect(mockServices.settings.upsert).not.toHaveBeenCalled();
     });

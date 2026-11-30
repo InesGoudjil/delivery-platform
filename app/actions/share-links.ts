@@ -77,7 +77,7 @@ async function checkPlanRules(
   current?: ShareLink
 ): Promise<string | null> {
   if (next.passcode && !(await services.subscription.isPasswordProtectionAllowed(workspaceId))) {
-    return "Passcode protection is available on Pro and Studio plans. Please upgrade your subscription.";
+    return "Passcode protection isn't included in your plan. Please upgrade your plan.";
   }
   // A new link's expiry is always checked; an existing link's only when it changes.
   if (next.expiresAt !== undefined && (!current || !isSameLinkExpiry(next.expiresAt, current.expiresAt))) {
@@ -90,7 +90,7 @@ async function checkPlanRules(
   const turnsOnAlerts =
     (next.notifyOnDownload === true && !current?.notifyOnDownload) || (next.notifyOnOpen === true && !current?.notifyOnOpen);
   if (turnsOnAlerts && !(await services.subscription.isDownloadNotificationAllowed(workspaceId))) {
-    return "Download and first-open alerts are available on Pro and Studio plans. Please upgrade your subscription.";
+    return "Download and first-open alerts aren't included in your plan. Please upgrade your plan.";
   }
   return null;
 }

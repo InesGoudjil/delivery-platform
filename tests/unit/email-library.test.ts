@@ -49,6 +49,7 @@ describe("the library copy", () => {
   });
 
   it("keeps the library numbers for the emails wired so far", () => {
+    expect(LIBRARY_EMAILS["waitlist-confirmation"].number).toBe(1);
     expect(LIBRARY_EMAILS["account-setup"].number).toBe(7);
     expect(LIBRARY_EMAILS["second-client-link"].number).toBe(14);
     expect(LIBRARY_EMAILS["cut-approved"].number).toBe(27);

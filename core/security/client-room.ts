@@ -28,6 +28,10 @@ import { hasMinRole, type WorkspaceRoleLevel } from "./guards";
  * After the gate, room data is read with the service role, so callers must only touch
  * rows that belong to `room.delivery` (see lib/client-room/scope.ts).
  *
+ * A short link (/r/<code>, app/(public)/r/[code]/route.ts) is not a way in: it only redirects
+ * to /deliver/<token>, and only when `linkRoomState` below would let a guest in or ask them for
+ * the passcode. The gate itself never accepts a short code.
+ *
  * The site's demo room (the delivery picked in Admin -> Site settings, shown at /demo) is
  * open to anyone, so guests there can only look: the gate refuses their comments,
  * approvals and downloads, whichever link they came in by. The room's page keeps what they
@@ -147,6 +151,21 @@ async function findRoomLink(
   }
 }
 
+/**
+ * The room's state through a link: a suspended studio first, then a turned-off link, then the
+ * delivery's own state (archived, expired, locked or open). `delivery` is the delivery as seen
+ * through the link (`deliveryThroughLink`). Shared by the gate and the short-link route.
+ */
+export function linkRoomState(
+  delivery: Delivery,
+  link: Pick<ShareLink, "revokedAt">,
+  options: { suspended: boolean; hasUnlockCookie: boolean; now?: number }
+): ClientRoomState {
+  if (options.suspended) return "unavailable";
+  const fromDelivery = roomState(delivery, options.hasUnlockCookie, options.now);
+  return fromDelivery !== "unavailable" && link.revokedAt ? "revoked" : fromDelivery;
+}
+
 /** The delivery with the link's token, passcode, expiry and permissions in place of its own columns. */
 function deliveryThroughLink(delivery: Delivery, link: ShareLink): Delivery {
   return {
@@ -185,12 +204,7 @@ export const getClientRoom = cache(async (shareToken: string): Promise<ClientRoo
   ]);
   // A suspended studio's links show as unavailable; its members can still look at their own room.
   const suspended = Boolean(workspace?.suspendedAt);
-  const fromDelivery = roomState(delivery, hasRoomAccess(cookieStore, delivery));
-  const state: ClientRoomState = suspended
-    ? "unavailable"
-    : fromDelivery !== "unavailable" && link.revokedAt
-      ? "revoked"
-      : fromDelivery;
+  const state = linkRoomState(delivery, link, { suspended, hasUnlockCookie: hasRoomAccess(cookieStore, delivery) });
   const isDemo = demoDeliveryId === delivery.id;
 
   const canView = state === "open" || (member !== null && state !== "locked");
@@ -209,6 +223,25 @@ export const getClientRoom = cache(async (shareToken: string): Promise<ClientRoo
     isDemo,
   };
 });
+
+/**
+ * The share token a short code leads to, when the link's room would let a guest in or ask for
+ * its passcode. Null for an unknown code and for every closed room (deleted, turned-off or
+ * expired link, archived delivery, suspended studio): the short-link route shows all of those
+ * as one plain page, so a code says nothing about the room behind it. Throws when the link
+ * can't be read, so a database problem is never mistaken for a dead link.
+ */
+export async function findOpenRoomToken(services: AdminServices, code: string): Promise<string | null> {
+  const found = await services.shareLink.findByShortCode(code);
+  if (!found) return null;
+  const delivery = deliveryThroughLink(found.delivery, found.link);
+  const workspace = await services.workspace.getWorkspaceById(delivery.workspaceId);
+  const state = linkRoomState(delivery, found.link, {
+    suspended: Boolean(workspace?.suspendedAt),
+    hasUnlockCookie: false,
+  });
+  return state === "open" || state === "locked" ? found.link.token : null;
+}
 
 /** Members always may; guests when the studio turned downloads on, and never in the demo room. */
 function mayDownload(delivery: Delivery, member: ClientRoomMember | null, isDemo: boolean): boolean {

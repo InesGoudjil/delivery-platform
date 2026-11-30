@@ -1,11 +1,12 @@
 import { randomBytes } from "crypto";
-import type {
-  CreateShareLinkDTO,
-  ShareLink,
-  ShareLinkEvent,
-  ShareLinkEventKind,
-  UpdateShareLinkDTO,
-  WorkspaceShareLink,
+import {
+  isWellFormedShortCode,
+  type CreateShareLinkDTO,
+  type ShareLink,
+  type ShareLinkEvent,
+  type ShareLinkEventKind,
+  type UpdateShareLinkDTO,
+  type WorkspaceShareLink,
 } from "@/core/entities/share-link";
 import type { Delivery } from "@/core/entities/delivery";
 import type { SupabaseShareLinkRepository } from "@/core/repositories/share-link.repository";
@@ -47,6 +48,26 @@ export class ShareLinkService {
   /** The link with this token and its delivery. Throws when share_links can't be read. */
   findByToken(token: string): Promise<{ link: ShareLink; delivery: Delivery } | null> {
     return this.reader.findByTokenWithDelivery(token);
+  }
+
+  /**
+   * The link with this short code and its delivery, or null. A code of the wrong shape is never
+   * looked up. Throws when share_links can't be read, and before the short-codes migration.
+   */
+  async findByShortCode(code: string): Promise<{ link: ShareLink; delivery: Delivery } | null> {
+    if (!isWellFormedShortCode(code)) return null;
+    const found = await this.reader.findByShortCodeWithDelivery(code);
+    return found && found.link.shortCode === code ? found : null;
+  }
+
+  /** The short code of each delivery's primary link in the workspace, by delivery id. Throws before the migration. */
+  primaryShortCodes(workspaceId: string): Promise<Map<string, string>> {
+    return this.reader.listPrimaryShortCodes(workspaceId);
+  }
+
+  /** The short code of the delivery's primary link, or null. Throws before the migration. */
+  primaryShortCode(deliveryId: string): Promise<string | null> {
+    return this.reader.findPrimaryShortCode(deliveryId);
   }
 
   findByIdWithDelivery(id: string): Promise<{ link: ShareLink; delivery: Delivery } | null> {

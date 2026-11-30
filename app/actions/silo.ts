@@ -54,7 +54,7 @@ export async function restoreDeliveryFromSiloAction(
       return {
         success: false,
         error:
-          "The Silo Glacier Cold Storage archive requires a Studio or Enterprise plan. Please upgrade your subscription.",
+          "The Silo isn't available on your plan.",
       };
     }
 

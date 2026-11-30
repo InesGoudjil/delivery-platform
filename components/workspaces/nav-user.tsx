@@ -71,7 +71,7 @@ export function NavUser({ user, onSignOut }: NavUserProps) {
     .toUpperCase()
 
   const workspaceSlug = user.workspaceSlug || "studio"
-  const planPill = user.planName ? `${user.planName} plan` : "Studio plan"
+  const planPill = user.planName ? `${user.planName} plan` : "Free plan"
 
   const handleLogout = () => {
     if (onSignOut) {

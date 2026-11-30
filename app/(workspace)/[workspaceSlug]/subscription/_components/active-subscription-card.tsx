@@ -75,10 +75,10 @@ export function ActiveSubscriptionCard({
   const featurePills = [
     { label: "WhatsApp Delivery", enabled: whatsappDelivery },
     { label: "Custom Studio Branding", enabled: branding },
-    { label: "Burn-in Watermark", enabled: watermark },
+    { label: "Watermarked Previews", enabled: watermark },
     { label: "PIN & Password Protection", enabled: passwordProtected },
-    { label: "White-Label Client View", enabled: whiteLabel, highlight: "Studio" },
-    { label: "Priority VIP Support", enabled: prioritySupport, highlight: "Pro+" },
+    { label: "No CineSpace Branding", enabled: whiteLabel },
+    { label: "Priority VIP Support", enabled: prioritySupport },
   ];
 
   return (
@@ -112,7 +112,7 @@ export function ActiveSubscriptionCard({
             </CardTitle>
             <TypographyMuted className="text-xs text-muted-foreground max-w-xl">
               {isStarter
-                ? "Your workspace is currently running on the complimentary Starter quota. Upgrade to unlock expanded cloud storage and client delivery features."
+                ? "Your workspace is currently running on the free plan. Upgrade to unlock expanded cloud storage and client delivery features."
                 : "Active production subscription for your workspace with assigned cloud storage and client delivery features."}
             </TypographyMuted>
           </div>
@@ -170,7 +170,7 @@ export function ActiveSubscriptionCard({
 
             <div className="flex items-center justify-between text-[11px] text-muted-foreground pt-3 border-t border-border/40 mt-3 ">
               <TypographySpan>{remainingGb} GB remaining</TypographySpan>
-              <TypographySpan>Need more space? Upgrade to Pro for 500 GB</TypographySpan>
+              <TypographySpan>Need more space? Upgrade your plan</TypographySpan>
             </div>
           </div>
 
@@ -244,11 +244,6 @@ export function ActiveSubscriptionCard({
                   <Lock className="size-3 shrink-0 text-muted-foreground/50" />
                 )}
                 <TypographySpan>{pill.label}</TypographySpan>
-                {!pill.enabled && pill.highlight && (
-                  <TypographySpan className="text-[10px]  font-semibold px-1 py-0.2 rounded bg-muted text-muted-foreground">
-                    {pill.highlight}
-                  </TypographySpan>
-                )}
               </div>
             ))}
           </div>

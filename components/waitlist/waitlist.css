@@ -1,6 +1,7 @@
 /* ===== CineSpace Waitlist Screen Styles ===== */
 
-.cs-wait {
+.cs-wait,
+.cs-wait-form {
   --bg: #0a0a0b;
   --ink: #f6f3ec;
   --dim: #edebe6;
@@ -10,6 +11,9 @@
   --bg3: #1c1c20;
   --line: rgba(255, 255, 255, 0.09);
   --line2: rgba(255, 255, 255, 0.16);
+}
+
+.cs-wait {
   position: relative;
   min-height: 100vh;
   background: #08080a;
@@ -417,7 +421,7 @@
 /* Perks Grid */
 .wl-perks {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 14px;
   margin: 36px auto 0;
   max-width: 600px;
@@ -808,4 +812,22 @@
   .wl-tiers {
     grid-template-columns: 1fr;
   }
+}
+
+.wl-consent,
+.wl-closed {
+  margin: 12px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: rgba(246, 243, 236, 0.6);
+}
+
+.wl-closed {
+  margin: 0 0 16px;
+  font-size: 14px;
+}
+
+.wl-consent a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }

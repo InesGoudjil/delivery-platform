@@ -1,8 +1,26 @@
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import { checkSignupGate } from "@/core/security/signup-gate";
 import { SignupForm } from "@/components/signup/signup-form";
 import { AmbientBackground } from "@/components/ui/ambient-background";
 import { BrandLogo } from "@/components/ui/brand-logo";
 
-export default function SignupPage() {
+function first(value: string | string[] | undefined): string | null {
+  return (Array.isArray(value) ? value[0] : value) ?? null;
+}
+
+export default async function SignupPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const params = await searchParams;
+  // While waitlist mode is on, only people with an invite see the form. The action checks again.
+  const gate = await checkSignupGate({
+    waitlistToken: first(params.waitlist_token),
+    returnTo: first(params.redirect) ?? first(params.next),
+  });
+
   return (
     <div className="grid min-h-svh lg:grid-cols-2 relative overflow-hidden">
       <AmbientBackground variant="subtle" />
@@ -12,7 +30,26 @@ export default function SignupPage() {
         </div>
         <div className="flex flex-1 items-center justify-center">
           <div className="w-full max-w-sm">
-            <SignupForm />
+            {gate.allowed ? (
+              <SignupForm />
+            ) : (
+              <div className="space-y-5 text-center">
+                <h1 className="text-2xl font-bold tracking-tight">Sign-up is by invitation</h1>
+                <p className="text-sm text-muted-foreground">
+                  We&apos;re opening CineSpace in small groups. Join the waitlist and we&apos;ll email you an invite. If
+                  you have one already, open the link in that email: it may have expired or been used.
+                </p>
+                <Button asChild className="w-full">
+                  <Link href="/waitlist">Join the waitlist</Link>
+                </Button>
+                <p className="text-sm text-muted-foreground">
+                  Have an account?{" "}
+                  <Link href="/login" className="underline underline-offset-4">
+                    Sign in
+                  </Link>
+                </p>
+              </div>
+            )}
           </div>
         </div>
       </div>

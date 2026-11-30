@@ -11,15 +11,19 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { copyToClipboard } from "@/lib/clipboard";
+import { shareLinkUrl } from "@/lib/share-links/format";
 
 export interface CopyReviewLinkButtonProps {
   shareToken: string;
+  /** The primary link's short code: copied instead of the long link when short links are on. */
+  shortCode?: string | null;
   projectTitle?: string;
   className?: string;
 }
 
 export function CopyReviewLinkButton({
   shareToken,
+  shortCode,
   projectTitle,
   className = "",
 }: CopyReviewLinkButtonProps) {
@@ -29,8 +33,7 @@ export function CopyReviewLinkButton({
     e.preventDefault();
     e.stopPropagation();
 
-    const origin = typeof window !== "undefined" ? window.location.origin : "";
-    const url = `${origin}/deliver/${shareToken}`;
+    const url = shareLinkUrl({ token: shareToken, shortCode });
 
     if (!(await copyToClipboard(url, "the review link"))) return;
     setCopied(true);

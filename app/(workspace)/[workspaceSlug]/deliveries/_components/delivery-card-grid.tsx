@@ -28,6 +28,7 @@ import { TypographyH3, TypographyMuted, TypographySpan } from "@/components/ui/t
 import { toast } from "sonner";
 import { copyToClipboard } from "@/lib/clipboard";
 import { describeActivity, type DeliveryProjectItem } from "@/lib/deliveries/list-view";
+import { shareLinkUrl } from "@/lib/share-links/format";
 import {
   ACTIVITY_ICONS,
   DeliveriesEmpty,
@@ -65,11 +66,10 @@ export function DeliveryCardGrid({
   const displayDeliveries = deliveries;
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const handleCopyLink = async (token: string, id: string) => {
-    const origin = typeof window !== "undefined" ? window.location.origin : "";
-    const url = `${origin}/deliver/${token}`;
+  const handleCopyLink = async (item: DeliveryProjectItem) => {
+    const url = shareLinkUrl({ token: item.shareToken, shortCode: item.shortCode });
     if (!(await copyToClipboard(url, "the review link"))) return;
-    setCopiedId(id);
+    setCopiedId(item.id);
     toast.success("Review link copied to clipboard");
     setTimeout(() => setCopiedId(null), 2000);
   };
@@ -193,7 +193,7 @@ export function DeliveryCardGrid({
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => handleCopyLink(item.shareToken, item.id)}
+                  onClick={() => handleCopyLink(item)}
                   className="rounded-xl border-border bg-muted/40 hover:bg-muted text-foreground cursor-pointer text-xs px-3 h-8 flex items-center gap-1.5 transition-colors"
                 >
                   {isCopied ? (

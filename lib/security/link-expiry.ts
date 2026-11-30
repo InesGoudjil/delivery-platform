@@ -20,7 +20,7 @@ export const MAX_LINK_DAYS = 3650;
 const CLOCK_SLACK_MS = DAY_MS;
 
 export const EXTENDED_LINK_EXPIRY_MESSAGE =
-  "Links that stay open longer than 30 days, or never expire, are available on Pro and Studio plans.";
+  "Links that stay open longer than 30 days, or never expire, aren't included in your plan. Please upgrade your plan.";
 
 /**
  * May this plan use links longer than 30 days? Plans whose features don't set

@@ -300,7 +300,7 @@ export function MembersClient({
               </div>
               <TypographyMuted className="text-xs text-muted-foreground max-w-xl">
                 Personal workspaces are designed for individual creators.
-                If you have a <strong>Studio Plan</strong>, you can create a dedicated <strong>Team Workspace</strong> with up to 5 seats to collaborate seamlessly alongside your personal workspace.
+                If you have a plan with <strong>team seats</strong>, you can create a dedicated <strong>Team Workspace</strong> with up to 5 seats to collaborate seamlessly alongside your personal workspace.
               </TypographyMuted>
             </div>
 

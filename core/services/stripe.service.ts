@@ -3,6 +3,7 @@ import {
   getStripeClient,
   createStripeProductAndPrice,
   archiveStripeProductAndPrice,
+  renameStripeProduct,
   replaceStripePrice,
 } from '@/lib/stripe/client';
 import { ISubscriptionRepository } from '@/core/repositories/subscription.repository';
@@ -498,6 +499,11 @@ export class StripeService {
       params.currency || 'USD',
       params.billingInterval || 'month'
     );
+  }
+
+  /** Renames a price's Stripe product; false when Stripe couldn't be updated. */
+  async renameStripeProduct(stripePriceId: string, name: string): Promise<boolean> {
+    return renameStripeProduct(stripePriceId, name);
   }
 
   /**

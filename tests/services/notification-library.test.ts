@@ -9,7 +9,15 @@ const CLIENT = "70000000-0000-4000-8000-00000000000c";
 const OWNER = "00000000-0000-4000-8000-0000000000a1";
 const PASSCODE_HASH = "scrypt$v1$secret-hash-value";
 
-function build(options: { plan?: string; passcode?: boolean; clientEmail?: string | null } = {}) {
+function build(
+  options: {
+    plan?: string;
+    passcode?: boolean;
+    clientEmail?: string | null;
+    /** The primary link's short code lookup. Only asked while short links are on. */
+    primaryShortCode?: () => Promise<string | null>;
+  } = {}
+) {
   const sent: Array<{ to: unknown; subject: string; html: string; text?: string; fromName?: string; replyTo?: string }> = [];
   const logs: Array<Record<string, unknown>> = [];
   const workspace = {
@@ -64,7 +72,12 @@ function build(options: { plan?: string; passcode?: boolean; clientEmail?: strin
     deliveryRepo as never,
     workspaceRepo as never,
     emailProvider as never,
-    { clients, subscriptions, authEmails } as never
+    {
+      clients,
+      subscriptions,
+      authEmails,
+      shortCodes: { primaryShortCode: vi.fn(options.primaryShortCode ?? (async () => "Xk7pQ2mA9d")) },
+    } as never
   );
   return { service, sent, logs, delivery, notificationRepo, emailProvider, deliveryRepo, subscriptions, authEmails };
 }
@@ -195,7 +208,7 @@ describe("the client's own emails (library 31, 32, 33)", () => {
 });
 
 describe("the second-client-link email (library 14)", () => {
-  it("names the client on the active link and prices the Basic plan from the plan table", async () => {
+  it("says the links are in use and prices the 16mm plan from the plan table", async () => {
     const { service, sent } = build();
     const outcome = await service.notifyFilmmakerOfDeliveryLimit({
       workspaceId: WS,
@@ -205,10 +218,10 @@ describe("the second-client-link email (library 14)", () => {
     });
 
     expect(outcome.sent).toBe(true);
-    expect(sent[0]).toMatchObject({ to: "owner@studio.test", subject: "Need a second client link?", fromName: "Pedro from CineSpace" });
+    expect(sent[0]).toMatchObject({ to: "owner@studio.test", subject: "Need more client links?", fromName: "Pedro from CineSpace" });
     expect(sent[0].text).toContain("Hi Aymen,");
-    expect(sent[0].text).toContain("yours is in use with Lost in Tokyo Group.");
-    expect(sent[0].text).toContain("Basic gives you 20 client links for $12 a month");
+    expect(sent[0].text).toContain("both are in use.");
+    expect(sent[0].text).toContain("16mm gives you unlimited client links for $12 a month");
     expect(sent[0].text).toContain("https://app.test/syncopy/subscription");
   });
 });
@@ -278,5 +291,86 @@ describe("the studio's comment email (library 26)", () => {
 
     expect(outcomes[0]).toEqual({ sent: false, error: "Mailbox full" });
     expect(outcomes[1].sent).toBe(true);
+  });
+});
+
+describe("short links in client emails", () => {
+  async function withShortLinks(run: () => Promise<void>) {
+    const saved = process.env.NEXT_PUBLIC_SHORT_LINKS;
+    process.env.NEXT_PUBLIC_SHORT_LINKS = "on";
+    try {
+      await run();
+    } finally {
+      if (saved === undefined) delete process.env.NEXT_PUBLIC_SHORT_LINKS;
+      else process.env.NEXT_PUBLIC_SHORT_LINKS = saved;
+    }
+  }
+
+  it("carry the main link's short URL once short links are on", () =>
+    withShortLinks(async () => {
+      const { service, sent } = build();
+      await service.sendDeliveryEmail({ deliveryId: DEL, recipientEmail: "client@studio.test", origin: "https://app.test" });
+      await service.notifyClientOfApproval({ deliveryId: DEL, versionNumber: 2, origin: "https://app.test" });
+      for (const email of sent) {
+        expect(email.html).toContain("https://app.test/r/Xk7pQ2mA9d");
+        expect(email.html).not.toContain("/deliver/");
+      }
+      expect(sent).toHaveLength(2);
+    }));
+
+  it("carry a chosen link with its own code, never the main link's", () =>
+    withShortLinks(async () => {
+      const { service, sent } = build();
+      const send = (link: { token: string; shortCode: string | null }) =>
+        service.sendDeliveryEmail({
+          deliveryId: DEL,
+          recipientEmail: "client@studio.test",
+          origin: "https://app.test",
+          link: { ...link, hasPasscode: false },
+        });
+      await send({ token: "agency-1", shortCode: "Hn4tR8wZ2c" });
+      await send({ token: "agency-2", shortCode: null });
+      expect(sent[0].html).toContain("https://app.test/r/Hn4tR8wZ2c");
+      expect(sent[1].html).toContain("https://app.test/deliver/agency-2");
+      expect(sent[1].html).not.toContain("Xk7pQ2mA9d");
+    }));
+
+  it("keep the long link when the code can't be read, or short links are off", async () => {
+    await withShortLinks(async () => {
+      const failing = build({
+        primaryShortCode: async () => {
+          throw new Error("column share_links.short_code does not exist");
+        },
+      });
+      await failing.service.sendDeliveryEmail({ deliveryId: DEL, recipientEmail: "client@studio.test", origin: "https://app.test" });
+      expect(failing.sent[0].html).toContain("https://app.test/deliver/share-1");
+    });
+
+    const off = build();
+    await off.service.sendDeliveryEmail({ deliveryId: DEL, recipientEmail: "client@studio.test", origin: "https://app.test" });
+    expect(off.sent[0].html).toContain("https://app.test/deliver/share-1");
+  });
+});
+
+describe("links in emails", () => {
+  it("are only made on the app's own address: in production without it, nothing is sent", async () => {
+    const saved = { nodeEnv: process.env.NODE_ENV, appUrl: process.env.NEXT_PUBLIC_APP_URL };
+    (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+    // What production gets when NEXT_PUBLIC_APP_URL isn't set (lib/env.ts defaults to localhost).
+    process.env.NEXT_PUBLIC_APP_URL = "http://localhost:3000";
+    try {
+      const { service, sent } = build();
+      await expect(service.sendDeliveryEmail({ deliveryId: DEL, recipientEmail: "client@studio.test" })).rejects.toThrow(
+        "NEXT_PUBLIC_APP_URL"
+      );
+      await expect(service.notifyClientOfApproval({ deliveryId: DEL, versionNumber: 2 })).rejects.toThrow(
+        "NEXT_PUBLIC_APP_URL"
+      );
+      expect(sent).toEqual([]);
+    } finally {
+      (process.env as Record<string, string | undefined>).NODE_ENV = saved.nodeEnv;
+      if (saved.appUrl === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
+      else process.env.NEXT_PUBLIC_APP_URL = saved.appUrl;
+    }
   });
 });

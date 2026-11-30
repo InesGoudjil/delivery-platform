@@ -411,7 +411,7 @@ export default function SecurityPage() {
                   type="button"
                   disabled={isSavingExpiration}
                   onClick={() => handleSelectExpiration(opt.value)}
-                  title={isLocked ? "Needs Pro or Studio" : undefined}
+                  title={isLocked ? "Needs a higher plan" : undefined}
                   className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer inline-flex items-center gap-1.5 ${
                     isSelected
                       ? "bg-primary text-primary-foreground border-primary shadow-sm"
@@ -433,7 +433,7 @@ export default function SecurityPage() {
             You can change a link&apos;s expiry in its Share dialog.
             {!canExtendExpiry && (
               <>
-                {" "}Links longer than 30 days, or that never expire, need Pro or Studio.{" "}
+                {" "}Links longer than 30 days, or that never expire, need a higher plan.{" "}
                 <Link href={`/${workspaceSlug}/subscription`} className="text-primary hover:underline">
                   Upgrade
                 </Link>

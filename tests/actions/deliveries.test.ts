@@ -326,7 +326,7 @@ describe("app/actions/deliveries", () => {
         const services = setup(false, { ...mockDelivery, expiresAt: inDays(7) });
         for (const expiresAt of [null, inDays(90)]) {
           const result = await updateDeliverySecurityAction("del_101", { expiresAt });
-          expect(result.error).toContain("Pro and Studio");
+          expect(result.error).toContain("included in your plan");
         }
         expect(services.delivery.updateDelivery).not.toHaveBeenCalled();
       });
@@ -449,7 +449,7 @@ describe("app/actions/deliveries", () => {
 
       await withSilo(true, async () => {
         const result = await archiveDeliveryAction("del_101");
-        expect(result.error).toContain("The Silo Glacier Cold Storage archive requires a Studio or Enterprise plan");
+        expect(result.error).toContain("The Silo isn't available on your plan");
       });
       expect(mockServices.silo.archiveDelivery).not.toHaveBeenCalled();
     });
