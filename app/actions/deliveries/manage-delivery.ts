@@ -10,7 +10,7 @@ import {
   linkExpiryProblem,
 } from "@/lib/security/link-expiry";
 import { createScopedLogger } from "@/lib/logger";
-import type { DeliveryAppearanceSettings } from "@/core/entities/delivery";
+import { countsAsRoom, type DeliveryAppearanceSettings } from "@/core/entities/delivery";
 import {
   updateDeliveryDetailsSchema,
   deliveryAppearanceSchema,
@@ -72,7 +72,7 @@ export async function updateDeliveryDetailsAction(
     const validated = safeValidate(updateDeliveryDetailsSchema, data);
     if (!validated.success) return { error: validated.error };
 
-    const { services, delivery, user } = await requireDeliveryAccess(deliveryId, "editor");
+    const { services, delivery } = await requireDeliveryAccess(deliveryId, "editor");
 
     let clientId: string | undefined = delivery.clientId || undefined;
     const clientName =
@@ -89,10 +89,7 @@ export async function updateDeliveryDetailsAction(
         ...(hasPhone ? { phoneNumber: clientPhone } : {}),
       });
     } else if (clientName || clientEmail || clientPhone) {
-      const workspace =
-        (await services.workspace.getWorkspaceById(delivery.workspaceId)) ||
-        (await services.workspace.getOrCreateWorkspace(user.id));
-      const existingClients = await services.client.listClients(workspace.id);
+      const existingClients = await services.client.listClients(delivery.workspaceId);
       const existingClient = clientName
         ? existingClients.find((c) => c.name.toLowerCase() === clientName.toLowerCase())
         : null;
@@ -107,7 +104,7 @@ export async function updateDeliveryDetailsAction(
         }
       } else {
         const newClient = await services.client.createClient({
-          workspaceId: workspace.id,
+          workspaceId: delivery.workspaceId,
           name: clientName || "Private Client",
           email: clientEmail || null,
           phoneNumber: clientPhone || null,
@@ -116,11 +113,11 @@ export async function updateDeliveryDetailsAction(
       }
     }
 
-    // Prevent unarchiving beyond active client link quota
+    // A room that starts counting (out of the archive, or the recovery room put to use) must fit.
     if (
-      delivery.status === "archived" &&
       validated.data.status !== undefined &&
-      validated.data.status !== "archived"
+      !countsAsRoom(delivery) &&
+      countsAsRoom({ ...delivery, status: validated.data.status })
     ) {
       const eligibility = await services.subscription.canCreateProject(delivery.workspaceId);
       if (!eligibility.allowed) {
@@ -300,7 +297,7 @@ export async function updateDeliverySecurityAction(
       }
     }
 
-    const updated = await services.delivery.updateDelivery(deliveryId.trim(), {
+    const updated = await services.delivery.updateLinkSettings(delivery, {
       ...(passcodeHash !== undefined ? { passcodeHash } : {}),
       ...(validated.data.isDownloadAllowed !== undefined
         ? { isDownloadAllowed: validated.data.isDownloadAllowed }
@@ -337,7 +334,7 @@ export async function regenerateDeliveryShareTokenAction(deliveryId: string) {
     const { services, delivery } = await requireDeliveryAccess(deliveryId, "admin");
 
     const oldToken = delivery.shareToken;
-    const updated = await services.delivery.regenerateShareToken(deliveryId.trim());
+    const updated = await services.delivery.regenerateShareToken(delivery);
 
     const workspace = await services.workspace.getWorkspaceById(delivery.workspaceId);
     if (workspace?.slug) {

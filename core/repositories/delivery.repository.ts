@@ -1,6 +1,8 @@
 import { SupabaseClient } from "@supabase/supabase-js";
 import { Database } from "@/types/database.types";
 import { Delivery, DeliveryStatus, CreateDeliveryDTO, UpdateDeliveryDTO, DeliverySummaryItem } from "@/core/entities/delivery";
+import { isUnknownColumn } from "@/lib/db-errors";
+import { planLimitMessage } from "@/lib/plan-limits";
 import { IDeliveryRepository } from "./i-delivery-repository";
 
 /** A deliveries row as a Delivery. Also used for deliveries embedded in other queries (share links). */
@@ -30,6 +32,7 @@ export function mapDeliveryRow(row: any): Delivery {
     siloRestoreTier: row.silo_restore_tier ?? null,
     siloRestoredAt: row.silo_restored_at ?? null,
     siloMetadata: row.silo_metadata ?? null,
+    isRecovery: row.is_recovery ?? false,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -318,17 +321,21 @@ export class SupabaseDeliveryRepository implements IDeliveryRepository {
       payload.share_token = dto.shareToken;
     }
 
-    const { data, error } = await (this.supabase as any)
-      .from("deliveries")
-      .insert(payload)
-      .select()
-      .single();
+    if (dto.isRecovery) payload.is_recovery = true;
 
-    if (error) throw new Error(`Error creating delivery: ${error.message}`);
+    const insert = () => (this.supabase as any).from("deliveries").insert(payload).select().single();
+    let { data, error } = await insert();
+    if (payload.is_recovery && isUnknownColumn(error, "is_recovery")) {
+      // Before 20261203120000_recovery_rooms.sql: an ordinary room, as until now.
+      delete payload.is_recovery;
+      ({ data, error } = await insert());
+    }
+
+    if (error) throw new Error(planLimitMessage(error) ?? `Error creating delivery: ${error.message}`);
     return this.mapRowToEntity(data);
   }
 
-  async update(id: string, data: UpdateDeliveryDTO): Promise<Delivery> {
+  async update(id: string, data: UpdateDeliveryDTO, scope?: { workspaceId: string }): Promise<Delivery> {
     const payload: any = { updated_at: new Date().toISOString() };
     if (data.title !== undefined) payload.title = data.title;
     if (data.description !== undefined) payload.description = data.description;
@@ -353,14 +360,11 @@ export class SupabaseDeliveryRepository implements IDeliveryRepository {
     if (data.siloRestoredAt !== undefined) payload.silo_restored_at = data.siloRestoredAt;
     if (data.siloMetadata !== undefined) payload.silo_metadata = data.siloMetadata;
 
-    const { data: updated, error } = await (this.supabase as any)
-      .from("deliveries")
-      .update(payload)
-      .eq("id", id)
-      .select()
-      .single();
+    let query = (this.supabase as any).from("deliveries").update(payload).eq("id", id);
+    if (scope) query = query.eq("workspace_id", scope.workspaceId);
+    const { data: updated, error } = await query.select().single();
 
-    if (error) throw new Error(`Error updating delivery: ${error.message}`);
+    if (error) throw new Error(planLimitMessage(error) ?? `Error updating delivery: ${error.message}`);
     return this.mapRowToEntity(updated);
   }
 
@@ -385,7 +389,7 @@ export class SupabaseDeliveryRepository implements IDeliveryRepository {
       .select()
       .single();
 
-    if (error) throw new Error(`Error updating delivery status: ${error.message}`);
+    if (error) throw new Error(planLimitMessage(error) ?? `Error updating delivery status: ${error.message}`);
     return this.mapRowToEntity(data);
   }
 

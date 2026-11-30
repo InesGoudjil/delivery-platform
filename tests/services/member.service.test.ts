@@ -332,6 +332,23 @@ describe("core/services/MemberService", () => {
     });
   });
 
+  describe("read-only members", () => {
+    beforeEach(() => givenMembers({ ...memberRow("user_admin", "admin"), readOnlyAt: "2027-01-01" }, memberRow("user_editor", "editor")));
+
+    it("rank as viewers, and still belong to the workspace", async () => {
+      expect((await service.getMember("ws_1", "user_admin"))?.role).toBe("viewer");
+      expect(await service.isMember("ws_1", "user_admin")).toBe(true);
+    });
+
+    it("can't invite, change roles or remove others, but can leave", async () => {
+      await expect(service.inviteMember("ws_1", "user_admin", "x@t.com", "editor")).rejects.toThrow(/Permission denied/);
+      await expect(service.updateMemberRole("ws_1", "user_admin", "user_editor", "viewer")).rejects.toThrow(/Permission denied/);
+      await expect(service.removeMember("ws_1", "user_admin", "user_editor")).rejects.toThrow(/Permission denied/);
+      await service.removeMember("ws_1", "user_admin", "user_admin");
+      expect(memberRepo.removeMember).toHaveBeenCalledWith("ws_1", "user_admin");
+    });
+  });
+
   describe("acceptInvitation", () => {
     const invitee: InvitationAcceptor = {
       id: "user_invitee",
@@ -371,6 +388,53 @@ describe("core/services/MemberService", () => {
 
       expect(systemMemberRepo.addMember).toHaveBeenCalledWith("ws_1", "user_invitee", "editor");
       expect(memberRepo.addMember).not.toHaveBeenCalled();
+    });
+
+    describe("seats", () => {
+      const withSeats = (seats: number | undefined, memberIds: string[], addMember = vi.fn().mockResolvedValue(memberRow("user_invitee", "editor"))) => {
+        const { repo, table } = inMemoryInvitations([invitation()]);
+        const system = {
+          findByWorkspaceAndUserId: vi.fn().mockResolvedValue(null),
+          listByWorkspaceId: vi.fn().mockResolvedValue(memberIds.map((userId) => ({ userId }))),
+          addMember,
+        };
+        const accept = () =>
+          new MemberService(
+            memberRepo as IWorkspaceMemberRepository,
+            repo as IWorkspaceInvitationRepository,
+            featuresRepo as IWorkspaceFeaturesRepository,
+            workspaceRepo as IWorkspaceRepository,
+            userProfileRepo as IUserProfileRepository,
+            undefined,
+            system as unknown as IWorkspaceMemberRepository,
+            { getFeatures: async () => ({ team_seats: seats }) } as any
+          ).acceptInvitation("token_1", invitee);
+        return { accept, table, system };
+      };
+
+      it.each([
+        ["one seat, the owner's", 1, [OWNER]],
+        ["an owner without a membership row", 1, []],
+        ["a plan that doesn't say", undefined, [OWNER]],
+        ["all seats taken", 3, [OWNER, "a", "b"]],
+      ])("refuses with %s, and leaves the invitation pending", async (_label, seats, members) => {
+        const { accept, table, system } = withSeats(seats, members);
+        await expect(accept()).rejects.toThrow(/no free seat/);
+        expect(system.addMember).not.toHaveBeenCalled();
+        expect(table[0].status).toBe("pending");
+      });
+
+      it("takes the last free seat", async () => {
+        const { accept, table } = withSeats(3, [OWNER, "a"]);
+        await accept();
+        expect(table[0].status).toBe("accepted");
+      });
+
+      it("explains it when the database refuses, and hands the invitation back", async () => {
+        const { accept, table } = withSeats(3, [OWNER], vi.fn().mockRejectedValue(new Error("Error adding member: seat_limit_reached")));
+        await expect(accept()).rejects.toThrow(/no free seat/);
+        expect(table[0].status).toBe("pending");
+      });
     });
 
     it("refuses an account with a different email, and leaves the invitation pending", async () => {

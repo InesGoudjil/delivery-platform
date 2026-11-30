@@ -81,6 +81,27 @@ async function run(req: NextRequest) {
       whatsapp = "not configured";
     }
 
+    await beat(() => services.heartbeat.started(HEARTBEAT_JOBS.billing));
+    const billing = await services.billing.run(origin).catch((err: unknown) => {
+      log.error({ err }, "Billing emails and seats failed");
+      return null;
+    });
+    await beat(() =>
+      services.heartbeat.finished(
+        HEARTBEAT_JOBS.billing,
+        billing && billing.failed === 0 ? "ok" : "failed",
+        billing,
+        billing && billing.failed === 0 ? null : "Some billing work failed; see the server logs."
+      )
+    );
+
+    await services.workspaceDeletion.purgeDue().catch((err: unknown) => {
+      log.error({ err }, "Purging deleted workspaces failed");
+    });
+    await services.stripeCheck.runIfDue().catch((err: unknown) => {
+      log.error({ err }, "The comparison with Stripe failed");
+    });
+
     // Its own heartbeat, so Admin -> Waitlist can say whether its emails are being sent.
     await beat(() => services.heartbeat.started(HEARTBEAT_JOBS.waitlist));
     const waitlist = await services.waitlistEmail.runScheduled(origin).catch((err: unknown) => {

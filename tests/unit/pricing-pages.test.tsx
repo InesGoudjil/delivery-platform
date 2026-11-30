@@ -126,13 +126,9 @@ describe("subscription page plans", () => {
     expect(html).not.toContain('id="plan-pro-yearly"');
   });
 
-  it("doesn't start a second Stripe subscription to switch a paid plan to yearly", () => {
-    const paying = renderGrid({ currentPlanSlug: "pro", hasBillingHistory: true, chosenPlanSlug: "pro-yearly" });
-    expect(paying).toContain("Contact us to switch to yearly");
-    expect(paying).not.toContain("Switch to yearly billing");
-
-    // No Stripe subscription yet (an admin-assigned plan, say): checkout is the way to pay.
-    const assigned = renderGrid({ currentPlanSlug: "pro", hasBillingHistory: false, chosenPlanSlug: "pro-yearly" });
-    expect(assigned).toContain("Switch to yearly billing");
+  it("offers the interval switch to a paying workspace: it changes the same subscription", () => {
+    const paying = renderGrid({ currentPlanSlug: "pro", chosenPlanSlug: "pro-yearly" });
+    expect(paying).toContain("Switch to yearly billing");
+    expect(paying).not.toContain("Contact us");
   });
 });

@@ -53,6 +53,7 @@ beforeAll(async () => {
     insert into auth.users (id, email) values
       ('${U.ownerA}', 'owner-a@test'), ('${U.viewerA}', 'viewer-a@test'), ('${U.adminA}', 'admin-a@test'),
       ('${U.editorA}', 'editor-a@test'), ('${U.ownerB}', 'owner-b@test');
+    insert into public.plans (name, slug, features) values ('Free', 'starter', '{"client_links": -1, "team_seats": 9}');
     insert into public.workspaces (id, owner_id, brand_name, slug) values
       ('${W.a}', '${U.ownerA}', 'Studio A', 'studio-a'), ('${W.b}', '${U.ownerB}', 'Studio B', 'studio-b');
     insert into public.workspace_members (workspace_id, user_id, role) values
@@ -99,10 +100,10 @@ describe("share links: primary links", () => {
     expect(n).toBe(1);
   });
 
-  it("are made for every new delivery, even one an editor creates", async () => {
+  it("are made for every new delivery, made by the server", async () => {
     expect((await primaryOf(D.a))?.token).toBe("share-token-a-0001");
 
-    const made = await db.asSteps("authenticated", U.editorA, [
+    const made = await db.asSteps("service_role", null, [
       `insert into public.deliveries (workspace_id, title) values ('${W.a}', 'Editor delivery') returning id, share_token`,
       `select count(*)::int as n from public.share_links l join public.deliveries d on d.id = l.delivery_id
        where d.title = 'Editor delivery' and l.is_primary and l.token = d.share_token`,
@@ -183,21 +184,21 @@ describe("share links: who can see and change them", () => {
     expect(isPermissionDenied((await db.as("anon", null, `select * from public.share_links`)).error)).toBe(true);
   });
 
-  it("can be added, changed and deleted by admins, not editors or viewers", async () => {
+  it("can be added, changed and deleted by the server only", async () => {
     const add = (userId: string) =>
       as(userId, `insert into public.share_links (workspace_id, delivery_id, label) values ('${W.a}', '${D.a}', 'New link')`);
     expect(wasBlocked(await add(U.editorA))).toBe(true);
     expect(wasBlocked(await add(U.viewerA))).toBe(true);
-    expect((await add(U.adminA)).error).toBeUndefined();
+    expect(wasBlocked(await add(U.adminA))).toBe(true);
 
     const change = (userId: string) => as(userId, `update public.share_links set label = 'Renamed' where id = '${L.agency}'`);
     expect(wasBlocked(await change(U.editorA))).toBe(true);
     expect(wasBlocked(await change(U.ownerB))).toBe(true);
-    expect((await change(U.adminA)).affected).toBe(1);
+    expect(wasBlocked(await change(U.adminA))).toBe(true);
 
     const remove = (userId: string) => as(userId, `delete from public.share_links where id = '${L.agency}'`);
     expect(wasBlocked(await remove(U.editorA))).toBe(true);
-    expect((await remove(U.ownerA)).affected).toBe(1);
+    expect(wasBlocked(await remove(U.ownerA))).toBe(true);
   });
 
   it("are soft-deleted once the soft-delete migration runs: no hard deletes, and a deleted link stays deleted", async () => {

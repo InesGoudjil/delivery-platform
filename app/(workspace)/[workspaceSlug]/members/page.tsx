@@ -42,7 +42,6 @@ export default async function MembersPage({
         id: workspace.id,
         brandName: workspace.brandName,
         slug: workspace.slug,
-        accountType: workspace.accountType,
         ownerId: workspace.ownerId,
       }}
       currentUser={{

@@ -49,6 +49,7 @@ export class SupabaseWorkspaceMemberRepository implements IWorkspaceMemberReposi
       userId: row.user_id,
       role: row.role,
       joinedAt: row.joined_at,
+      readOnlyAt: row.read_only_at ?? null,
     };
   }
 

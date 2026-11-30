@@ -165,7 +165,9 @@ export class SiloService {
     private readonly workspaceRepo: IWorkspaceRepository,
     private readonly subscriptionService?: SubscriptionService,
     private readonly notificationService?: NotificationService,
-    private readonly memberService?: any
+    private readonly memberService?: any,
+    /** Service role: members can't write the Silo columns themselves. */
+    private readonly serverDeliveryRepo: IDeliveryRepository = deliveryRepo
   ) {}
 
   /** True when The Silo is switched on and backed by a real archive bucket. */
@@ -267,7 +269,7 @@ export class SiloService {
       );
     }
 
-    await this.deliveryRepo.update(deliveryId, {
+    await this.serverDeliveryRepo.update(deliveryId, {
       status: "archived",
       siloStatus: "archived",
       siloArchivedAt: new Date().toISOString(),
@@ -280,7 +282,7 @@ export class SiloService {
         archivedByUserId: options?.userId || null,
         storageClass,
       },
-    });
+    }, { workspaceId: delivery.workspaceId });
 
     return {
       success: true,
@@ -518,11 +520,11 @@ export class SiloService {
       await this.siloProvider.requestRestore({ key: archiveKey, tier, days });
     }
 
-    await this.deliveryRepo.update(deliveryId, {
+    await this.serverDeliveryRepo.update(deliveryId, {
       siloStatus: "restoring",
       siloRestoreRequestedAt: new Date().toISOString(),
       siloRestoreTier: tier,
-    });
+    }, { workspaceId: delivery.workspaceId });
 
     return {
       success: true,
@@ -623,11 +625,11 @@ export class SiloService {
       await this.assetRepo.restore(assetId);
     }
 
-    await this.deliveryRepo.update(deliveryId, {
+    await this.serverDeliveryRepo.update(deliveryId, {
       status: "approved",
       siloStatus: "restored",
       siloRestoredAt: new Date().toISOString(),
-    });
+    }, { workspaceId: delivery.workspaceId });
 
     await this.notifyRestoreCompleted(delivery, options?.notifyEmails);
 

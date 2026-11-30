@@ -7,7 +7,8 @@ export interface IDeliveryRepository {
   listDeliveriesSummary?(workspaceId: string): Promise<DeliverySummaryItem[]>;
   listByClientId(clientId: string): Promise<Delivery[]>;
   create(dto: CreateDeliveryDTO): Promise<Delivery>;
-  update(id: string, data: UpdateDeliveryDTO): Promise<Delivery>;
+  /** With `workspaceId`, only a delivery of that workspace. Always pass it on a service-role repository. */
+  update(id: string, data: UpdateDeliveryDTO, scope?: { workspaceId: string }): Promise<Delivery>;
   updateStatus(id: string, status: DeliveryStatus, approvedByName?: string): Promise<Delivery>;
   delete(id: string): Promise<void>;
 }

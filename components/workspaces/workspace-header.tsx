@@ -60,7 +60,6 @@ export interface WorkspaceHeaderProps {
     id: string;
     brandName: string;
     slug: string;
-    accountType?: string;
   }>;
   user: {
     id: string;
@@ -76,6 +75,9 @@ export interface WorkspaceHeaderProps {
     fullName?: string | null;
     avatarUrl?: string | null;
   } | null;
+  canCreateWorkspace?: boolean;
+  /** Plan name by workspace id. */
+  planNames?: Record<string, string>;
   plan?: {
     id: string;
     name: string;
@@ -90,6 +92,8 @@ export function WorkspaceHeader({
   user,
   profile,
   plan,
+  canCreateWorkspace = false,
+  planNames = {},
   features,
 }: WorkspaceHeaderProps) {
   const [isPending, startTransition] = React.useTransition();
@@ -104,7 +108,7 @@ export function WorkspaceHeader({
   const userEmail = user?.email || "pedro@cinespace.pro";
   const userName = profile?.fullName || user?.user_metadata?.full_name || brandName;
   const avatarUrl = profile?.avatarUrl || user?.user_metadata?.avatar_url || workspace?.logoUrl;
-  const planName = plan?.name || "Studio";
+  const planName = plan?.name || "Super 8";
 
   const initials = userName
     .split(" ")
@@ -126,7 +130,7 @@ export function WorkspaceHeader({
       id: w.id,
       name: isCurrent && workspace?.brandName ? workspace.brandName : w.brandName,
       slug: w.slug,
-      plan: planName ? `${planName} plan` : "Free plan",
+      plan: planNames[w.id] ?? (isCurrent ? planName : undefined),
     };
   });
 
@@ -144,6 +148,7 @@ export function WorkspaceHeader({
         <WorkspaceHeaderSwitcher
           workspaces={headerWorkspaceItems}
           activeSlug={workspaceSlug}
+          canCreateWorkspace={canCreateWorkspace}
         />
       </div>
 

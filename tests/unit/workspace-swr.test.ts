@@ -12,7 +12,6 @@ describe("Workspace SWR & State Helpers", () => {
     slug: "acme-films",
     logoUrl: "https://cdn.example.com/logo.png",
     accentColor: "#F5551D",
-    accountType: "studio",
     ownerId: "user_1",
     storageUsedBytes: 52428800,
   };

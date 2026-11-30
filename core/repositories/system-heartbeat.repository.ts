@@ -6,6 +6,10 @@ export const HEARTBEAT_JOBS = {
   notifications: "notifications",
   /** The waitlist part of the same route: its outbox and reminders. */
   waitlist: "waitlist",
+  /** Billing emails and seats, in the same route. */
+  billing: "billing",
+  /** The nightly comparison with Stripe. */
+  stripeCheck: "stripe-check",
 } as const;
 
 export interface SystemHeartbeat {

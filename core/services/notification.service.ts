@@ -625,6 +625,18 @@ export class NotificationService {
     );
   }
 
+  /** A library email from Pedro to a filmmaker. */
+  async sendFromPedro(
+    send: Pick<LibrarySend, "emailId" | "to" | "values" | "workspaceId">
+  ): Promise<{ success: boolean; error?: string }> {
+    return this.sendLibraryEmail({
+      ...send,
+      layout: { kind: "cinespace" },
+      fromName: PEDRO_SENDER,
+      replyTo: this.pedroReplyTo(),
+    });
+  }
+
   /**
    * Library email 14: the free plan's client links are in use and the filmmaker tried to add another.
    * The price comes from the 16mm plan (slug `basic`), so a price change doesn't need an edit here.

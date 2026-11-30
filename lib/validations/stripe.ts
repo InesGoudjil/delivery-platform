@@ -5,6 +5,8 @@ export const stripeCheckoutSchema = z.object({
   workspaceSlug: z.string().trim().optional(),
   planId: z.string().trim().optional(),
   type: z.enum(["subscription", "storage_addon"]).default("subscription"),
+  /** The user confirmed switching the subscription the workspace already pays for. */
+  confirmed: z.boolean().optional(),
 });
 
 export type StripeCheckoutInput = z.infer<typeof stripeCheckoutSchema>;

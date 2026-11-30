@@ -28,18 +28,20 @@ export interface WorkspaceHeaderItem {
   name: string;
   slug?: string;
   plan?: string;
-  accountType?: string;
   accentColor?: string | null;
 }
 
 export interface WorkspaceHeaderSwitcherProps {
   workspaces?: WorkspaceHeaderItem[];
   activeSlug?: string;
+  /** The user may create another workspace (an active plan with team seats). */
+  canCreateWorkspace?: boolean;
 }
 
 export function WorkspaceHeaderSwitcher({
   workspaces = [],
   activeSlug,
+  canCreateWorkspace = false,
 }: WorkspaceHeaderSwitcherProps) {
   const router = useRouter();
 
@@ -121,14 +123,9 @@ export function WorkspaceHeaderSwitcher({
                     <TypographySpan variant="small" className="truncate text-xs font-semibold text-foreground">
                       {ws.name}
                     </TypographySpan>
-                    {ws.accountType === "studio" && (
-                      <TypographySpan variant="kicker" className="text-[9px] bg-primary/20 text-primary font-bold px-1 rounded normal-case tracking-normal">
-                        Studio
-                      </TypographySpan>
-                    )}
                   </div>
                   <TypographySpan variant="muted" className="truncate text-[10px] ">
-                    {ws.plan || (ws.accountType === "studio" ? "Team workspace" : "Personal")}
+                    {ws.plan}
                   </TypographySpan>
                 </div>
                 {isCurrent && <Check className="size-3.5 text-primary shrink-0 ml-auto" />}
@@ -137,21 +134,25 @@ export function WorkspaceHeaderSwitcher({
           })}
         </div>
 
-        <DropdownMenuSeparator className="bg-border my-1" />
+        {canCreateWorkspace && (
+          <>
+            <DropdownMenuSeparator className="bg-border my-1" />
 
-        <DropdownMenuItem
-          asChild
-          className="flex items-center gap-2.5 p-2 rounded-xl text-xs font-semibold text-primary hover:bg-primary/15 cursor-pointer transition-colors"
-        >
-          <Link href="/new-workspace">
-            <div className="flex size-6 items-center justify-center rounded-lg border border-primary/40 bg-primary/10 shrink-0">
-              <Plus className="size-3.5 text-primary" />
-            </div>
-            <TypographySpan variant="small" className="text-xs font-semibold">
-              Create New Workspace
-            </TypographySpan>
-          </Link>
-        </DropdownMenuItem>
+            <DropdownMenuItem
+              asChild
+              className="flex items-center gap-2.5 p-2 rounded-xl text-xs font-semibold text-primary hover:bg-primary/15 cursor-pointer transition-colors"
+            >
+              <Link href="/new-workspace">
+                <div className="flex size-6 items-center justify-center rounded-lg border border-primary/40 bg-primary/10 shrink-0">
+                  <Plus className="size-3.5 text-primary" />
+                </div>
+                <TypographySpan variant="small" className="text-xs font-semibold">
+                  Create New Workspace
+                </TypographySpan>
+              </Link>
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getServerServices } from "@/core/server";
 import { BrandingClient } from "./branding-client";
+import { DeleteWorkspaceCard } from "./_components/delete-workspace-card";
 
 export default async function SettingsPage({
   params,
@@ -30,12 +31,21 @@ export default async function SettingsPage({
     services.profile.getProfile(user.id),
   ]);
 
+  const canDelete = workspace.ownerId === user.id && (await services.workspaceDeletion.isInstalled());
+
   return (
-    <BrandingClient
-      workspace={workspace}
-      portfolio={portfolio}
-      features={features}
-      userProfile={userProfile}
-    />
+    <>
+      <BrandingClient
+        workspace={workspace}
+        portfolio={portfolio}
+        features={features}
+        userProfile={userProfile}
+      />
+      {canDelete && (
+        <div className="mx-auto mt-10 max-w-7xl">
+          <DeleteWorkspaceCard workspaceId={workspace.id} brandName={workspace.brandName} />
+        </div>
+      )}
+    </>
   );
 }

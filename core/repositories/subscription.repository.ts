@@ -1,5 +1,6 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import { Database } from '@/types/database.types';
+import { isUnknownColumn } from '@/lib/db-errors';
 import { Subscription, SubscriptionStatus } from '@/core/entities/subscription';
 
 export interface CreateSubscriptionDTO {
@@ -15,6 +16,7 @@ export interface CreateSubscriptionDTO {
 
 export interface ISubscriptionRepository {
   findByWorkspaceId(workspaceId: string): Promise<Subscription | null>;
+  listByWorkspaceIds(workspaceIds: string[]): Promise<Subscription[]>;
   findById(id: string): Promise<Subscription | null>;
   create(dto: CreateSubscriptionDTO): Promise<Subscription>;
   update(id: string, data: Partial<Subscription>): Promise<Subscription>;
@@ -36,6 +38,7 @@ export class SupabaseSubscriptionRepository implements ISubscriptionRepository {
       currency: row.currency || 'USD',
       trialEndsAt: row.trial_ends_at,
       currentPeriodEnd: row.current_period_end,
+      graceEndsAt: row.grace_ends_at ?? null,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -50,6 +53,17 @@ export class SupabaseSubscriptionRepository implements ISubscriptionRepository {
 
     if (error) throw new Error(`Error fetching subscription: ${error.message}`);
     return data ? this.mapRowToEntity(data) : null;
+  }
+
+  async listByWorkspaceIds(workspaceIds: string[]): Promise<Subscription[]> {
+    if (workspaceIds.length === 0) return [];
+    const { data, error } = await (this.supabase as any)
+      .from('subscriptions')
+      .select('*')
+      .in('workspace_id', workspaceIds);
+
+    if (error) throw new Error(`Error fetching subscriptions: ${error.message}`);
+    return (data || []).map((row: any) => this.mapRowToEntity(row));
   }
 
   async findById(id: string): Promise<Subscription | null> {
@@ -93,12 +107,15 @@ export class SupabaseSubscriptionRepository implements ISubscriptionRepository {
     if (data.trialEndsAt !== undefined) payload.trial_ends_at = data.trialEndsAt;
     if (data.currentPeriodEnd !== undefined) payload.current_period_end = data.currentPeriodEnd;
 
-    const { data: updated, error } = await (this.supabase as any)
-      .from('subscriptions')
-      .update(payload)
-      .eq('id', id)
-      .select()
-      .single();
+    if (data.graceEndsAt !== undefined) payload.grace_ends_at = data.graceEndsAt;
+
+    const save = () => (this.supabase as any).from('subscriptions').update(payload).eq('id', id).select().single();
+    let { data: updated, error } = await save();
+    if ('grace_ends_at' in payload && isUnknownColumn(error, 'grace_ends_at')) {
+      // Before 20261203130000_payment_grace.sql.
+      delete payload.grace_ends_at;
+      ({ data: updated, error } = await save());
+    }
 
     if (error) throw new Error(`Error updating subscription: ${error.message}`);
     return this.mapRowToEntity(updated);

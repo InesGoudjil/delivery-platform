@@ -60,6 +60,8 @@ export interface WorkspaceEntitlements {
   subscriptionStatus: string;
   isTrial: boolean;
   isActive: boolean;
+  /** After a failed payment: the plan ends then. */
+  paymentGraceEndsAt: string | null;
   features: WorkspaceFeatureConfig;
   limits: PlanLimits;
   can: PlanCapabilities;
@@ -81,6 +83,8 @@ export interface Workspace {
    * reason is internal and stays in the admin read model, so it never reaches members' browsers.
    */
   suspendedAt?: string | null;
+  /** Set once its owner deleted it. */
+  deletedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }

@@ -182,4 +182,7 @@ export interface IStorageProvider {
       meta?: Record<string, string>;
     }
   ): Promise<{ uid: string; status?: string }>;
+
+  /** Erases every object under the workspace's own prefixes, in both buckets. Throws on any failure. */
+  deleteWorkspaceObjects?(workspaceId: string): Promise<number>;
 }

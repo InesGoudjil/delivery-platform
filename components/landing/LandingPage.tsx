@@ -104,6 +104,14 @@ export default function LandingPage({
             return;
           }
 
+          // A workspace that already pays never changes plan from here: switching its live
+          // subscription is confirmed on the subscription page (the fallback below).
+          if (res.ok && data.action === "confirm") {
+            toast.info(`Confirm the switch to ${plan.name} on your subscription page.`);
+          } else if (res.ok && data.action === "updated") {
+            toast.success(`Your workspace is on ${data.planName}.`);
+          }
+
           if (data.error) {
             toast.error(data.error);
           }

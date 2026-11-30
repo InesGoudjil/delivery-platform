@@ -1,3 +1,4 @@
+import { planLimitMessage } from '@/lib/plan-limits';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { Database } from '@/types/database.types';
 import { Workspace, WorkspaceFeatures, WorkspaceFeatureConfig, AccountType, Language } from '@/core/entities/workspace';
@@ -46,7 +47,9 @@ export class SupabaseWorkspaceRepository implements IWorkspaceRepository {
       defaultLanguage: row.default_language,
       accountType: row.account_type || 'individual',
       storageUsedBytes: Number(row.storage_used_bytes || 0),
-      suspendedAt: row.suspended_at ?? null,
+      // A deleted workspace is closed like a suspended one, wherever the server still reads it.
+      suspendedAt: row.suspended_at ?? row.deletion_requested_at ?? null,
+      deletedAt: row.deletion_requested_at ?? null,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -63,15 +66,17 @@ export class SupabaseWorkspaceRepository implements IWorkspaceRepository {
     return data ? this.mapRowToEntity(data) : null;
   }
 
+  /** The user's own workspace: the oldest one. An owner can have several. */
   async findByOwnerId(ownerId: string): Promise<Workspace | null> {
     const { data, error } = await (this.supabase as any)
       .from('workspaces')
       .select('*')
       .eq('owner_id', ownerId)
-      .maybeSingle();
+      .order('created_at', { ascending: true });
 
     if (error) throw new Error(`Error fetching workspace by owner: ${error.message}`);
-    return data ? this.mapRowToEntity(data) : null;
+    const row = (data || []).find((r: any) => !r.deletion_requested_at);
+    return row ? this.mapRowToEntity(row) : null;
   }
 
   async findBySlug(slug: string): Promise<Workspace | null> {
@@ -127,7 +132,7 @@ export class SupabaseWorkspaceRepository implements IWorkspaceRepository {
       .select()
       .single();
 
-    if (error) throw new Error(`Failed to create workspace: ${error.message}`);
+    if (error) throw new Error(planLimitMessage(error) ?? `Failed to create workspace: ${error.message}`);
     return this.mapRowToEntity(data);
   }
 
@@ -184,7 +189,7 @@ export class SupabaseWorkspaceRepository implements IWorkspaceRepository {
       .order('created_at', { ascending: true });
 
     if (error) throw new Error(`Error listing workspaces by owner: ${error.message}`);
-    return (data || []).map((row: any) => this.mapRowToEntity(row));
+    return (data || []).filter((row: any) => !row.deletion_requested_at).map((row: any) => this.mapRowToEntity(row));
   }
 
   async listByIds(ids: string[]): Promise<Workspace[]> {

@@ -4,6 +4,8 @@ import {
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  DeleteObjectsCommand,
+  ListObjectsV2Command,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { isUuid, parseStoredMedia } from "@/lib/storage/keys";
@@ -331,6 +333,32 @@ export class CloudflareR2StorageProvider implements IStorageProvider {
       Key: key,
     });
     await this.s3Client.send(command);
+  }
+
+  async deleteWorkspaceObjects(workspaceId: string): Promise<number> {
+    // The prefix is the only thing that limits this: never with anything but a full workspace id.
+    if (!isUuid(workspaceId)) throw new Error("deleteWorkspaceObjects needs a workspace id");
+    const id = workspaceId.toLowerCase();
+    let deleted = 0;
+    for (const bucket of new Set([this.publicBucket, this.privateBucket].filter(Boolean))) {
+      for (const root of ["private/workspaces", "public/workspaces", "workspaces"]) {
+        const Prefix = `${root}/${id}/`;
+        let ContinuationToken: string | undefined;
+        do {
+          const page = await this.s3Client.send(new ListObjectsV2Command({ Bucket: bucket, Prefix, ContinuationToken }));
+          const keys = (page.Contents ?? []).map((o) => o.Key).filter((key): key is string => Boolean(key?.startsWith(Prefix)));
+          if (keys.length > 0) {
+            const result = await this.s3Client.send(
+              new DeleteObjectsCommand({ Bucket: bucket, Delete: { Objects: keys.map((Key) => ({ Key })), Quiet: true } })
+            );
+            if (result.Errors?.length) throw new Error(`Couldn't erase ${result.Errors.length} objects`);
+            deleted += keys.length;
+          }
+          ContinuationToken = page.IsTruncated ? page.NextContinuationToken : undefined;
+        } while (ContinuationToken);
+      }
+    }
+    return deleted;
   }
 
   async getObjectStream(providerUid: string): Promise<{

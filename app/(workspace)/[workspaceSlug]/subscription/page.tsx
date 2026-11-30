@@ -3,6 +3,7 @@ import { getServerServices, getServerAdminServices } from "@/core/server";
 import { PageContainer } from "@/components/ui/page-container";
 import { SubscriptionHeader } from "./_components/subscription-header";
 import { SubscriptionClient } from "./_components/subscription-client";
+import { isPlanListed } from "@/core/entities/plan";
 import { createScopedLogger } from "@/lib/logger";
 import { isPlanSlug } from "@/lib/billing/plan-intent";
 
@@ -43,14 +44,15 @@ export default async function SubscriptionPage({
   // 2. Determine member / owner permission to manage billing
   const isOwner = workspace.ownerId === user.id;
   const member = await services.member.getMember(workspace.id, user.id);
-  const canManageBilling = isOwner || member?.role === "owner" || member?.role === "admin";
+  if (!isOwner && !member) redirect("/");
+  const canManageBilling = isOwner || member?.role === "owner";
 
   // 3. Fetch real subscription, plan, and invoice details via core services
   const [currentPlan, subscription, availablePlans, realInvoices, workspaceFeatures] = await Promise.all([
     services.subscription.getCurrentPlan(workspace.id),
     services.subscription.getSubscription(workspace.id),
     services.subscription.listAvailablePlans(),
-    services.subscription.listInvoices(workspace.id),
+    canManageBilling ? services.subscription.listInvoices(workspace.id) : [],
     services.subscription.getFeatures(workspace.id),
   ]);
 
@@ -67,7 +69,7 @@ export default async function SubscriptionPage({
 
   // Filter out any scratch test plans from comparison grid and sort by tier order
   const displayPlans = availablePlans
-    .filter((p) => p.isActive && p.slug !== "test" && p.slug !== "test3")
+    .filter(isPlanListed)
     .sort((a, b) => a.sortOrder - b.sortOrder)
     .map((p) => ({
       id: p.id,

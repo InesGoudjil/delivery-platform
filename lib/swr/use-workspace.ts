@@ -28,7 +28,6 @@ export interface UseWorkspaceReturn {
   brandName: string | undefined;
   logoUrl: string | null | undefined;
   accentColor: string | null | undefined;
-  accountType: "individual" | "studio" | undefined;
   storageUsedBytes: number | undefined;
   isLoading: boolean;
   isValidating: boolean;
@@ -81,7 +80,6 @@ export function useWorkspace(
     brandName: resolved?.brandName,
     logoUrl: resolved?.logoUrl,
     accentColor: resolved?.accentColor,
-    accountType: resolved?.accountType,
     storageUsedBytes: resolved?.storageUsedBytes,
     isLoading,
     isValidating,

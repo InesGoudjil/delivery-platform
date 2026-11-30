@@ -219,7 +219,7 @@ describe("app/actions/deliveries", () => {
     it("updates isCommentAllowed and isDownloadAllowed permissions", async () => {
       const mockServices = {
         delivery: {
-          updateDelivery: vi.fn().mockImplementation((id, data) =>
+          updateLinkSettings: vi.fn().mockImplementation((id, data) =>
             Promise.resolve({
               ...mockDelivery,
               ...data,
@@ -248,8 +248,8 @@ describe("app/actions/deliveries", () => {
       expect(result.success).toBe(true);
       expect(result.isCommentAllowed).toBe(false);
       expect(result.isDownloadAllowed).toBe(false);
-      expect(mockServices.delivery.updateDelivery).toHaveBeenCalledWith(
-        "del_101",
+      expect(mockServices.delivery.updateLinkSettings).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "del_101" }),
         expect.objectContaining({
           isCommentAllowed: false,
           isDownloadAllowed: false,
@@ -260,7 +260,7 @@ describe("app/actions/deliveries", () => {
     it("stores a new passcode as a salted scrypt hash", async () => {
       const mockServices = {
         delivery: {
-          updateDelivery: vi.fn().mockImplementation((id, data) =>
+          updateLinkSettings: vi.fn().mockImplementation((id, data) =>
             Promise.resolve({ ...mockDelivery, ...data })
           ),
         },
@@ -281,7 +281,7 @@ describe("app/actions/deliveries", () => {
       const result = await updateDeliverySecurityAction("del_101", { passphrase: "new-code-42" });
 
       expect(result.success).toBe(true);
-      const stored = mockServices.delivery.updateDelivery.mock.calls[0][1].passcodeHash;
+      const stored = mockServices.delivery.updateLinkSettings.mock.calls[0][1].passcodeHash;
       expect(stored).toMatch(/^scrypt\$/);
       expect(await verifyDeliveryPasscode("new-code-42", stored)).toBe(true);
       expect(await verifyDeliveryPasscode(stored, stored)).toBe(false);
@@ -297,7 +297,7 @@ describe("app/actions/deliveries", () => {
       function setup(extended: boolean, delivery: Record<string, unknown> = mockDelivery) {
         const services = {
           delivery: {
-            updateDelivery: vi.fn().mockImplementation((_id, data) => Promise.resolve({ ...delivery, ...data })),
+            updateLinkSettings: vi.fn().mockImplementation((_id, data) => Promise.resolve({ ...delivery, ...data })),
           },
           subscription: {
             isPasswordProtectionAllowed: vi.fn().mockResolvedValue(true),
@@ -328,15 +328,15 @@ describe("app/actions/deliveries", () => {
           const result = await updateDeliverySecurityAction("del_101", { expiresAt });
           expect(result.error).toContain("included in your plan");
         }
-        expect(services.delivery.updateDelivery).not.toHaveBeenCalled();
+        expect(services.delivery.updateLinkSettings).not.toHaveBeenCalled();
       });
 
       it("lets plans with extended link expiry make the link never expire", async () => {
         const services = setup(true, { ...mockDelivery, expiresAt: inDays(7) });
         const result = await updateDeliverySecurityAction("del_101", { expiresAt: null });
         expect(result.success).toBe(true);
-        expect(services.delivery.updateDelivery).toHaveBeenCalledWith(
-          "del_101",
+        expect(services.delivery.updateLinkSettings).toHaveBeenCalledWith(
+          expect.objectContaining({ id: "del_101" }),
           expect.objectContaining({ expiresAt: null })
         );
       });
@@ -353,7 +353,7 @@ describe("app/actions/deliveries", () => {
         const services = setup(true);
         const result = await updateDeliverySecurityAction("del_101", { expiresAt: inDays(-1) });
         expect(result.error).toContain("future");
-        expect(services.delivery.updateDelivery).not.toHaveBeenCalled();
+        expect(services.delivery.updateLinkSettings).not.toHaveBeenCalled();
       });
     });
 

@@ -22,7 +22,13 @@ export type LibraryEmailId =
   | "client-new-version"
   | "client-reply"
   | "client-approval"
-  | "client-comment";
+  | "client-comment"
+  | "yearly-renewal"
+  | "payment-failed"
+  | "payment-failed-final"
+  | "plan-changed"
+  | "plan-cancelled"
+  | "seats-over";
 
 export type EmailBlock =
   | { kind: "p"; text: string; when?: string }
@@ -310,6 +316,136 @@ export const LIBRARY_EMAILS: Record<LibraryEmailId, LibraryEmail> = {
       { kind: "link", variable: "project_link" },
     ],
     button: "Open the project",
+  },
+  "yearly-renewal": {
+    number: 20,
+    title: "Yearly renewal reminder",
+    from: "pedro",
+    stream: "transactional",
+    subject: "Your CineSpace plan renews on {{renewal_date}}",
+    required: ["first_name", "plan_name", "renewal_date", "amount", "billing_link"],
+    optional: ["card_last4", "no_card"],
+    body: [
+      { kind: "p", text: "Hi {{first_name}}," },
+      {
+        kind: "p",
+        text: "Your yearly {{plan_name}} plan renews on {{renewal_date}} for {{amount}}, charged to the card ending {{card_last4}}.",
+        when: "card_last4",
+      },
+      // Not in the library: when Stripe doesn't say which card.
+      { kind: "p", text: "Your yearly {{plan_name}} plan renews on {{renewal_date}} for {{amount}}.", when: "no_card" },
+      { kind: "p", text: "You don't need to do anything. To change your plan or card, go to Settings." },
+      { kind: "link", variable: "billing_link" },
+      { kind: "p", text: "Pedro" },
+    ],
+    button: "Open billing",
+  },
+  "payment-failed": {
+    number: 21,
+    title: "Payment failed",
+    from: "pedro",
+    stream: "transactional",
+    subject: "We couldn't process your payment",
+    required: ["first_name", "plan_name", "amount", "billing_link"],
+    optional: ["retry_date", "no_retry"],
+    body: [
+      { kind: "p", text: "Hi {{first_name}}," },
+      {
+        kind: "p",
+        text: "Your payment of {{amount}} for CineSpace {{plan_name}} didn't go through. This usually means an expired card or a bank block.",
+      },
+      {
+        kind: "p",
+        text: "Your account is working as normal for now. We'll try the card again on {{retry_date}}, or you can update it here:",
+        when: "retry_date",
+      },
+      { kind: "p", text: "Your account is working as normal for now. You can update your card here:", when: "no_retry" },
+      { kind: "link", variable: "billing_link" },
+      { kind: "p", text: "Pedro" },
+    ],
+    button: "Update your card",
+  },
+  "payment-failed-final": {
+    number: 22,
+    title: "Payment failed: final notice",
+    from: "pedro",
+    stream: "transactional",
+    subject: "Your plan moves to Super 8 (free) on {{downgrade_date}}",
+    required: ["first_name", "downgrade_date", "billing_link"],
+    body: [
+      { kind: "p", text: "Hi {{first_name}}," },
+      {
+        kind: "p",
+        text: "We still haven't been able to charge your card. Unless it's updated, your account moves to the free Super 8 plan on {{downgrade_date}}.",
+      },
+      {
+        kind: "p",
+        text: "Your existing client links will stay live, but new uploads and new links will be paused while you're over the Super 8 limits.",
+      },
+      { kind: "link", variable: "billing_link" },
+      { kind: "p", text: "Pedro" },
+    ],
+    button: "Update your card",
+  },
+  "plan-changed": {
+    number: 23,
+    title: "Plan changed",
+    from: "pedro",
+    stream: "transactional",
+    subject: "Your plan is now {{new_plan_name}}",
+    required: ["first_name", "old_plan_name", "new_plan_name", "price", "billing_period", "plan_storage", "effective_date", "billing_link"],
+    body: [
+      { kind: "p", text: "Hi {{first_name}}," },
+      { kind: "p", text: "You've moved from {{old_plan_name}} to {{new_plan_name}}." },
+      { kind: "p", text: "New price: {{price}} per {{billing_period}}" },
+      { kind: "p", text: "Storage: {{plan_storage}}" },
+      { kind: "p", text: "Takes effect: {{effective_date}}" },
+      { kind: "link", variable: "billing_link" },
+      { kind: "p", text: "Pedro" },
+    ],
+    button: "Open billing",
+  },
+  "plan-cancelled": {
+    number: 24,
+    title: "Back on the free Super 8 plan",
+    from: "pedro",
+    stream: "transactional",
+    subject: "Your CineSpace subscription is cancelled",
+    required: ["first_name", "plan_name", "access_end_date"],
+    body: [
+      { kind: "p", text: "Hi {{first_name}}," },
+      {
+        kind: "p",
+        text: "Your {{plan_name}} plan is cancelled. You keep full access until {{access_end_date}}, then your account moves to the free Super 8 plan.",
+      },
+      { kind: "p", text: "What happens on Super 8:" },
+      { kind: "p", text: "Your portfolio page stays live." },
+      { kind: "p", text: "Client links you've already sent keep working." },
+      { kind: "p", text: "New uploads and new links are paused until you're under 10 GB and two links." },
+      { kind: "p", text: "Nothing is deleted. You can resubscribe at any time from Settings." },
+      { kind: "p", text: "If you have a minute, reply and tell me why you left. It helps." },
+      { kind: "p", text: "Pedro" },
+    ],
+  },
+  // Not in the library: the wording is ours. Confirm it with the client.
+  "seats-over": {
+    number: 0,
+    title: "More members than seats",
+    from: "pedro",
+    stream: "transactional",
+    subject: "Your plan has fewer seats than your team",
+    required: ["first_name", "studio_name", "seats", "members", "deadline", "members_link"],
+    body: [
+      { kind: "p", text: "Hi {{first_name}}," },
+      { kind: "p", text: "{{studio_name}} has {{members}} members, and its plan has seats for {{seats}}." },
+      {
+        kind: "p",
+        text: "Choose who stays, or upgrade, before {{deadline}}. After that, the newest members can still look but not make changes. Nobody is removed.",
+      },
+      { kind: "link", variable: "members_link" },
+      { kind: "p", text: "Pedro" },
+    ],
+    button: "Open your team",
   },
 };
 

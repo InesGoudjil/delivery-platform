@@ -38,8 +38,6 @@ interface PlanComparisonGridProps {
   canManageBilling?: boolean;
   /** The plan picked on the landing page before signing up: opened, scrolled to and marked. */
   chosenPlanSlug?: string | null;
-  /** The workspace has a real Stripe customer, so its paid plan is a live Stripe subscription. */
-  hasBillingHistory?: boolean;
 }
 
 export function PlanComparisonGrid({
@@ -49,7 +47,6 @@ export function PlanComparisonGrid({
   loadingPlanId,
   canManageBilling = true,
   chosenPlanSlug = null,
-  hasBillingHistory = false,
 }: PlanComparisonGridProps) {
   const tiers = groupPlanTiers(plans);
   const sellsYearly = tiers.some((tier) => tier.yearly);
@@ -65,11 +62,6 @@ export function PlanComparisonGrid({
     () => intervalOf(chosenPlanSlug) ?? intervalOf(currentPlanSlug) ?? "month"
   );
   const interval: BillingInterval = sellsYearly ? billingInterval : "month";
-
-  // Checkout always starts a new Stripe subscription and nothing ends the old one, so moving a
-  // paid subscription between monthly and yearly here would bill twice. Support does it in Stripe.
-  const currentPlan = plans.find((p) => p.slug === currentPlanSlug);
-  const paysThroughStripe = hasBillingHistory && (currentPlan?.priceCents ?? 0) > 0;
 
   useEffect(() => {
     if (!chosenPlanSlug) return;
@@ -321,13 +313,9 @@ export function PlanComparisonGrid({
                     variant="outline"
                     disabled
                     className="w-full text-xs font-semibold cursor-not-allowed opacity-60"
-                    title="Only workspace owners or administrators can change subscription plans"
+                    title="Only the workspace owner can change subscription plans"
                   >
                     Owner Access Required
-                  </Button>
-                ) : isIntervalSwitch && paysThroughStripe ? (
-                  <Button asChild variant="outline" className="w-full text-xs font-semibold">
-                    <Link href="/contact">Contact us to switch to {isYearly ? "yearly" : "monthly"}</Link>
                   </Button>
                 ) : (
                   <Button
@@ -343,7 +331,7 @@ export function PlanComparisonGrid({
                     {isCheckoutLoading ? (
                       <>
                         <Loader2 data-icon="inline-start" className="animate-spin size-3.5" />
-                        Redirecting to Stripe...
+                        One moment...
                       </>
                     ) : (
                       <>

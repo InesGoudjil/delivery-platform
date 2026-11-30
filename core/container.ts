@@ -1,3 +1,7 @@
+import { SupabaseWorkspaceAddonRepository } from "./repositories/workspace-addon.repository";
+import { WorkspaceDeletionService } from "./services/workspace-deletion.service";
+import { StripeCheckService } from "./services/stripe-check.service";
+import { BillingLifecycleService } from "./services/billing-lifecycle.service";
 import { SupabaseClient } from "@supabase/supabase-js";
 import { SupabaseSystemHeartbeatRepository, type ISystemHeartbeatRepository } from "./repositories/system-heartbeat.repository";
 import { SupabaseSiteSettingsRepository } from "./repositories/site-settings.repository";
@@ -110,6 +114,9 @@ export interface CoreServices {
     feedback: FeedbackService;
     notification: NotificationService;
     stripe: StripeService;
+    billing: BillingLifecycleService;
+    workspaceDeletion: WorkspaceDeletionService;
+    stripeCheck: StripeCheckService;
     waitlist: WaitlistService;
     /** Sends the waitlist outbox. Service role inside. */
     waitlistEmail: WaitlistEmailService;
@@ -187,6 +194,7 @@ export function createCoreServices(
   const inquiryRepo = timed("inquiry", new SupabaseInquiryRepository(systemClient));
   const workspaceSettingsRepo = timed("workspaceSettings", new SupabaseWorkspaceSettingsRepository(supabase));
   const userSessionRepo = timed("userSession", new SupabaseUserSessionRepository(systemClient));
+  const workspaceAddonRepo = timed("workspaceAddon", new SupabaseWorkspaceAddonRepository(systemClient));
   const billingEventRepo = timed("billingEvent", new SupabaseProcessedBillingEventRepository(systemClient));
 
   // Email Provider (Zoho ZeptoMail)
@@ -202,7 +210,9 @@ export function createCoreServices(
     workspaceFeaturesRepo,
     subscriptionRepo,
     planRepo,
-    workspaceMemberRepo
+    workspaceMemberRepo,
+    timed("workspace", new SupabaseWorkspaceRepository(systemClient)),
+    systemWorkspaceMemberRepo
   );
   const profileService = new ProfileService(userProfileRepo);
   const subscriptionService = new SubscriptionService(
@@ -210,7 +220,8 @@ export function createCoreServices(
     planRepo,
     workspaceFeaturesRepo,
     deliveryRepo as any,
-    invoiceRepo
+    invoiceRepo,
+    workspaceAddonRepo
   );
   // Share links through the system client: the server's writes, and the primary links' short codes
   // for the links in client emails (sent in the background, outside a member's session).
@@ -246,6 +257,7 @@ export function createCoreServices(
     assetRepo,
     assetVersionRepo
   );
+  const systemDeliveryRepo = timed("delivery", new SupabaseDeliveryRepository(systemClient));
   const deliveryService = new DeliveryService(
     deliveryRepo,
     clientRepo,
@@ -254,7 +266,8 @@ export function createCoreServices(
     feedbackRepo,
     projectRepo,
     subscriptionService,
-    notificationService
+    notificationService,
+    systemDeliveryRepo
   );
   const projectService = new ProjectService(
     projectRepo,
@@ -280,7 +293,34 @@ export function createCoreServices(
     planRepo,
     workspaceMemberRepo,
     workspaceRepo,
-    billingEventRepo
+    billingEventRepo,
+    workspaceAddonRepo
+  );
+  const billingService = new BillingLifecycleService({
+    supabase: systemClient,
+    subscriptions: subscriptionRepo,
+    plans: planRepo,
+    workspaces: timed("workspace", new SupabaseWorkspaceRepository(systemClient)),
+    members: memberService,
+    notifications: notificationService,
+    stripe: stripeService,
+  });
+  const systemWorkspaceRepo = timed("workspace", new SupabaseWorkspaceRepository(systemClient));
+  const workspaceDeletionService = new WorkspaceDeletionService({
+    supabase: systemClient,
+    stripe: stripeService,
+    subscriptions: subscriptionRepo,
+    upload: uploadService,
+    storage: storageProvider,
+    silo: siloProvider,
+    purgeEnabled: process.env.WORKSPACE_PURGE_ENABLED === "true",
+  });
+  const stripeCheckService = new StripeCheckService(
+    stripeService,
+    subscriptionRepo,
+    planRepo,
+    systemWorkspaceRepo,
+    new SupabaseSystemHeartbeatRepository(systemClient)
   );
   const waitlistService = new WaitlistService(waitlistRepo);
   const siteSettingsService = new SiteSettingsService(
@@ -314,7 +354,8 @@ export function createCoreServices(
     workspaceRepo,
     subscriptionService,
     notificationService,
-    memberService
+    memberService,
+    systemDeliveryRepo
   );
 
 
@@ -358,6 +399,9 @@ export function createCoreServices(
       feedback: feedbackService,
       notification: notificationService,
       stripe: stripeService,
+      billing: billingService,
+      workspaceDeletion: workspaceDeletionService,
+      stripeCheck: stripeCheckService,
       waitlist: waitlistService,
       waitlistEmail: new WaitlistEmailService(waitlistRepo, emailProvider, siteSettingsService),
       storage: storageProvider,

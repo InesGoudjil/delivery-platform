@@ -163,7 +163,7 @@ describe("migrations", () => {
         where w.owner_id = '${U.newSignup}'`);
       expect(profile?.platform_role).toBe("user");
       expect(membership).toMatchObject({ role: "owner" });
-      expect(subscription?.status).toBe("trialing");
+      expect(subscription?.status).toBe("active");
     } finally {
       await db.owner("rollback");
     }
@@ -278,9 +278,10 @@ describe("deliveries (share tokens, passcode hashes)", () => {
       `insert into public.deliveries (workspace_id, title) values ('${W.a}', 'new')`))).toBe(true);
   });
 
-  it("let editors create and edit them, but not change client-room access or delete them", async () => {
+  it("let editors edit them, but not create them, change client-room access or delete them", async () => {
     expect(await as(U.editorA, `update public.deliveries set title = 'Renamed' where id = '${D.a}'`)).toMatchObject({ affected: 1 });
-    expect((await as(U.editorA, `insert into public.deliveries (workspace_id, title) values ('${W.a}', 'new')`)).error).toBeUndefined();
+    const insert = `insert into public.deliveries (workspace_id, title) values ('${W.a}', 'new')`;
+    expect(wasBlocked(await as(U.editorA, insert))).toBe(true); // the server makes rooms, within the plan
     for (const change of [
       "passcode_hash = null",
       "share_token = 'guessable'",
@@ -294,9 +295,10 @@ describe("deliveries (share tokens, passcode hashes)", () => {
     expect(wasBlocked(await as(U.editorA, `delete from public.deliveries where id = '${D.a}'`))).toBe(true);
   });
 
-  it("let admins change client-room access and delete them", async () => {
-    const access = await as(U.adminA,
-      `update public.deliveries set passcode_hash = null, is_download_allowed = true where id = '${D.a}'`);
+  it("let admins delete them, and the server change client-room access", async () => {
+    const change = `update public.deliveries set passcode_hash = null, is_download_allowed = true where id = '${D.a}'`;
+    expect(wasBlocked(await as(U.adminA, change))).toBe(true);
+    const access = await db.as("service_role", null, change);
     expect(access).toMatchObject({ affected: 1 });
     expect(await as(U.adminA, `delete from public.deliveries where id = '${D.a}'`)).toMatchObject({ affected: 1 });
   });
@@ -494,8 +496,12 @@ describe("portfolios and showcase projects", () => {
 });
 
 describe("billing and entitlements", () => {
-  it("let members read their own subscription, invoices and plan overrides", async () => {
-    expect(await user(U.viewerA, "subscriptions")).toBe(1);
+  it("let owners read their subscription and invoices, and members their plan overrides", async () => {
+    expect(await user(U.ownerA, "subscriptions")).toBe(1);
+    for (const who of [U.viewerA, U.editorA, U.adminA]) {
+      expect(await user(who, "subscriptions")).toBe(0);
+      expect(await user(who, "invoices")).toBe(0);
+    }
     expect(await user(U.ownerA, "invoices")).toBe(1);
     expect(await user(U.ownerA, "workspace_features")).toBe(1);
   });
@@ -572,16 +578,19 @@ describe("accounts, workspaces and members", () => {
     expect(wasBlocked(asOwner)).toBe(true);
   });
 
-  it("let the creator of a new team workspace add only themselves as its owner", async () => {
-    const [workspace, someoneElse, themselves, counter] = await db.asSteps("authenticated", U.ownerA, [
+  it("are created by the server only, with an empty storage counter", async () => {
+    const insert = `insert into public.workspaces (owner_id, brand_name, slug) values ('${U.ownerA}', 'Team', 'team-new')`;
+    expect(wasBlocked(await as(U.ownerA, insert))).toBe(true);
+    const join = `insert into public.workspace_members (workspace_id, user_id, role) values ('${W.b}', '${U.ownerA}', 'owner')`;
+    expect(wasBlocked(await as(U.ownerA, join))).toBe(true);
+
+    const [workspace, themselves, counter] = await db.asSteps("service_role", null, [
       `insert into public.workspaces (id, owner_id, brand_name, slug, account_type, storage_used_bytes)
-       values ('${W.new}', '${U.ownerA}', 'Team', 'team-new', 'studio', -999999)`,
-      `insert into public.workspace_members (workspace_id, user_id, role) values ('${W.new}', '${U.stranger}', 'owner')`,
+       values ('${W.new}', '${U.ownerA}', 'Team', 'team-new', 'studio', 0)`,
       `insert into public.workspace_members (workspace_id, user_id, role) values ('${W.new}', '${U.ownerA}', 'owner')`,
       `select storage_used_bytes::int as n from public.workspaces where id = '${W.new}'`,
     ]);
     expect(workspace.error).toBeUndefined();
-    expect(wasBlocked(someoneElse)).toBe(true);
     expect(themselves.error).toBeUndefined();
     expect(counter.rows[0].n).toBe(0);
   });
@@ -607,12 +616,15 @@ describe("accounts, workspaces and members", () => {
     expect(wasBlocked(await as(U.ownerA, `delete from public.workspace_members where ${member(U.ownerA)}`))).toBe(true);
   });
 
-  it("let admins edit workspace settings, viewers and editors nothing, and only the owner delete it", async () => {
+  it("let admins edit workspace settings, viewers and editors nothing, and nobody delete it or change its address", async () => {
     expect(await as(U.adminA, `update public.workspaces set brand_name = 'A2' where id = '${W.a}'`)).toMatchObject({ affected: 1 });
     expect(wasBlocked(await as(U.editorA, `update public.workspaces set brand_name = 'x' where id = '${W.a}'`))).toBe(true);
     expect(wasBlocked(await as(U.viewerA, `update public.workspaces set brand_name = 'x' where id = '${W.a}'`))).toBe(true);
     expect(wasBlocked(await as(U.adminA, `delete from public.workspaces where id = '${W.a}'`))).toBe(true);
-    expect(await as(U.ownerA, `delete from public.workspaces where id = '${W.a}'`)).toMatchObject({ affected: 1 });
+    expect(wasBlocked(await as(U.ownerA, `delete from public.workspaces where id = '${W.a}'`))).toBe(true);
+    for (const change of ["slug = 'mine'", "account_type = 'studio'", "custom_domain = 'x.example'"]) {
+      expect(wasBlocked(await as(U.ownerA, `update public.workspaces set ${change} where id = '${W.a}'`)), change).toBe(true);
+    }
   });
 });
 
@@ -624,7 +636,7 @@ describe("invitations", () => {
     expect(await user(U.ownerB, "workspace_invitations")).toBe(0);
   });
 
-  it("can be created only by admins, in their own name", async () => {
+  it("can be created only by the server", async () => {
     const asEditor = await as(U.editorA, `insert into public.workspace_invitations (workspace_id, inviter_id, email, role)
       values ('${W.a}', '${U.editorA}', 'x@test', 'editor')`);
     const forged = await as(U.adminA, `insert into public.workspace_invitations (workspace_id, inviter_id, email, role)
@@ -633,7 +645,10 @@ describe("invitations", () => {
       values ('${W.a}', '${U.adminA}', 'x@test', 'viewer')`);
     expect(wasBlocked(asEditor)).toBe(true);
     expect(wasBlocked(forged)).toBe(true);
-    expect(ok.error).toBeUndefined();
+    expect(wasBlocked(ok)).toBe(true);
+    const [made] = (await db.as("service_role", null, `insert into public.workspace_invitations (workspace_id, inviter_id, email, role, expires_at)
+      values ('${W.a}', '${U.adminA}', 'y@test', 'viewer', '2099-01-01') returning expires_at < now() + interval '15 days' as soon`)).rows;
+    expect(made.soon).toBe(true);
   });
 
   it("allow one pending invitation per email in a workspace", async () => {
@@ -648,7 +663,9 @@ describe("invitations", () => {
   it("can't be redirected to another email or given a new token", async () => {
     expect(wasBlocked(await as(U.adminA, `update public.workspace_invitations set email = 'me@test' where id = '${INV.a}'`))).toBe(true);
     expect(wasBlocked(await as(U.adminA, `update public.workspace_invitations set token = 'known' where id = '${INV.a}'`))).toBe(true);
-    expect(await as(U.adminA, `update public.workspace_invitations set status = 'revoked' where id = '${INV.a}'`)).toMatchObject({ affected: 1 });
+    const revoke = `update public.workspace_invitations set status = 'revoked' where id = '${INV.a}'`;
+    expect(wasBlocked(await as(U.adminA, revoke))).toBe(true);
+    expect(await db.as("service_role", null, revoke)).toMatchObject({ affected: 1 });
   });
 });
 

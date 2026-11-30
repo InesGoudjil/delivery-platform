@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getServerServices } from "@/core/server";
 import {
@@ -54,12 +55,22 @@ export default async function WorkspaceLayout({
   // The membership check and what the shell shows, in one round trip. Nothing is rendered before
   // the check passes, and RLS limits these reads to the visitor's own rows anyway.
   const isOwner = workspace.ownerId === user.id;
-  const [isMember, profile, { plan, entitlements }, userWorkspaces, cookieStore] = await Promise.all([
+  const userWorkspacesRead = services.workspace.getUserWorkspaces(user.id);
+  const [isMember, profile, { plan, entitlements }, userWorkspaces, cookieStore, canCreateWorkspace, planNames] = await Promise.all([
     services.member.isMember(workspace.id, user.id),
     services.profile.getProfile(user.id),
     services.subscription.getPlanAndEntitlements(workspace.id),
-    services.workspace.getUserWorkspaces(user.id),
+    userWorkspacesRead,
     cookies(),
+    // Only decides whether the switchers offer "create workspace": never worth failing the page.
+    services.workspace
+      .checkTeamWorkspaceEligibility(user.id)
+      .then((eligibility) => eligibility.eligible)
+      .catch(() => false),
+    // The switchers' labels: without them they just show names.
+    userWorkspacesRead
+      .then((list) => services.subscription.getPlanNames(list.map((w) => w.id)))
+      .catch((): Record<string, string> => ({})),
   ]);
 
   if (!isOwner && !isMember) {
@@ -86,6 +97,8 @@ export default async function WorkspaceLayout({
               user={user}
               profile={profile}
               plan={plan}
+              canCreateWorkspace={canCreateWorkspace}
+              planNames={planNames}
             />
             <SidebarInset className="bg-transparent text-foreground min-h-screen flex flex-col transition-colors duration-200 relative overflow-hidden">
               {/* Top Header matching CineSpace Dashboard with LIVE PREVIEW */}
@@ -96,9 +109,27 @@ export default async function WorkspaceLayout({
                   user={user}
                   profile={profile}
                   plan={plan}
+                  canCreateWorkspace={canCreateWorkspace}
+                  planNames={planNames}
                   features={entitlements.features}
                 />
               </div>
+
+              {isOwner && entitlements.paymentGraceEndsAt && (
+                <div
+                  role="status"
+                  className="relative z-10 border-b border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-sm text-foreground sm:px-6 lg:px-8"
+                >
+                  Your last payment didn&apos;t go through. Your plan stays until{" "}
+                  {new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "Asia/Dubai" }).format(
+                    new Date(entitlements.paymentGraceEndsAt)
+                  )}
+                  .{" "}
+                  <Link href={`/${workspace.slug}/subscription`} className="font-semibold underline">
+                    Update your card
+                  </Link>
+                </div>
+              )}
 
               {workspace.suspendedAt && (
                 <div

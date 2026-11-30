@@ -30,6 +30,19 @@ export function planTier(slug: string): string {
   return slug.endsWith(YEARLY_SLUG_SUFFIX) ? slug.slice(0, -YEARLY_SLUG_SUFFIX.length) : slug;
 }
 
+/** Plans made while testing billing: never shown, never sold. */
+const SCRATCH_PLAN_SLUGS = new Set(['test', 'test3']);
+
+/** Whether a plan may be shown on the pricing screens. */
+export function isPlanListed(plan: Pick<Plan, 'isActive' | 'slug'>): boolean {
+  return plan.isActive && !SCRATCH_PLAN_SLUGS.has(planTier(plan.slug));
+}
+
+/** Whether a plan may be bought. Plan ids are public, so checkout asks this, not only the screens. */
+export function isPlanOnSale(plan: Pick<Plan, 'isActive' | 'slug' | 'priceCents'>): boolean {
+  return isPlanListed(plan) && plan.priceCents > 0;
+}
+
 /** The slug of a tier's yearly plan. */
 export function yearlyPlanSlug(slug: string): string {
   return `${planTier(slug)}${YEARLY_SLUG_SUFFIX}`;

@@ -1,6 +1,7 @@
 import LandingPage from "@/components/landing/LandingPage";
 import { getServerAdminServices, getServerServices } from "@/core/server";
 import { isDemoRoomLive, loadDemoRoom } from "@/lib/client-room/demo-room";
+import { isPlanListed } from "@/core/entities/plan";
 import { createScopedLogger } from "@/lib/logger";
 
 const log = createScopedLogger({ page: "Home" });
@@ -24,7 +25,7 @@ export default async function Home(props: {
     ]);
 
     const displayPlans = (availablePlans || [])
-      .filter((p) => p.isActive && p.slug !== "test" && p.slug !== "test3")
+      .filter(isPlanListed)
       .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0))
       .map((p) => ({
         id: p.id,

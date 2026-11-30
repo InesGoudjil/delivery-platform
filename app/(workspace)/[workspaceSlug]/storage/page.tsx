@@ -41,6 +41,7 @@ import {
   TypographyLead,
   TypographyMuted,
 } from "@/components/ui/typography";
+import { STORAGE_ADDON_ON_SALE } from "@/lib/billing/plan-copy";
 import { StorageUpgradeButton } from "./_components/storage-upgrade-button";
 import { ArchiveManagerButton } from "./_components/archive-manager-button";
 import { env } from "@/lib/env";
@@ -357,15 +358,17 @@ async function StorageContent({
             </CardContent>
 
             {/* Storage Boost CTA using CardFooter */}
-            <CardFooter className="p-0 pt-4 sm:pt-5 border-t border-border bg-transparent rounded-none flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-              <TypographyMuted className="text-xs text-muted-foreground text-center sm:text-left">
-                Need more capacity? Expand your high-speed workspace storage anytime.
-              </TypographyMuted>
-              <StorageUpgradeButton
-                workspaceId={workspace.id}
-                workspaceSlug={workspace.slug}
-              />
-            </CardFooter>
+            {STORAGE_ADDON_ON_SALE && (
+              <CardFooter className="p-0 pt-4 sm:pt-5 border-t border-border bg-transparent rounded-none flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+                <TypographyMuted className="text-xs text-muted-foreground text-center sm:text-left">
+                  Need more capacity? Expand your high-speed workspace storage anytime.
+                </TypographyMuted>
+                <StorageUpgradeButton
+                  workspaceId={workspace.id}
+                  workspaceSlug={workspace.slug}
+                />
+              </CardFooter>
+            )}
           </Card>
         </TiltCard>
 

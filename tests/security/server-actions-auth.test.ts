@@ -108,7 +108,6 @@ const USER_SCOPED_ACTIONS: Record<string, string> = {
   "app/actions/account.ts#acceptTermsAction": "records that the caller accepts the Terms, on their own profile",
   "app/actions/members.ts#acceptWorkspaceInvitationAction":
     "the invitation token plus the caller's confirmed email matching the invited one; it adds the caller to the inviting workspace",
-  "app/actions/projects.ts#createProjectAction": "creates a delivery in the caller's own workspace (getOrCreateWorkspace(user.id))",
   "app/actions/sessions.ts#getActiveSessionsAction": "lists the caller's own sessions",
   "app/actions/sessions.ts#revokeSessionAction": "revokes one of the caller's own sessions (the query filters on user_id)",
   "app/actions/sessions.ts#revokeAllOtherSessionsAction": "signs the caller out of their other sessions",

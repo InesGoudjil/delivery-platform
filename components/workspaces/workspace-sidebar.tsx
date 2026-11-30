@@ -48,14 +48,12 @@ export interface WorkspaceSidebarProps extends React.ComponentProps<
     slug: string;
     logoUrl?: string | null;
     accentColor?: string | null;
-    accountType?: "individual" | "studio";
     storageUsedBytes?: number;
   } | null;
   workspaces?: Array<{
     id: string;
     brandName: string;
     slug: string;
-    accountType?: string;
   }>;
   user?: {
     id: string;
@@ -72,6 +70,9 @@ export interface WorkspaceSidebarProps extends React.ComponentProps<
     avatarUrl?: string | null;
     platformRole?: "user" | "admin";
   } | null;
+  canCreateWorkspace?: boolean;
+  /** Plan name by workspace id. */
+  planNames?: Record<string, string>;
   plan?: {
     id: string;
     name: string;
@@ -86,6 +87,8 @@ export function WorkspaceSidebar({
   user,
   profile,
   plan,
+  canCreateWorkspace = false,
+  planNames = {},
   onSignOut,
   ...props
 }: WorkspaceSidebarProps) {
@@ -188,10 +191,7 @@ export function WorkspaceSidebar({
       id: w.id,
       name: isCurrent && workspace?.brandName ? workspace.brandName : w.brandName,
       slug: w.slug,
-      accountType: w.accountType,
-      plan: w.accountType === "studio"
-        ? "Team workspace"
-        : (w.slug === workspace?.slug && planName ? `${planName} plan` : "Personal (1 Seat)"),
+      plan: planNames[w.id] ?? (isCurrent ? planName : undefined),
     };
   });
 
@@ -205,6 +205,7 @@ export function WorkspaceSidebar({
         <WorkspaceSwitcher
           workspaces={workspaceItems}
           activeSlug={workspaceSlug}
+          canCreateWorkspace={canCreateWorkspace}
         />
       </SidebarHeader>
 

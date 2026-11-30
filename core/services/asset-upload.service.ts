@@ -781,39 +781,10 @@ export class AssetUploadService {
   }
 
   private async assertWithinQuota(workspaceId: string, currentUsageBytes: number, addedBytes: number): Promise<void> {
-    let storageLimitGB = 2; // Default baseline for Starter plan
-    let storageLimitBytes: number;
-    if (this.subscriptionService) {
-      const entitlements = await this.subscriptionService.getEntitlements(workspaceId);
-      storageLimitBytes = entitlements.limits.storageBytesMax;
-      storageLimitGB = entitlements.limits.storageGbMax;
-    } else {
-      const subscription = await this.subscriptionRepo.findByWorkspaceId(workspaceId);
-      let plan: any = null;
-      if (subscription && (subscription.status === "active" || subscription.status === "trialing")) {
-        if (subscription.status === "trialing" && subscription.trialEndsAt && new Date(subscription.trialEndsAt) < new Date()) {
-          plan = await this.planRepo.findBySlug("starter");
-        } else {
-          plan = await this.planRepo.findById(subscription.planId);
-        }
-      } else {
-        plan = await this.planRepo.findBySlug("starter");
-      }
-
-      if (plan?.features?.storage_gb) {
-        storageLimitGB = Number(plan.features.storage_gb);
-      }
-
-      // Check optional custom workspace overrides
-      if (this.featuresRepo) {
-        const featuresRecord = await this.featuresRepo.findByWorkspaceId(workspaceId);
-        if (featuresRecord?.features?.storage_gb) {
-          storageLimitGB = Number(featuresRecord.features.storage_gb);
-        }
-      }
-
-      storageLimitBytes = storageLimitGB * 1024 * 1024 * 1024;
-    }
+    if (!this.subscriptionService) throw new Error("Storage limits are unavailable.");
+    const { limits } = await this.subscriptionService.getEntitlements(workspaceId);
+    const storageLimitBytes = limits.storageBytesMax;
+    const storageLimitGB = limits.storageGbMax;
 
     if (currentUsageBytes + addedBytes > storageLimitBytes) {
       const availableGB = Math.max(0, (storageLimitBytes - currentUsageBytes) / (1024 * 1024 * 1024)).toFixed(1);

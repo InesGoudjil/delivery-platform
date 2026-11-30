@@ -1,57 +1,28 @@
 "use client";
 
-import { formatStorage } from "@/lib/billing/plan-copy";
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
-  Users,
-  Sparkles,
-  ArrowRight,
-  Check,
   Building2,
-  ShieldCheck,
   Loader2,
-  Lock,
   ChevronRight,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { createTeamWorkspaceAction } from "@/app/actions/workspaces";
 
-interface PlanFeatureItem {
-  id: string;
-  name: string;
-  slug: string;
-  priceCents: number;
-  currency: string;
-  features?: Record<string, any>;
-}
-
 interface NewWorkspaceClientProps {
+  /** False when the owner is at the workspace limit; a plan without team seats never gets here. */
   isEligible: boolean;
-  maxSeats: number;
-  currentPlanName: string;
-  primaryWorkspaceId: string;
+  limitMessage: string | null;
   primaryWorkspaceSlug: string;
-  plans: PlanFeatureItem[];
-  userWorkspaces: Array<{
-    id: string;
-    brandName: string;
-    slug: string;
-    accountType?: string;
-  }>;
 }
 
 export function NewWorkspaceClient({
   isEligible,
-  maxSeats,
-  currentPlanName,
-  primaryWorkspaceId,
+  limitMessage,
   primaryWorkspaceSlug,
-  plans,
-  userWorkspaces,
 }: NewWorkspaceClientProps) {
   const router = useRouter();
 
@@ -95,16 +66,10 @@ export function NewWorkspaceClient({
     }
 
     if (res.data?.slug) {
-      router.push(`/${res.data.slug}`);
+      router.push(`/${res.data.slug}/subscription`);
     } else {
       router.push("/");
     }
-  };
-
-  const studioPlan = plans.find((p) => p.slug === "studio") || {
-    name: "70mm",
-    priceCents: 7200,
-    features: { team_seats: 5, storage_gb: 3072 },
   };
 
   return (
@@ -120,19 +85,13 @@ export function NewWorkspaceClient({
             <span className="text-primary font-bold">New Workspace</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold font-heading text-foreground">
-            {isEligible ? "Create a Team Workspace" : "Workspace Limit Reached"}
+            {isEligible ? "Create a workspace" : "Workspace Limit Reached"}
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
             {isEligible
-              ? "Set up a collaborative studio workspace equipped with 5 team collaborator seats alongside your personal workspace (includes a 14-day free trial)."
-              : "You have reached the maximum number of team workspaces allowed on your account."}
+              ? "A separate workspace for another brand: its own clients, portfolio and plan. It starts on the free plan."
+              : "You have reached the maximum number of workspaces for your account."}
           </p>
-        </div>
-
-        <div className="hidden sm:flex items-center gap-2">
-          <Badge variant={isEligible ? "default" : "outline"} className="px-3 py-1  text-xs">
-            {isEligible ? `14-Day ${studioPlan.name} Trial (${studioPlan.features?.team_seats ?? 5} Seats)` : `Current: ${currentPlanName}`}
-          </Badge>
         </div>
       </div>
 
@@ -143,142 +102,27 @@ export function NewWorkspaceClient({
       )}
 
       {!isEligible ? (
-        /* GATING PAYWALL: User needs Studio Plan */
-        <div className="space-y-6">
-          <Card className="border-2 border-primary/40 bg-gradient-to-br from-card via-card to-primary/5 shadow-xl relative overflow-hidden">
-            <div className="absolute top-0 right-0 p-8 opacity-10 pointer-events-none">
-              <Users className="size-48 text-primary" />
-            </div>
-
-            <CardHeader className="space-y-3 pb-4">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/15 text-primary text-xs font-semibold w-fit border border-primary/30">
-                <Lock className="size-3.5" />
-                <span>Subscription Upgrade Required</span>
-              </div>
-              <CardTitle className="text-xl sm:text-2xl font-bold font-heading text-foreground">
-                Collaborative Team Seats Require the {studioPlan.name} Plan
-              </CardTitle>
-              <CardDescription className="text-sm text-muted-foreground max-w-xl">
-                Personal workspaces on the other plans are configured for solo creators (1 seat).
-                Upgrading to the <strong>{studioPlan.name} Plan</strong> unlocks secondary team workspaces with up to{" "}
-                <strong>5 team collaborator seats</strong>, enabling shared project rooms, client note reviews, and multi-editor delivery workflows.
-              </CardDescription>
-            </CardHeader>
-
-            <CardContent className="space-y-6 py-2">
-              {/* Studio Plan Feature Highlights */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2">
-                <div className="flex items-start gap-2.5 text-xs text-foreground p-3 rounded-xl bg-muted/60 border border-border">
-                  <Check className="size-4 text-primary shrink-0 mt-0.5" />
-                  <div>
-                    <span className="font-bold">5 Team Collaborator Seats</span>
-                    <p className="text-muted-foreground text-[11px]">Invite assistant editors, colorists, and post producers</p>
-                  </div>
-                </div>
-
-                <div className="flex items-start gap-2.5 text-xs text-foreground p-3 rounded-xl bg-muted/60 border border-border">
-                  <Check className="size-4 text-primary shrink-0 mt-0.5" />
-                  <div>
-                    <span className="font-bold">{formatStorage(studioPlan.features?.storage_gb ?? 3072)} High-Speed Storage</span>
-                    <p className="text-muted-foreground text-[11px]">Ample space for ProRes cuts and project master exports</p>
-                  </div>
-                </div>
-
-                <div className="flex items-start gap-2.5 text-xs text-foreground p-3 rounded-xl bg-muted/60 border border-border">
-                  <Check className="size-4 text-primary shrink-0 mt-0.5" />
-                  <div>
-                    <span className="font-bold">Unlimited Client Delivery Links</span>
-                    <p className="text-muted-foreground text-[11px]">Share protected delivery rooms with unlimited clients</p>
-                  </div>
-                </div>
-
-                <div className="flex items-start gap-2.5 text-xs text-foreground p-3 rounded-xl bg-muted/60 border border-border">
-                  <Check className="size-4 text-primary shrink-0 mt-0.5" />
-                  <div>
-                    <span className="font-bold">White-Label Branding &amp; Watermarking</span>
-                    <p className="text-muted-foreground text-[11px]">Your custom studio logos and player watermarks</p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Plans Comparison Snapshot */}
-              <div className="p-4 rounded-xl bg-background/80 border border-border space-y-3">
-                <div className="text-xs  text-muted-foreground uppercase tracking-wider font-semibold">
-                  Plans Seat &amp; Team Comparison
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                  {plans.map((p) => {
-                    const seats = p.features?.team_seats ?? 1;
-                    const isStudio = p.slug === "studio";
-                    return (
-                      <div
-                        key={p.id}
-                        className={`p-3 rounded-lg border flex flex-col justify-between ${
-                          isStudio
-                            ? "border-primary bg-primary/10 shadow-sm"
-                            : "border-border bg-muted/40 opacity-75"
-                        }`}
-                      >
-                        <div>
-                          <div className="font-bold text-foreground flex items-center justify-between">
-                            <span>{p.name}</span>
-                            {isStudio && (
-                              <span className="text-[10px] bg-primary text-black font-bold px-1.5 py-0.2 rounded">
-                                Teams
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-sm  font-bold text-foreground mt-1">
-                            ${(p.priceCents / 100).toFixed(0)}
-                            <span className="text-[10px] text-muted-foreground font-normal"> /mo</span>
-                          </div>
-                        </div>
-                        <div className="mt-2 pt-2 border-t border-border/50 text-[11px] ">
-                          <span className={isStudio ? "text-primary font-bold" : "text-muted-foreground"}>
-                            {seats} {seats > 1 ? "Team Seats" : "Seat (Solo)"}
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </CardContent>
-
-            <CardFooter className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-6 border-t border-border">
-              <div className="text-xs text-muted-foreground ">
-                {studioPlan.name} Plan: ${(studioPlan.priceCents / 100).toFixed(0)}/mo • Cancel anytime
-              </div>
-
-              <div className="flex flex-col sm:flex-row items-center gap-2.5">
-                <Button
-                  asChild
-                  size="sm"
-                  className="rounded-full bg-primary text-black font-bold hover:bg-primary/90 shadow-md shadow-primary/20 text-xs cursor-pointer w-full sm:w-auto"
-                >
-                  <Link href={`/${primaryWorkspaceSlug}/subscription`}>
-                    <span>View Subscription &amp; Upgrade</span>
-                    <ArrowRight className="size-3.5 ml-1.5" />
-                  </Link>
-                </Button>
-              </div>
-            </CardFooter>
-          </Card>
-        </div>
+        <Card className="border border-border bg-card">
+          <CardHeader>
+            <CardTitle className="text-xl font-bold font-heading">Workspace limit reached</CardTitle>
+            <CardDescription>{limitMessage}</CardDescription>
+          </CardHeader>
+          <CardFooter>
+            <Button asChild size="sm" className="rounded-full text-xs font-bold">
+              <Link href={`/${primaryWorkspaceSlug}`}>Back to your workspace</Link>
+            </Button>
+          </CardFooter>
+        </Card>
       ) : (
-        /* CREATION FORM: User is eligible (Studio Plan Active) */
+        /* CREATION FORM: User is eligible (active plan with team seats) */
         <div className="space-y-6">
           <Card className="border border-border bg-card shadow-lg">
             <CardHeader>
-              <div className="flex items-center gap-2 text-xs  text-primary font-semibold mb-1">
-                <ShieldCheck className="size-4" />
-                <span>Collaborative Studio Features</span>
-              </div>
               <CardTitle className="text-xl font-bold font-heading text-card-foreground">
-                Set up your Team Workspace
+                Set up your workspace
               </CardTitle>
               <CardDescription className="text-xs text-muted-foreground">
-                This creates a dedicated workspace with 5 team collaborator seats alongside your personal workspace. Includes a 14-day free trial of the {studioPlan.name} plan.
+                It&apos;s billed on its own, separately from your other workspaces. You choose its plan next.
               </CardDescription>
             </CardHeader>
 
@@ -286,7 +130,7 @@ export function NewWorkspaceClient({
               <CardContent className="space-y-5">
                 <div className="space-y-1.5">
                   <label className="text-xs font-bold text-foreground">
-                    Studio / Team Name
+                    Studio or brand name
                   </label>
                   <input
                     type="text"
@@ -306,7 +150,7 @@ export function NewWorkspaceClient({
                     Workspace URL Slug
                   </label>
                   <div className="flex items-center rounded-xl border border-border bg-muted overflow-hidden px-3 py-2 text-xs">
-                    <span className="text-muted-foreground  mr-1">app.cutgrid.com/</span>
+                    <span className="text-muted-foreground  mr-1">cinespace.pro/</span>
                     <input
                       type="text"
                       required
@@ -353,19 +197,6 @@ export function NewWorkspaceClient({
                     </select>
                   </div>
                 </div>
-
-                {/* Team Seat Guarantee Callout */}
-                <div className="p-4 rounded-xl bg-primary/10 border border-primary/30 flex items-start gap-3">
-                  <Sparkles className="size-5 text-primary shrink-0 mt-0.5" />
-                  <div className="text-xs">
-                    <span className="font-bold text-foreground">
-                      Includes 5 Collaborator Seats
-                    </span>
-                    <p className="text-muted-foreground mt-0.5">
-                      Once created, you can navigate to <strong>Team Collaborators</strong> from the sidebar to invite editors, colorists, and post producers by email.
-                    </p>
-                  </div>
-                </div>
               </CardContent>
 
               <CardFooter className="flex items-center justify-between pt-4 border-t border-border">
@@ -391,7 +222,7 @@ export function NewWorkspaceClient({
                   ) : (
                     <>
                       <Building2 className="size-3.5 mr-1.5" />
-                      Create Studio Workspace
+                      Create workspace
                     </>
                   )}
                 </Button>

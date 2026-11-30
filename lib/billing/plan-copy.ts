@@ -19,6 +19,12 @@ export const POPULAR_TIER = "pro";
 /** The Silo can't be bought yet. Turn on once its add-on is sold: removes every "coming soon". */
 export const SILO_ON_SALE: boolean = false;
 
+/**
+ * The +1 TB storage add-on ($15/mo). It follows its Stripe subscription now, but it isn't in the
+ * pricing of 23 Nov: off until that's decided. Needs 20261208120000_workspace_addons.sql.
+ */
+export const STORAGE_ADDON_ON_SALE: boolean = false;
+
 export const SILO_HINT =
   "Archive finished projects for $89 per TB a year. Restores in 12–48 hours, free within fair use." +
   (SILO_ON_SALE ? "" : " Coming soon.");

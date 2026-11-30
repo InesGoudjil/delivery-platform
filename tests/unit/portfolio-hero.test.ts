@@ -7,6 +7,7 @@ import { PortfolioProvider } from "@/app/(public)/p/[handle]/_components/portfol
 import { FilmmakerProfile } from "@/lib/portfolio-data";
 
 const baseProfile: FilmmakerProfile = {
+  accentColor: "#F5551D",
   name: "Studio Nova",
   handle: "studionova",
   title: "Studio Nova Portfolio",
