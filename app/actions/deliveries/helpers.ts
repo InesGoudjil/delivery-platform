@@ -9,9 +9,11 @@ import type { NotificationRecipient } from "@/core/services/notification.service
 /**
  * The app's own origin, for links in emails. Uses the configured NEXT_PUBLIC_APP_URL; the
  * request's Host header is only a fallback in development, because it's chosen by the
- * caller and a forged one would put someone else's domain in real emails.
+ * caller and a forged one would put someone else's domain in real emails. Undefined when
+ * neither applies: the messages that need a link then refuse to send (linkOrigin in
+ * lib/app-origin.ts), and the work they report on is unaffected.
  */
-export async function resolveRequestOrigin(fallback = "https://cut.app"): Promise<string> {
+export async function resolveRequestOrigin(): Promise<string | undefined> {
   const configured = configuredAppOrigin();
   if (configured) return configured;
   if (process.env.NODE_ENV !== "production") {
@@ -20,10 +22,10 @@ export async function resolveRequestOrigin(fallback = "https://cut.app"): Promis
       const host = headerList.get("host");
       if (host) return `${host.includes("localhost") ? "http" : "https"}://${host}`;
     } catch {
-      // fallback
+      // no request to read
     }
   }
-  return fallback;
+  return undefined;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -37,7 +39,7 @@ export async function sendableShareLink(
   services: Awaited<ReturnType<typeof getServerAdminServices>>,
   deliveryId: string,
   linkId?: string | null
-): Promise<{ token: string; hasPasscode: boolean; expiresAt: string | null } | undefined> {
+): Promise<{ token: string; shortCode: string | null; hasPasscode: boolean; expiresAt: string | null } | undefined> {
   if (!linkId) return undefined;
   if (!UUID.test(linkId)) throw new Error("That link isn't part of this delivery.");
   const link = await services.shareLink.findById(linkId);
@@ -46,7 +48,12 @@ export async function sendableShareLink(
   if (link.expiresAt && new Date(link.expiresAt).getTime() <= Date.now()) {
     throw new Error("That link has expired. Extend it before sending it.");
   }
-  return { token: link.token, hasPasscode: Boolean(link.passcodeHash), expiresAt: link.expiresAt };
+  return {
+    token: link.token,
+    shortCode: link.shortCode,
+    hasPasscode: Boolean(link.passcodeHash),
+    expiresAt: link.expiresAt,
+  };
 }
 
 /**

@@ -2,28 +2,10 @@ import { Resend } from "resend";
 import { env } from "@/lib/env";
 import { createScopedLogger } from "@/lib/logger";
 import { zohoAuthorization } from "../zoho-auth";
-import {
-  renderWaitlistWelcomeEmail,
-  renderWaitlistInviteEmail,
-} from "./templates";
 
 const log = createScopedLogger({ provider: "ZeptoMailEmailProvider" });
 
 export * from "./templates";
-
-export interface SendWaitlistWelcomeParams {
-  to: string;
-  referralCode: string;
-  position: number;
-  referralLink: string;
-  totalWaiting?: number;
-}
-
-export interface SendWaitlistInviteParams {
-  to: string;
-  inviteToken: string;
-  inviteLink: string;
-}
 
 export interface SendEmailParams {
   to: string | string[];
@@ -35,12 +17,12 @@ export interface SendEmailParams {
   fromName?: string;
   replyTo?: string;
   bounceAddress?: string;
+  /** Extra email headers, such as List-Unsubscribe. */
+  headers?: Record<string, string>;
 }
 
 export interface IEmailProvider {
   sendEmail(params: SendEmailParams): Promise<{ success: boolean; messageId?: string; error?: string }>;
-  sendWaitlistWelcome(params: SendWaitlistWelcomeParams): Promise<{ success: boolean; error?: string }>;
-  sendWaitlistInvite(params: SendWaitlistInviteParams): Promise<{ success: boolean; error?: string }>;
 }
 
 /**
@@ -158,6 +140,9 @@ export class ZeptoMailEmailProvider implements IEmailProvider {
           to: toList,
           subject: params.subject,
           htmlbody: params.html,
+          // Links go straight to us, never through Zoho's click tracker: a client-room link is the
+          // room's key. Set on every email, so it overrides the Mail Agent's tracking setting.
+          track_clicks: false,
         };
 
         if (params.text) {
@@ -172,6 +157,10 @@ export class ZeptoMailEmailProvider implements IEmailProvider {
               ...(parsedReply.name ? { name: parsedReply.name } : {}),
             },
           ];
+        }
+
+        if (params.headers) {
+          payload.mime_headers = params.headers;
         }
 
         const bounce = params.bounceAddress || this.bounceAddress;
@@ -247,6 +236,7 @@ export class ZeptoMailEmailProvider implements IEmailProvider {
           html: params.html,
           text: params.text,
           replyTo: params.replyTo,
+          headers: params.headers,
         });
 
         if (error) {
@@ -276,42 +266,6 @@ export class ZeptoMailEmailProvider implements IEmailProvider {
       "Sent email in mock mode"
     );
     return { success: true, messageId: mockId };
-  }
-
-  async sendWaitlistWelcome({
-    to,
-    referralCode,
-    position,
-    referralLink,
-    totalWaiting,
-  }: SendWaitlistWelcomeParams): Promise<{ success: boolean; error?: string }> {
-    const { subject, html } = renderWaitlistWelcomeEmail({
-      position,
-      referralCode,
-      referralLink,
-      totalWaiting,
-    });
-
-    return this.sendEmail({
-      to,
-      subject,
-      html,
-    });
-  }
-
-  async sendWaitlistInvite({
-    to,
-    inviteLink,
-  }: SendWaitlistInviteParams): Promise<{ success: boolean; error?: string }> {
-    const { subject, html } = renderWaitlistInviteEmail({
-      inviteLink,
-    });
-
-    return this.sendEmail({
-      to,
-      subject,
-      html,
-    });
   }
 }
 

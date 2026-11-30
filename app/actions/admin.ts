@@ -24,7 +24,7 @@ import {
   updateDemoRoomSchema,
   workspaceTargetSchema,
 } from "@/lib/validations/admin";
-import { shareTokenFromReviewLink } from "@/lib/client-room/demo-room";
+import { shareTokenFromReviewLink, shortCodeFromReviewLink } from "@/lib/client-room/demo-room";
 import type { AdminActionContext } from "./safe-action";
 import { createScopedLogger } from "@/lib/logger";
 import { planTier, yearlyPlanSlug, type BillingInterval, type Plan } from "@/core/entities/plan";
@@ -169,6 +169,22 @@ async function stripePriceForNewPrice(
     billingInterval,
   });
   return stripePriceId;
+}
+
+/**
+ * Gives a tier's Stripe products its name. Yearly first: if both prices share one product, the
+ * monthly name wins. False when Stripe couldn't be updated.
+ */
+async function syncStripeNames(ctx: AdminActionContext, plans: (Plan | null)[]): Promise<boolean> {
+  let synced = true;
+  const yearlyFirst = plans
+    .filter((plan): plan is Plan => Boolean(plan?.stripePriceId))
+    .sort((a) => (a.billingInterval === "year" ? -1 : 1));
+  for (const plan of yearlyFirst) {
+    const name = plan.billingInterval === "year" ? `${plan.name} (yearly)` : plan.name;
+    if (!(await ctx.services.stripe.renameStripeProduct(plan.stripePriceId!, name))) synced = false;
+  }
+  return synced;
 }
 
 /** Creates a monthly plan's yearly twin (`<slug>-yearly`) with its own Stripe price. */
@@ -322,7 +338,7 @@ export const savePlanTierAction = createPlatformAdminAction(
 
     // Every check before Stripe is touched, so a refused save changes nothing.
     if (monthly.slug === "starter" && priceCents > 0) {
-      throw new Error("Starter is the free plan workspaces fall back to, so it stays free.");
+      throw new Error("This is the free plan workspaces fall back to, so it stays free.");
     }
     if (monthly.priceCents > 0 && priceCents === 0) {
       throw new Error("A paid plan can't become free: its subscribers are billed in Stripe. Create a free plan instead.");
@@ -385,6 +401,9 @@ export const savePlanTierAction = createPlatformAdminAction(
       yearlyOutcome = "added";
     }
 
+    // 3. Stripe's product names, which checkout and invoices show.
+    const stripeNamesSynced = await syncStripeNames(ctx, [savedMonthly, savedYearly]);
+
     ctx.recordChanges({
       before: {
         monthly: planSnapshot(monthly),
@@ -395,11 +414,12 @@ export const savePlanTierAction = createPlatformAdminAction(
         monthly: planSnapshot(savedMonthly),
         yearly: savedYearly ? planSnapshot(savedYearly) : null,
         yearlyOutcome,
+        stripeNamesSynced,
         features: savedMonthly.features,
       },
     });
     refreshAdminPages();
-    return { monthly: savedMonthly, yearly: savedYearly, yearlyOutcome };
+    return { monthly: savedMonthly, yearly: savedYearly, yearlyOutcome, stripeNamesSynced };
   }
 );
 
@@ -628,6 +648,12 @@ export const createClientAccountAction = createPlatformAdminAction(
   },
   async (input, ctx): Promise<AdminCreatedClient> => {
     // 1. The account. The sign-up trigger gives it a profile, a workspace and a Free trial.
+    // While sign-up is closed, the database's sign-up hook lets this address through.
+    try {
+      await ctx.services.waitlist.allowSignup(input.email);
+    } catch (err: unknown) {
+      log.warn({ err }, "Couldn't allow the new client's address past the sign-up hook");
+    }
     const account = await ctx.userControls.createClientAccount({ email: input.email, fullName: input.fullName });
     ctx.setTargetId(account.userId);
 
@@ -816,9 +842,15 @@ export const updateDemoRoomAction = createPlatformAdminAction(
     if (input.reviewLink === "") {
       deliveryId = null;
     } else if (input.reviewLink !== undefined) {
+      // A long link (/deliver/<token>) or a short one (/r/<code>).
       const shareToken = shareTokenFromReviewLink(input.reviewLink);
-      if (!shareToken) throw new Error("Paste the delivery's review link, the one with /deliver/ in it.");
-      const delivery = await ctx.services.delivery.getDeliveryByShareToken(shareToken, { allowExpired: true });
+      const shortCode = shareToken ? null : shortCodeFromReviewLink(input.reviewLink);
+      if (!shareToken && !shortCode) {
+        throw new Error("Paste the delivery's review link, the one with /deliver/ or /r/ in it.");
+      }
+      const delivery = shareToken
+        ? await ctx.services.delivery.getDeliveryByShareToken(shareToken, { allowExpired: true })
+        : ((await ctx.services.shareLink.findByShortCode(shortCode as string))?.delivery ?? null);
       if (!delivery) throw new Error("No delivery has this review link. Copy it again from the delivery's share dialog.");
       deliveryId = delivery.id;
       ctx.setTargetLabel(`Demo room: ${delivery.title}`);

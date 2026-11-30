@@ -29,7 +29,10 @@ const userWith = (overrides: Record<string, unknown> = {}) => ({
 function fakeServices() {
   return {
     session: { registerSession: vi.fn().mockResolvedValue({ isRevoked: false }) },
-    waitlist: { claimInvite: vi.fn().mockResolvedValue({}) },
+    waitlist: {
+      claimInvite: vi.fn().mockResolvedValue(true),
+      markRegistered: vi.fn().mockResolvedValue(false),
+    },
     profile: {
       syncOAuthProfile: vi.fn().mockResolvedValue({}),
       // Accepted the current Terms already, unless a test says otherwise.
@@ -223,6 +226,38 @@ describe("auth return routes", () => {
 
       expect(new URL(res.headers.get("location")!).pathname).toBe("/login");
       expect(new URL(res.headers.get("location")!).searchParams.get("error")).toMatch(/cancelled/);
+    });
+  });
+
+  describe("the waitlist", () => {
+    const now = () => new Date().toISOString();
+
+    it("claims the invite for the Google account's own confirmed address", async () => {
+      const user = userWith({ email_confirmed_at: now(), created_at: now() });
+      fakeSupabase({ user });
+      await callback(get("/api/auth/callback?code=c&waitlist_token=wl"));
+      expect(services.waitlist.claimInvite).toHaveBeenCalledWith("wl", user);
+      expect(services.waitlist.markRegistered).not.toHaveBeenCalled();
+    });
+
+    it("takes a new account off the queue without an invite, but leaves old accounts alone", async () => {
+      fakeSupabase({ user: userWith({ email_confirmed_at: now(), created_at: now() }) });
+      await callback(get("/api/auth/callback?code=c"));
+      expect(services.waitlist.markRegistered).toHaveBeenCalledTimes(1);
+
+      fakeSupabase({ user: userWith({ email_confirmed_at: now(), created_at: "2026-01-01T00:00:00Z" }) });
+      await callback(get("/api/auth/callback?code=c"));
+      expect(services.waitlist.markRegistered).toHaveBeenCalledTimes(1);
+    });
+
+    it("does nothing for an unconfirmed address, and never blocks the sign-in", async () => {
+      fakeSupabase({ user: userWith({ created_at: now() }) });
+      await callback(get("/api/auth/callback?code=c&waitlist_token=wl"));
+      expect(services.waitlist.claimInvite).not.toHaveBeenCalled();
+
+      services.waitlist.claimInvite.mockRejectedValue(new Error("down"));
+      fakeSupabase({ user: userWith({ email_confirmed_at: now(), created_at: now() }) });
+      expect(target(await callback(get("/api/auth/callback?code=c&waitlist_token=wl")))).toBe("/acme");
     });
   });
 });

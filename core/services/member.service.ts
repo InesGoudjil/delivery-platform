@@ -6,6 +6,7 @@ import { IUserProfileRepository } from '@/core/repositories/user-profile.reposit
 import { ASSIGNABLE_WORKSPACE_ROLES, type AssignableWorkspaceRole } from '@/lib/validations/members';
 import { NotificationService, type NotificationRecipient } from './notification.service';
 import type { IAuthEmailLookup } from '@/core/repositories/auth-user-email.repository';
+import { SEAT_LIMIT_MESSAGE, planLimitMessage } from '@/lib/plan-limits';
 import type { SubscriptionService } from './subscription.service';
 import { createScopedLogger } from '@/lib/logger';
 
@@ -90,6 +91,11 @@ function ownerMembership(workspace: Workspace): WorkspaceMember {
     role: 'owner',
     joinedAt: workspace.createdAt,
   };
+}
+
+/** A read-only member ranks as a viewer, as in has_workspace_role(). */
+function effective(member: WorkspaceMember | null): WorkspaceMember | null {
+  return member?.readOnlyAt ? { ...member, role: 'viewer' } : member;
 }
 
 export class MemberService {
@@ -200,7 +206,7 @@ export class MemberService {
       this.memberRepo.findByWorkspaceAndUserId(workspaceId, userId),
     ]);
     if (workspace && workspace.ownerId === userId) return ownerMembership(workspace);
-    return row;
+    return effective(row);
   }
 
   private async loadWorkspace(workspaceId: string): Promise<Workspace | null> {
@@ -214,7 +220,7 @@ export class MemberService {
     repo: IWorkspaceMemberRepository = this.memberRepo
   ): Promise<WorkspaceMember | null> {
     if (workspace && workspace.ownerId === userId) return ownerMembership(workspace);
-    return repo.findByWorkspaceAndUserId(workspaceId, userId);
+    return effective(await repo.findByWorkspaceAndUserId(workspaceId, userId));
   }
 
   async getWorkspaceSeatStats(workspaceId: string): Promise<{
@@ -368,6 +374,8 @@ export class MemberService {
     const workspace = await this.loadWorkspace(invite.workspaceId);
     const existing = await this.memberIn(workspace, invite.workspaceId, acceptor.id, memberRepoToUse);
 
+    if (!existing) await this.assertFreeSeat(invite.workspaceId, workspace?.ownerId, memberRepoToUse);
+
     const claimed = await this.invitationRepo.claimPendingByToken(token);
     if (!claimed) {
       const latest = await this.invitationRepo.findByToken(token);
@@ -394,8 +402,27 @@ export class MemberService {
       await this.invitationRepo.updateStatus(claimed.id, 'pending', 'accepted').catch((releaseErr) => {
         log.error({ err: releaseErr, invitationId: claimed.id }, 'Failed to release claimed invitation');
       });
-      throw new Error('We could not add you to the workspace. Please try again.');
+      throw new Error(planLimitMessage(err) ?? 'We could not add you to the workspace. Please try again.');
     }
+  }
+
+  /**
+   * Seats are counted when someone joins, not only when they're invited: the plan may have changed
+   * since, and an invitation isn't proof that its seat was ever free. The owner holds one.
+   */
+  private async assertFreeSeat(
+    workspaceId: string,
+    ownerId: string | undefined,
+    repo: IWorkspaceMemberRepository
+  ): Promise<void> {
+    if (!this.subscriptionService) return;
+    const [features, members] = await Promise.all([
+      this.subscriptionService.getFeatures(workspaceId),
+      repo.listByWorkspaceId(workspaceId),
+    ]);
+    const taken = new Set(members.map((m) => m.userId));
+    if (ownerId) taken.add(ownerId);
+    if (taken.size >= Number(features.team_seats ?? 1)) throw new Error(SEAT_LIMIT_MESSAGE);
   }
 
   /**

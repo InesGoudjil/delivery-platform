@@ -213,6 +213,26 @@ describe("the review link, to a client", () => {
     });
     expect(deps.notificationRepo.create).toHaveBeenCalledWith(expect.objectContaining({ clientId: "c-1", recipientPhone: "971501234567" }));
   });
+
+  it("carries the short link once short links are on, and the long one for a link without a code", async () => {
+    const saved = process.env.NEXT_PUBLIC_SHORT_LINKS;
+    process.env.NEXT_PUBLIC_SHORT_LINKS = "on";
+    try {
+      await service.sendDeliveryToClient({ deliveryId: DEL, phone: "+971 50 123 4567", origin: ORIGIN, linkShortCode: "Xk7pQ2mA9d" });
+      await service.sendDeliveryToClient({
+        deliveryId: DEL,
+        phone: "+971 50 123 4567",
+        origin: ORIGIN,
+        linkToken: "agency-token",
+        linkShortCode: null,
+      });
+      expect(sent()[0].variables.link).toBe("https://app.test/r/Xk7pQ2mA9d");
+      expect(sent()[1].variables.link).toBe("https://app.test/deliver/agency-token");
+    } finally {
+      if (saved === undefined) delete process.env.NEXT_PUBLIC_SHORT_LINKS;
+      else process.env.NEXT_PUBLIC_SHORT_LINKS = saved;
+    }
+  });
 });
 
 describe("verifying the studio number", () => {
@@ -281,5 +301,24 @@ describe("verifying the studio number", () => {
   it("removes the number and anything pending", async () => {
     await service.removeNumber(WS);
     expect(settings).toMatchObject({ whatsappNumber: null, whatsappVerifiedAt: null, whatsappPendingNumber: null });
+  });
+});
+
+describe("links in WhatsApp messages", () => {
+  it("are only made on the app's own address: in production without it, the client's message isn't sent", async () => {
+    const saved = { nodeEnv: process.env.NODE_ENV, appUrl: process.env.NEXT_PUBLIC_APP_URL };
+    (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+    // What production gets when NEXT_PUBLIC_APP_URL isn't set (lib/env.ts defaults to localhost).
+    process.env.NEXT_PUBLIC_APP_URL = "http://localhost:3000";
+    try {
+      await expect(service.sendDeliveryToClient({ deliveryId: DEL, phone: "+971 50 123 4567" })).rejects.toThrow(
+        "NEXT_PUBLIC_APP_URL"
+      );
+      expect(sent()).toEqual([]);
+    } finally {
+      (process.env as Record<string, string | undefined>).NODE_ENV = saved.nodeEnv;
+      if (saved.appUrl === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
+      else process.env.NEXT_PUBLIC_APP_URL = saved.appUrl;
+    }
   });
 });

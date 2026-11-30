@@ -9,7 +9,8 @@ import { HEARTBEAT_JOBS } from "@/core/repositories/system-heartbeat.repository"
 /**
  * Scheduled notification work, run every few minutes by a scheduler (docs/notifications.md):
  * - the studio emails for client comments whose ten-minute batch has closed (library 26);
- * - the WhatsApp comment alerts whose review session has gone quiet.
+ * - the WhatsApp comment alerts whose review session has gone quiet;
+ * - the waitlist outbox: invites, confirmations, reminders and broadcasts, with their retries.
  *
  * Called with "Authorization: Bearer <CRON_SECRET>" (what Vercel Cron sends). Refuses to run
  * while CRON_SECRET is unset or too short.
@@ -79,6 +80,42 @@ async function run(req: NextRequest) {
     } else {
       whatsapp = "not configured";
     }
+
+    await beat(() => services.heartbeat.started(HEARTBEAT_JOBS.billing));
+    const billing = await services.billing.run(origin).catch((err: unknown) => {
+      log.error({ err }, "Billing emails and seats failed");
+      return null;
+    });
+    await beat(() =>
+      services.heartbeat.finished(
+        HEARTBEAT_JOBS.billing,
+        billing && billing.failed === 0 ? "ok" : "failed",
+        billing,
+        billing && billing.failed === 0 ? null : "Some billing work failed; see the server logs."
+      )
+    );
+
+    await services.workspaceDeletion.purgeDue().catch((err: unknown) => {
+      log.error({ err }, "Purging deleted workspaces failed");
+    });
+    await services.stripeCheck.runIfDue().catch((err: unknown) => {
+      log.error({ err }, "The comparison with Stripe failed");
+    });
+
+    // Its own heartbeat, so Admin -> Waitlist can say whether its emails are being sent.
+    await beat(() => services.heartbeat.started(HEARTBEAT_JOBS.waitlist));
+    const waitlist = await services.waitlistEmail.runScheduled(origin).catch((err: unknown) => {
+      log.error({ err }, "Waitlist emails failed");
+      return null;
+    });
+    await beat(() =>
+      services.heartbeat.finished(
+        HEARTBEAT_JOBS.waitlist,
+        waitlist ? "ok" : "failed",
+        waitlist,
+        waitlist ? null : "The waitlist emails failed; see the server logs."
+      )
+    );
 
     const ok = commentEmails !== null && whatsapp !== null;
     await beat(() =>

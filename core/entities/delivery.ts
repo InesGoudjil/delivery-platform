@@ -35,6 +35,8 @@ export interface Delivery {
   siloRestoreTier?: "Bulk" | "Standard" | null;
   siloRestoredAt?: string | null;
   siloMetadata?: Record<string, any> | null;
+  /** The room Trash restores into. Set by the server only. */
+  isRecovery?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -61,7 +63,23 @@ export interface CreateDeliveryDTO {
   siloRestoreTier?: "Bulk" | "Standard" | null;
   siloRestoredAt?: string | null;
   siloMetadata?: Record<string, any> | null;
+  isRecovery?: boolean;
 }
+
+/**
+ * Whether a room counts against the plan's limit. The recovery room doesn't while it's the draft
+ * the server made; turned into anything else, it's a client room like the others.
+ */
+export function countsAsRoom(delivery: Pick<Delivery, "status" | "isRecovery">): boolean {
+  if (delivery.status === "archived") return false;
+  return !(delivery.isRecovery && delivery.status === "draft");
+}
+
+/** What the client link allows. Parts depend on the plan, so only the server writes these. */
+export type DeliveryLinkSettings = Pick<
+  CreateDeliveryDTO,
+  "shareToken" | "passcodeHash" | "expiresAt" | "isDownloadAllowed" | "isCommentAllowed" | "notifyOnDownload"
+>;
 
 export interface UpdateDeliveryDTO extends Partial<CreateDeliveryDTO> {
   approvedAt?: string | null;

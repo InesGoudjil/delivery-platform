@@ -40,7 +40,7 @@ async function limitGuest(actor: DeliveryActor): Promise<string | null> {
 }
 
 /** A client approval also alerts the studio on WhatsApp (when it has that turned on). */
-function alertStudioOnWhatsApp(actor: DeliveryActor, approvedByName: string, origin: string) {
+function alertStudioOnWhatsApp(actor: DeliveryActor, approvedByName: string, origin: string | undefined) {
   if (actor.kind !== "guest") return;
   runAfterResponse("whatsapp:cut-approved", () =>
     actor.adminServices.whatsapp.notifyCutApproved({ deliveryId: actor.delivery.id, approvedByName, origin })
@@ -48,7 +48,7 @@ function alertStudioOnWhatsApp(actor: DeliveryActor, approvedByName: string, ori
 }
 
 /** The client who approved gets a confirmation by email (library 33). Only a guest's approval is theirs to confirm. */
-function confirmApprovalToClient(actor: DeliveryActor, origin: string) {
+function confirmApprovalToClient(actor: DeliveryActor, origin: string | undefined) {
   if (actor.kind !== "guest") return;
   runAfterResponse("email:client-approval", async () => {
     const versionNumber = await actor.adminServices.delivery.getCurrentVersionNumber(

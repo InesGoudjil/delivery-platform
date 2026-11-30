@@ -39,3 +39,25 @@ describe("ZeptoMailEmailProvider authorization", () => {
     expect(await authorizationFor("  abc==  ")).toBe("Zoho-enczapikey abc==");
   });
 });
+
+describe("ZeptoMailEmailProvider payload", () => {
+  it("turns Zoho's click tracking off, so a room link in an email never goes through Zoho", async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ data: [{ additional_info: [{ message_id: "m-1" }] }] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const provider = new ZeptoMailEmailProvider({ apiToken: "abc==", apiUrl: API_URL });
+    await provider.sendEmail({
+      to: "client@example.com",
+      subject: "Your review link",
+      html: '<a href="https://cinespace.pro/r/Xk7pQ2mA9d">Open the delivery</a>',
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toMatchObject({ track_clicks: false });
+  });
+});

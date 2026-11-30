@@ -38,7 +38,7 @@ describe("CoverBannerSection Component", () => {
     expect(html).toContain("rounded-[1.75rem]");
     expect(html).toContain("sm:rounded-[2rem]");
     expect(html).toContain("Cinematic Film Reel");
-    expect(html).toContain("Storefront Hero Banner");
+    expect(html).toContain("Show Reel");
   });
 
   it("displays loading state when isUploadingMedia is true", () => {

@@ -1,0 +1,141 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const { services } = vi.hoisted(() => ({ services: {} as Record<string, any> }));
+
+vi.mock("@/lib/supabase/server", () => ({ createAdminClient: vi.fn(() => ({})) }));
+vi.mock("@/core/container", () => ({ createCoreServices: vi.fn(() => ({ services })) }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/lib/meta", () => ({ sendServerEvent: vi.fn().mockResolvedValue(undefined) }));
+vi.mock("@/lib/posthog", () => ({
+  capturePurchase: vi.fn(),
+  flushServerEvents: vi.fn().mockResolvedValue(undefined),
+}));
+
+import { capturePurchase } from "@/lib/posthog";
+import { POST } from "@/app/api/webhooks/stripe/route";
+
+const proPlan = { id: "plan_pro", name: "Pro", priceCents: 2900, currency: "USD", billingInterval: "month" };
+
+function webhook(event: Record<string, any>) {
+  services.stripe.constructWebhookEvent.mockReturnValue(event);
+  return POST(
+    new Request("http://localhost:3000/api/webhooks/stripe", {
+      method: "POST",
+      headers: { "stripe-signature": "t=1,v1=test" },
+      body: JSON.stringify(event),
+    })
+  );
+}
+
+const completedCheckout = {
+  type: "checkout.session.completed",
+  data: {
+    object: {
+      id: "cs_1",
+      client_reference_id: "ws_1",
+      subscription: "sub_1",
+      customer: "cus_1",
+      metadata: { workspace_id: "ws_1", plan_id: "plan_pro" },
+    },
+  },
+};
+
+describe("POST /api/webhooks/stripe", () => {
+  const savedSecret = process.env.STRIPE_WEBHOOK_SECRET;
+
+  beforeEach(() => {
+    vi.mocked(capturePurchase).mockClear();
+    process.env.STRIPE_WEBHOOK_SECRET = "whsec_test";
+    services.stripe = {
+      constructWebhookEvent: vi.fn(),
+      retrieveSubscription: vi.fn(),
+      applyCompletedCheckout: vi.fn(),
+      applySubscriptionUpdate: vi.fn().mockResolvedValue({ applied: true, workspaceId: "ws_1" }),
+      applySubscriptionDeleted: vi.fn().mockResolvedValue({ applied: true, workspaceId: "ws_1" }),
+    };
+    services.subscription = {
+      getPlanById: vi.fn().mockResolvedValue(proPlan),
+      listAllPlans: vi.fn().mockResolvedValue([proPlan]),
+      upgradePlan: vi.fn().mockResolvedValue({}),
+      recordInvoice: vi.fn().mockResolvedValue(null),
+    };
+  });
+
+  afterEach(() => {
+    process.env.STRIPE_WEBHOOK_SECRET = savedSecret;
+  });
+
+  it("hands a completed checkout to StripeService and reports the purchase", async () => {
+    services.stripe.applyCompletedCheckout.mockResolvedValue({ applied: true, workspaceId: "ws_1", plan: proPlan });
+    expect((await webhook(completedCheckout)).status).toBe(200);
+    expect(services.stripe.applyCompletedCheckout).toHaveBeenCalledWith(completedCheckout.data.object, services.subscription);
+    expect(capturePurchase).toHaveBeenCalledTimes(1);
+    // The invoice event records the invoice.
+    expect(services.subscription.recordInvoice).not.toHaveBeenCalled();
+  });
+
+  it("reports nothing for a redelivered or unpaid checkout", async () => {
+    services.stripe.applyCompletedCheckout.mockResolvedValue({ applied: false, workspaceId: "ws_1", reason: "duplicate" });
+    expect((await webhook(completedCheckout)).status).toBe(200);
+    expect(capturePurchase).not.toHaveBeenCalled();
+  });
+
+  it("fails so that Stripe retries when the checkout couldn't be saved", async () => {
+    services.stripe.applyCompletedCheckout.mockRejectedValue(new Error("db down"));
+    expect((await webhook(completedCheckout)).status).toBe(500);
+  });
+
+  it.each([{ subscription: "sub_1" }, { parent: { subscription_details: { subscription: "sub_1" } } }])(
+    "records a paid invoice once, whichever way it names its subscription (%o)",
+    async (shape) => {
+      services.subscription.listAllSubscriptions = vi.fn().mockResolvedValue([
+        { workspaceId: "ws_1", planId: "plan_pro", paymentProviderSubId: "sub_1" },
+      ]);
+      const seen = new Set<string>();
+      services.stripe.oncePerInvoice = vi.fn(async (id: string, _ws: string, record: () => Promise<void>) => {
+        if (seen.has(id)) return false;
+        seen.add(id);
+        await record();
+        return true;
+      });
+      const event = {
+        type: "invoice.payment_succeeded",
+        data: { object: { id: "in_1", customer: "cus_1", amount_paid: 2900, currency: "usd", ...shape } },
+      };
+      await webhook(event);
+      await webhook(event);
+      expect(services.subscription.recordInvoice).toHaveBeenCalledTimes(1);
+      expect(services.subscription.recordInvoice).toHaveBeenCalledWith(
+        expect.objectContaining({ stripeInvoiceId: "in_1", description: "Pro Plan Payment" })
+      );
+      expect(capturePurchase).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it.each(["customer.subscription.created", "customer.subscription.updated"])(
+    "hands %s to StripeService, which only follows the current subscription",
+    async (type) => {
+      const subscription = { id: "sub_old", metadata: { workspace_id: "ws_1" } };
+      services.stripe.applySubscriptionUpdate.mockResolvedValue({
+        applied: false,
+        workspaceId: "ws_1",
+        reason: "not_current",
+      });
+
+      const res = await webhook({ type, data: { object: subscription } });
+
+      expect(res.status).toBe(200);
+      expect(services.stripe.applySubscriptionUpdate).toHaveBeenCalledWith(subscription, services.subscription);
+      expect(services.subscription.upgradePlan).not.toHaveBeenCalled();
+    }
+  );
+
+  it("hands customer.subscription.deleted to StripeService", async () => {
+    const subscription = { id: "sub_1", metadata: { workspace_id: "ws_1" } };
+
+    const res = await webhook({ type: "customer.subscription.deleted", data: { object: subscription } });
+
+    expect(res.status).toBe(200);
+    expect(services.stripe.applySubscriptionDeleted).toHaveBeenCalledWith(subscription, services.subscription);
+  });
+});

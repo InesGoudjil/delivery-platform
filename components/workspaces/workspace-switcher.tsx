@@ -33,7 +33,6 @@ export interface WorkspaceItem {
   name: string
   slug?: string
   plan?: string
-  accountType?: string
   logo?: React.ElementType | string | null
   accentColor?: string | null
 }
@@ -42,6 +41,8 @@ export interface WorkspaceSwitcherProps {
   workspaces?: WorkspaceItem[]
   teams?: WorkspaceItem[]
   activeSlug?: string
+  /** The user may create another workspace (an active plan with team seats). */
+  canCreateWorkspace?: boolean
   onSwitchWorkspace?: (slug: string) => void
 }
 
@@ -49,6 +50,7 @@ export function WorkspaceSwitcher({
   workspaces,
   teams,
   activeSlug,
+  canCreateWorkspace = false,
   onSwitchWorkspace,
 }: WorkspaceSwitcherProps) {
   const list = workspaces || teams || []
@@ -108,7 +110,7 @@ export function WorkspaceSwitcher({
                   {activeWorkspace.name}
                 </TypographySpan>
                 <TypographySpan variant="muted" className="truncate text-xs ">
-                  {activeWorkspace.plan || "Studio"}
+                  {activeWorkspace.plan || "Workspace"}
                 </TypographySpan>
               </div>
               <ChevronsUpDown className="ml-auto size-4 text-muted-foreground group-data-[collapsible=icon]:hidden" />
@@ -150,14 +152,9 @@ export function WorkspaceSwitcher({
                       <TypographySpan variant="small" className="font-semibold text-foreground truncate">
                         {ws.name}
                       </TypographySpan>
-                      {ws.accountType === "studio" && (
-                        <TypographySpan variant="kicker" className="text-[9px] bg-primary/20 text-primary font-bold px-1 rounded normal-case tracking-normal">
-                          Studio
-                        </TypographySpan>
-                      )}
                     </div>
                     <TypographySpan variant="muted" className="text-[10px]">
-                      {ws.plan || (ws.accountType === "studio" ? "Studio • 5 Seats" : "Personal")}
+                      {ws.plan}
                     </TypographySpan>
                   </div>
                   {isCurrent && <Check className="size-3.5 text-primary ml-auto" />}
@@ -168,21 +165,25 @@ export function WorkspaceSwitcher({
               )
             })}
 
-            <DropdownMenuSeparator className="bg-border my-1" />
+            {canCreateWorkspace && (
+              <>
+                <DropdownMenuSeparator className="bg-border my-1" />
 
-            <DropdownMenuItem
-              asChild
-              className="gap-2.5 p-2 rounded-xl text-xs font-semibold text-primary hover:bg-primary/15 cursor-pointer transition-colors"
-            >
-              <Link href="/new-workspace">
-                <div className="flex size-6 items-center justify-center rounded-md border border-primary/40 bg-primary/10">
-                  <Plus className="size-3.5 text-primary" />
-                </div>
-                <TypographySpan variant="small" className="text-xs font-semibold">
-                  Create Workspace
-                </TypographySpan>
-              </Link>
-            </DropdownMenuItem>
+                <DropdownMenuItem
+                  asChild
+                  className="gap-2.5 p-2 rounded-xl text-xs font-semibold text-primary hover:bg-primary/15 cursor-pointer transition-colors"
+                >
+                  <Link href="/new-workspace">
+                    <div className="flex size-6 items-center justify-center rounded-md border border-primary/40 bg-primary/10">
+                      <Plus className="size-3.5 text-primary" />
+                    </div>
+                    <TypographySpan variant="small" className="text-xs font-semibold">
+                      Create Workspace
+                    </TypographySpan>
+                  </Link>
+                </DropdownMenuItem>
+              </>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       </SidebarMenuItem>

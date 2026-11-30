@@ -6,6 +6,22 @@ const IDS = Object.keys(LIBRARY_EMAILS) as LibraryEmailId[];
 
 const VALUES: EmailValues = {
   first_name: "Sara",
+  plan_name: "70mm",
+  renewal_date: "1 Jan 2027",
+  amount: "$72",
+  billing_link: "https://app.test/syncopy/subscription",
+  downgrade_date: "8 Jan 2027",
+  old_plan_name: "35mm",
+  new_plan_name: "70mm",
+  price: "$72",
+  billing_period: "month",
+  plan_storage: "3 TB",
+  effective_date: "1 Jan 2027",
+  access_end_date: "1 Feb 2027",
+  seats: 1,
+  members: 3,
+  deadline: "15 Jan 2027",
+  members_link: "https://app.test/syncopy/members",
   client_name: "Lost in Tokyo Group",
   basic_price: "$12",
   upgrade_link: "https://app.test/syncopy/subscription",
@@ -49,6 +65,7 @@ describe("the library copy", () => {
   });
 
   it("keeps the library numbers for the emails wired so far", () => {
+    expect(LIBRARY_EMAILS["waitlist-confirmation"].number).toBe(1);
     expect(LIBRARY_EMAILS["account-setup"].number).toBe(7);
     expect(LIBRARY_EMAILS["second-client-link"].number).toBe(14);
     expect(LIBRARY_EMAILS["cut-approved"].number).toBe(27);

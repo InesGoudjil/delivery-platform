@@ -5,11 +5,7 @@ import { toast } from "sonner";
 import { submitPartnershipAction } from "@/app/actions/inquiries";
 import { TurnstileWidget, isCaptchaEnabled, type TurnstileHandle } from "@/components/security/turnstile-widget";
 
-interface PartnershipSectionProps {
-  onShowToast?: (msg: string) => void;
-}
-
-export function PartnershipSection({ onShowToast }: PartnershipSectionProps) {
+export function PartnershipSection() {
   const [submitted, setSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   // Bot check; the server verifies the token, which works once.
@@ -57,9 +53,7 @@ export function PartnershipSection({ onShowToast }: PartnershipSectionProps) {
       }
 
       setSubmitted(true);
-      const msg = "Partnership application submitted successfully!";
-      if (onShowToast) onShowToast(msg);
-      toast.success(msg);
+      toast.success("Partnership application submitted successfully!");
     } catch (err: any) {
       toast.error(err.message || "Something went wrong.");
     } finally {
@@ -97,7 +91,7 @@ export function PartnershipSection({ onShowToast }: PartnershipSectionProps) {
             title: "CREATOR ACCESS",
             description: (
               <>
-                Get the <strong>Studio plan</strong> free for 12 months. Build your own client galleries, add your own branding, and use it across your workflow and tutorials.
+                Get the <strong>70mm plan</strong> free for 12 months. Build your own client galleries, add your own branding, and use it across your workflow and tutorials.
               </>
             ),
           },
@@ -115,7 +109,7 @@ export function PartnershipSection({ onShowToast }: PartnershipSectionProps) {
             title: "GROW TOGETHER",
             description: (
               <>
-                Keep inspiring your community and driving sign-ups. If the review near the end of your 12 months goes well, your Studio plan <strong>renews free</strong>.
+                Keep inspiring your community and driving sign-ups. If the review near the end of your 12 months goes well, your 70mm plan <strong>renews free</strong>.
               </>
             ),
           },
@@ -283,7 +277,7 @@ export function PartnershipSection({ onShowToast }: PartnershipSectionProps) {
                 className="mt-0.5 size-4 accent-primary rounded border-white/10"
               />
               <label htmlFor="partner-agree" className="text-[11px] leading-relaxed text-[#aeaeb4]">
-                I understand the partnership includes 12 months of Studio access, with a review near the end of the term based on content engagement and referrals.
+                I understand the partnership includes 12 months of 70mm access, with a review near the end of the term based on content engagement and referrals.
               </label>
             </div>
 

@@ -1,0 +1,185 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const actions = vi.hoisted(() => ({
+  requestAssetUploadAction: vi.fn(),
+  confirmUploadCompletedAction: vi.fn(),
+  requestDeliveryCoverUploadAction: vi.fn(),
+  confirmDeliveryCoverUploadAction: vi.fn(),
+}));
+vi.mock("@/app/actions/upload", () => actions);
+
+const inspectMediaFile = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/media-inspector", () => ({ inspectMediaFile }));
+
+import { directUploadMediaFile, isUploadCancelled } from "@/components/workspaces/video-uploader";
+
+/** A stand-in XMLHttpRequest that the test finishes by hand. */
+class FakeXhr {
+  static made: FakeXhr[] = [];
+  upload: { onprogress: ((event: unknown) => void) | null } = { onprogress: null };
+  onload: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  onabort: (() => void) | null = null;
+  status = 0;
+  sent = false;
+  aborted = false;
+  constructor() {
+    FakeXhr.made.push(this);
+  }
+  open() {}
+  setRequestHeader() {}
+  send() {
+    this.sent = true;
+  }
+  abort() {
+    if (this.status) return; // Aborting a finished request does nothing, as in browsers.
+    this.aborted = true;
+    this.onabort?.();
+  }
+  finish(status = 200) {
+    this.status = status;
+    this.onload?.();
+  }
+  fail() {
+    this.onerror?.();
+  }
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
+const granted = {
+  success: true,
+  asset: { id: "asset-1" },
+  assetVersion: { id: "version-1" },
+  directUpload: { uploadUrl: "https://r2.example/put", uploadType: "presigned_put", headers: {} },
+};
+const confirmed = { success: true, assetVersion: { id: "version-1", versionNumber: 1 } };
+
+const upload = (signal?: AbortSignal) =>
+  directUploadMediaFile({
+    workspaceId: "ws-1",
+    projectId: "delivery-1",
+    file: new File([new Uint8Array(16)], "cut.mp4", { type: "video/mp4" }),
+    signal,
+  });
+
+/** Lets the upload run until it waits on something the test controls. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+beforeEach(() => {
+  FakeXhr.made = [];
+  vi.stubGlobal("XMLHttpRequest", FakeXhr);
+  inspectMediaFile.mockReset().mockResolvedValue({ success: false });
+  actions.requestAssetUploadAction.mockReset().mockResolvedValue(granted);
+  actions.confirmUploadCompletedAction.mockReset().mockResolvedValue(confirmed);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("directUploadMediaFile cancel", () => {
+  it("uploads and finalizes when nothing is cancelled", async () => {
+    const controller = new AbortController();
+    const done = upload(controller.signal);
+    await settle();
+    FakeXhr.made[0].finish();
+
+    await expect(done).resolves.toMatchObject({ asset: { id: "asset-1" } });
+    expect(actions.confirmUploadCompletedAction).toHaveBeenCalledWith({ assetVersionId: "version-1" });
+  });
+
+  it("stops at once while the upload is being requested, and never sends the file", async () => {
+    const request = deferred<typeof granted>();
+    actions.requestAssetUploadAction.mockReturnValue(request.promise);
+    const controller = new AbortController();
+    const done = upload(controller.signal);
+    await settle();
+    expect(actions.requestAssetUploadAction).toHaveBeenCalledTimes(1);
+
+    controller.abort();
+    const err = await done.catch((e) => e);
+    expect(isUploadCancelled(err)).toBe(true);
+
+    // The server answers afterwards: nothing more happens.
+    request.resolve(granted);
+    await settle();
+    expect(FakeXhr.made).toHaveLength(0);
+    expect(actions.confirmUploadCompletedAction).not.toHaveBeenCalled();
+  });
+
+  it("stops while the file is being read, before asking the server", async () => {
+    const read = deferred<{ success: false }>();
+    inspectMediaFile.mockReturnValue(read.promise);
+    const controller = new AbortController();
+    const done = upload(controller.signal);
+    await settle();
+
+    controller.abort();
+    expect(isUploadCancelled(await done.catch((e) => e))).toBe(true);
+    read.resolve({ success: false });
+    await settle();
+    expect(actions.requestAssetUploadAction).not.toHaveBeenCalled();
+  });
+
+  it("aborts the transfer when cancelled while the bytes are sent", async () => {
+    const controller = new AbortController();
+    const done = upload(controller.signal);
+    await settle();
+    const xhr = FakeXhr.made[0];
+    expect(xhr.sent).toBe(true);
+
+    controller.abort();
+    expect(xhr.aborted).toBe(true);
+    expect(isUploadCancelled(await done.catch((e) => e))).toBe(true);
+    expect(actions.confirmUploadCompletedAction).not.toHaveBeenCalled();
+  });
+
+  it("finishes when the cancel comes after the file arrived", async () => {
+    const confirm = deferred<typeof confirmed>();
+    actions.confirmUploadCompletedAction.mockReturnValue(confirm.promise);
+    const controller = new AbortController();
+    const done = upload(controller.signal);
+    await settle();
+    FakeXhr.made[0].finish();
+    await settle();
+    expect(actions.confirmUploadCompletedAction).toHaveBeenCalledTimes(1);
+
+    controller.abort();
+    confirm.resolve(confirmed);
+    await expect(done).resolves.toMatchObject({ assetVersion: { id: "version-1" } });
+  });
+
+  it("does nothing at all when already cancelled", async () => {
+    const controller = new AbortController();
+    controller.abort();
+
+    expect(isUploadCancelled(await upload(controller.signal).catch((e) => e))).toBe(true);
+    expect(inspectMediaFile).not.toHaveBeenCalled();
+    expect(actions.requestAssetUploadAction).not.toHaveBeenCalled();
+    expect(FakeXhr.made).toHaveLength(0);
+  });
+
+  it("still reports a dropped connection as a failure, not a cancel", async () => {
+    const done = upload(new AbortController().signal);
+    await settle();
+    FakeXhr.made[0].fail();
+
+    const err = await done.catch((e) => e);
+    expect(err.message).toBe("Network error during direct upload.");
+    expect(isUploadCancelled(err)).toBe(false);
+  });
+
+  it("works without a signal, as before", async () => {
+    const done = upload();
+    await settle();
+    FakeXhr.made[0].finish();
+    await expect(done).resolves.toMatchObject({ asset: { id: "asset-1" } });
+  });
+});

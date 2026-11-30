@@ -1,286 +1,398 @@
-import { SupabaseClient } from "@supabase/supabase-js";
-import { Database } from "@/types/database.types";
-import {
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type {
+  AdminWaitlistBroadcast,
+  AdminWaitlistMessage,
+  AdminWaitlistQuery,
+  AdminWaitlistRow,
+  AdminWaitlistStats,
+  JoinWaitlistDTO,
+  WaitlistAudience,
+  WaitlistDueMessage,
   WaitlistEntry,
-  CreateWaitlistEntryDTO,
-  WaitlistPositionResult,
 } from "@/core/entities/waitlist";
-import { createScopedLogger } from "@/lib/logger";
 
-const log = createScopedLogger({ repository: "WaitlistRepository" });
+/* eslint-disable @typescript-eslint/no-explicit-any -- the generated types don't have these tables */
 
 export interface IWaitlistRepository {
-  create(dto: CreateWaitlistEntryDTO): Promise<WaitlistEntry>;
-  findById(id: string): Promise<WaitlistEntry | null>;
-  findByEmail(email: string): Promise<WaitlistEntry | null>;
-  findByReferralCode(code: string): Promise<WaitlistEntry | null>;
-  findByInviteToken(token: string): Promise<WaitlistEntry | null>;
-  incrementReferralCount(referrerId: string, pointsToAdd: number): Promise<void>;
-  getPosition(entryId: string): Promise<WaitlistPositionResult>;
-  listTopPending(limit: number): Promise<WaitlistEntry[]>;
-  /** One page of the pending queue in invite order, with the size of the whole queue. */
-  listPendingPage(offset: number, limit: number): Promise<{ entries: WaitlistEntry[]; total: number }>;
-  markInvited(entryId: string, inviteToken: string): Promise<WaitlistEntry>;
-  markRegistered(entryId: string): Promise<WaitlistEntry>;
-  getMetrics(): Promise<{ total: number; pending: number; invited: number; registered: number }>;
+  /** Adds the address once. `created` is false when it was already on the list. */
+  join(dto: JoinWaitlistDTO, referralPoints: number): Promise<{ entryId: string; created: boolean }>;
+  /** By the hash of an invite's or a reminder's token. */
+  findByInviteTokenHash(tokenHash: string): Promise<WaitlistEntry | null>;
+  /** False unless the invite is live and was sent to this address. */
+  claim(tokenHash: string, email: string, userId: string): Promise<boolean>;
+  markRegistered(email: string, userId: string): Promise<boolean>;
+  allowSignup(email: string): Promise<void>;
+  unsubscribe(token: string): Promise<boolean>;
+  getMetrics(): Promise<AdminWaitlistStats>;
+
+  // Emails
+  queueConfirmation(email: string, consent: boolean): Promise<boolean>;
+  queueReminders(days: number): Promise<number>;
+  claimDueMessages(limit: number): Promise<WaitlistDueMessage[]>;
+  finishMessage(message: Pick<WaitlistDueMessage, "id" | "attempts">, error: string | null): Promise<void>;
+  /** Stores a link's hash and returns when it expires; null when they aren't invited any more. */
+  setLink(entryId: string, tokenHash: string, days: number, reminder: boolean): Promise<string | null>;
+
+  // Admin
+  list(query: AdminWaitlistQuery): Promise<{ rows: AdminWaitlistRow[]; total: number }>;
+  get(id: string): Promise<AdminWaitlistRow | null>;
+  listMessages(entryId: string): Promise<AdminWaitlistMessage[]>;
+  listReferred(entryId: string): Promise<{ id: string; email: string; createdAt: string }[]>;
+  /** These people, or the next `limit` in the queue. Returns how many were invited. */
+  queueInvites(who: { ids: string[] } | { limit: number; role: string | null }): Promise<number>;
+  queueResend(id: string): Promise<boolean>;
+  setStatus(ids: string[], action: "revoke" | "reject" | "restore"): Promise<number>;
+  update(id: string, changes: { priorityScore?: number; adminNote?: string | null; source?: string }): Promise<void>;
+  remove(id: string): Promise<boolean>;
+  retryFailed(): Promise<number>;
+  audience(status: WaitlistAudience, role: string | null): Promise<number>;
+  listBroadcasts(): Promise<AdminWaitlistBroadcast[]>;
+  saveBroadcast(
+    input: { subject: string; body: string; audienceStatus: WaitlistAudience; audienceRole: string | null },
+    createdBy: string
+  ): Promise<string>;
+  getDraft(id: string): Promise<{ subject: string; body: string } | null>;
+  markBroadcastTested(id: string): Promise<void>;
+  /** Recipients; -1 when the audience changed, -2 when it isn't a tested draft. */
+  startBroadcast(id: string, expected: number): Promise<number>;
+  /** How many people won't get it; -1 when it isn't being sent. */
+  cancelBroadcast(id: string): Promise<number>;
+  deleteDraft(id: string): Promise<boolean>;
 }
 
-export class SupabaseWaitlistRepository implements IWaitlistRepository {
-  constructor(private readonly supabase: SupabaseClient<Database>) {}
+const HEX_64 = /^[0-9a-f]{64}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-  private mapRowToEntity(row: any): WaitlistEntry {
+function toRow(row: any): AdminWaitlistRow {
+  return {
+    id: row.id,
+    email: row.email,
+    name: row.name ?? null,
+    status: row.status,
+    role: row.role ?? null,
+    source: row.source,
+    referralCount: Number(row.referral_count ?? 0),
+    priorityScore: Number(row.priority_score ?? 0),
+    position: row.queue_position === null || row.queue_position === undefined ? null : Number(row.queue_position),
+    createdAt: row.created_at,
+    invitedAt: row.invited_at ?? null,
+    inviteExpiresAt: row.invite_expires_at ?? null,
+    registeredAt: row.registered_at ?? null,
+    registeredUserId: row.registered_user_id ?? null,
+    unsubscribedAt: row.unsubscribed_at ?? null,
+    adminNote: row.admin_note ?? null,
+    referredById: row.referred_by_id ?? null,
+    referredByEmail: row.referred_by_email ?? null,
+    emailKind: row.email_kind ?? null,
+    emailState: row.email_state ?? null,
+    emailError: row.email_error ?? null,
+  };
+}
+
+/** Every write that can race is a database function. Service role only. */
+export class SupabaseWaitlistRepository implements IWaitlistRepository {
+  private readonly db: any;
+
+  constructor(supabase: SupabaseClient<any>) {
+    this.db = supabase;
+  }
+
+  private async rpc(fn: string, args: Record<string, unknown> = {}): Promise<any> {
+    const { data, error } = await this.db.rpc(fn, args);
+    if (error) throw new Error(`${fn} failed: ${error.message}`);
+    return data;
+  }
+
+  private async run(what: string, query: PromiseLike<{ data: any; error: any }>): Promise<any> {
+    const { data, error } = await query;
+    if (error) throw new Error(`Couldn't ${what}: ${error.message}`);
+    return data;
+  }
+
+  async join(dto: JoinWaitlistDTO, referralPoints: number) {
+    const rows = await this.rpc("waitlist_join", {
+      p_email: dto.email,
+      p_name: dto.name ?? null,
+      p_role: dto.role ?? null,
+      p_referral_code: dto.referralCode ?? null,
+      p_points: referralPoints,
+    });
+    if (!rows?.[0]) throw new Error("waitlist_join returned no row");
+    return { entryId: rows[0].entry_id as string, created: rows[0].created as boolean };
+  }
+
+  async findByInviteTokenHash(tokenHash: string): Promise<WaitlistEntry | null> {
+    // The hash goes into a filter: nothing but a hash may.
+    if (!HEX_64.test(tokenHash)) return null;
+    const rows = await this.run(
+      "read the waitlist invite",
+      this.db
+        .from("waitlist_entries")
+        .select("id, email, status, invite_expires_at")
+        .or(`invite_token_hash.eq.${tokenHash},reminder_token_hash.eq.${tokenHash}`)
+        .limit(1)
+    );
+    const row = rows?.[0];
+    return row ? { id: row.id, email: row.email, status: row.status, inviteExpiresAt: row.invite_expires_at } : null;
+  }
+
+  async claim(tokenHash: string, email: string, userId: string) {
+    return (await this.rpc("waitlist_claim", { p_token_hash: tokenHash, p_email: email, p_user_id: userId })) === true;
+  }
+
+  async markRegistered(email: string, userId: string) {
+    return (await this.rpc("waitlist_mark_registered", { p_email: email, p_user_id: userId })) === true;
+  }
+
+  async allowSignup(email: string) {
+    await this.rpc("waitlist_allow_signup", { p_email: email });
+  }
+
+  async unsubscribe(token: string) {
+    return UUID.test(token) && (await this.rpc("waitlist_unsubscribe", { p_token: token })) === true;
+  }
+
+  async getMetrics(): Promise<AdminWaitlistStats> {
+    const row = (await this.rpc("admin_waitlist_stats"))?.[0] ?? {};
+    const num = (key: string) => Number(row[key] ?? 0);
     return {
-      id: row.id,
+      total: num("total"),
+      pending: num("pending"),
+      invited: num("invited"),
+      registered: num("registered"),
+      rejected: num("rejected"),
+      unsubscribed: num("unsubscribed"),
+      joined7d: num("joined_7d"),
+      expiredInvites: num("expired_invites"),
+      everInvited: num("ever_invited"),
+      invitesUsed: num("invites_used"),
+      failedEmails: num("failed_emails"),
+      queuedEmails: num("queued_emails"),
+    };
+  }
+
+  async queueConfirmation(email: string, consent: boolean) {
+    return (await this.rpc("waitlist_queue_confirmation", { p_email: email, p_consent: consent })) === true;
+  }
+
+  async queueReminders(days: number) {
+    return Number(await this.rpc("waitlist_queue_reminders", { p_days: days }));
+  }
+
+  async claimDueMessages(limit: number): Promise<WaitlistDueMessage[]> {
+    const rows = (await this.rpc("waitlist_claim_due_messages", { p_limit: limit })) ?? [];
+    return rows.map((row: any) => ({
+      id: row.message_id,
+      kind: row.kind,
+      attempts: Number(row.attempts),
+      entryId: row.entry_id,
       email: row.email,
+      name: row.name ?? null,
       status: row.status,
       referralCode: row.referral_code,
-      referredById: row.referred_by_id,
-      referralCount: row.referral_count ?? 0,
-      priorityScore: row.priority_score ?? 0,
-      inviteToken: row.invite_token,
-      invitedAt: row.invited_at,
-      registeredAt: row.registered_at,
-      role: row.role,
-      companySize: row.company_size,
-      metadata: row.metadata ?? {},
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    };
+      position: row.queue_position === null ? null : Number(row.queue_position),
+      unsubscribeToken: row.unsubscribe_token,
+      subject: row.subject ?? null,
+      body: row.body ?? null,
+    }));
   }
 
-  async create(dto: CreateWaitlistEntryDTO): Promise<WaitlistEntry> {
-    const { data, error } = await (this.supabase as any)
-      .from("waitlist_entries")
-      .insert({
-        email: dto.email.toLowerCase().trim(),
-        referral_code: dto.referralCode,
-        referred_by_id: dto.referredById || null,
-        role: dto.role || null,
-        company_size: dto.companySize || null,
-        metadata: dto.metadata || {},
-        status: "pending",
-        priority_score: 0,
-      })
-      .select("*")
-      .single();
-
-    if (error) {
-      throw new Error(`Failed to create waitlist entry: ${error.message}`);
-    }
-
-    return this.mapRowToEntity(data);
+  async finishMessage(message: Pick<WaitlistDueMessage, "id" | "attempts">, error: string | null) {
+    await this.rpc("waitlist_finish_message", {
+      p_id: message.id,
+      p_attempt: message.attempts,
+      p_ok: error === null,
+      p_error: error,
+    });
   }
 
-  async findById(id: string): Promise<WaitlistEntry | null> {
-    const { data, error } = await (this.supabase as any)
-      .from("waitlist_entries")
-      .select("*")
-      .eq("id", id)
-      .maybeSingle();
-
-    if (error) {
-      throw new Error(`Failed to find waitlist entry by ID: ${error.message}`);
-    }
-
-    return data ? this.mapRowToEntity(data) : null;
-  }
-
-  async findByEmail(email: string): Promise<WaitlistEntry | null> {
-    const { data, error } = await (this.supabase as any)
-      .from("waitlist_entries")
-      .select("*")
-      .eq("email", email.toLowerCase().trim())
-      .maybeSingle();
-
-    if (error) {
-      throw new Error(`Failed to find waitlist entry by email: ${error.message}`);
-    }
-
-    return data ? this.mapRowToEntity(data) : null;
-  }
-
-  async findByReferralCode(code: string): Promise<WaitlistEntry | null> {
-    const { data, error } = await (this.supabase as any)
-      .from("waitlist_entries")
-      .select("*")
-      .eq("referral_code", code.trim())
-      .maybeSingle();
-
-    if (error) {
-      throw new Error(`Failed to find waitlist entry by referral code: ${error.message}`);
-    }
-
-    return data ? this.mapRowToEntity(data) : null;
-  }
-
-  async findByInviteToken(token: string): Promise<WaitlistEntry | null> {
-    const { data, error } = await (this.supabase as any)
-      .from("waitlist_entries")
-      .select("*")
-      .eq("invite_token", token.trim())
-      .maybeSingle();
-
-    if (error) {
-      throw new Error(`Failed to find waitlist entry by invite token: ${error.message}`);
-    }
-
-    return data ? this.mapRowToEntity(data) : null;
-  }
-
-  async incrementReferralCount(referrerId: string, pointsToAdd: number): Promise<void> {
-    // Read current values and update (or use RPC if available)
-    const current = await this.findById(referrerId);
-    if (!current) return;
-
-    const { error } = await (this.supabase as any)
-      .from("waitlist_entries")
-      .update({
-        referral_count: (current.referralCount || 0) + 1,
-        priority_score: (current.priorityScore || 0) + pointsToAdd,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", referrerId);
-
-    if (error) {
-      log.error({ err: error, referrerId }, "Failed to increment referral count");
-    }
-  }
-
-  async getPosition(entryId: string): Promise<WaitlistPositionResult> {
-    const entry = await this.findById(entryId);
-    if (!entry) {
-      throw new Error("Waitlist entry not found");
-    }
-
-    // Attempt to invoke the Postgres function get_waitlist_position
-    try {
-      const { data, error } = await (this.supabase as any).rpc("get_waitlist_position", {
+  async setLink(entryId: string, tokenHash: string, days: number, reminder: boolean): Promise<string | null> {
+    return (
+      (await this.rpc("waitlist_set_link", {
         p_entry_id: entryId,
-      });
+        p_token_hash: tokenHash,
+        p_days: days,
+        p_reminder: reminder,
+      })) ?? null
+    );
+  }
 
-      if (!error && data && data.length > 0) {
-        return {
-          position: Number(data[0].position),
-          totalPending: Number(data[0].total_pending),
-          referralCode: entry.referralCode,
-          referralCount: entry.referralCount,
-          priorityScore: entry.priorityScore,
-          status: entry.status,
-        };
-      }
-    } catch {
-      // Fallback in case RPC is not yet migrated in local client
-    }
-
-    // Graceful fallback query
-    const { count: aheadCount } = await (this.supabase as any)
-      .from("waitlist_entries")
-      .select("id", { count: "exact", head: true })
-      .eq("status", "pending")
-      .or(`priority_score.gt.${entry.priorityScore},and(priority_score.eq.${entry.priorityScore},created_at.lt.${entry.createdAt})`);
-
-    const { count: totalPendingCount } = await (this.supabase as any)
-      .from("waitlist_entries")
-      .select("id", { count: "exact", head: true })
-      .eq("status", "pending");
-
-    return {
-      position: entry.status === "pending" ? (aheadCount ?? 0) + 1 : 0,
-      totalPending: totalPendingCount ?? 1,
-      referralCode: entry.referralCode,
-      referralCount: entry.referralCount,
-      priorityScore: entry.priorityScore,
-      status: entry.status,
+  async list(query: AdminWaitlistQuery) {
+    const args = {
+      p_search: query.search?.trim() || null,
+      p_status: query.status || null,
+      p_role: query.role || null,
+      p_source: query.source || null,
+      p_email_state: query.emailState || null,
     };
+    const rows = (await this.rpc("admin_list_waitlist", {
+      ...args,
+      p_sort: query.sort ?? "queue",
+      p_desc: query.desc ?? false,
+      p_limit: query.limit,
+      p_offset: query.offset,
+    })) as any[];
+    // Past the end, the rows can't carry the count.
+    const counted =
+      rows.length > 0 || query.offset === 0 ? rows : await this.rpc("admin_list_waitlist", { ...args, p_limit: 1 });
+    return { rows: rows.map(toRow), total: Number(counted[0]?.total_count ?? 0) };
   }
 
-  async listTopPending(limit: number = 50): Promise<WaitlistEntry[]> {
-    const { data, error } = await (this.supabase as any)
-      .from("waitlist_entries")
-      .select("*")
-      .eq("status", "pending")
-      .order("priority_score", { ascending: false })
-      .order("created_at", { ascending: true })
-      .limit(limit);
-
-    if (error) {
-      throw new Error(`Failed to list pending entries: ${error.message}`);
-    }
-
-    return (data || []).map((r: any) => this.mapRowToEntity(r));
+  async get(id: string) {
+    if (!UUID.test(id)) return null;
+    return (await this.list({ search: id, limit: 1, offset: 0 })).rows.find((row) => row.id === id) ?? null;
   }
 
-  async listPendingPage(offset: number, limit: number): Promise<{ entries: WaitlistEntry[]; total: number }> {
-    const { data, error, count } = await (this.supabase as any)
-      .from("waitlist_entries")
-      .select("*", { count: "exact" })
-      .eq("status", "pending")
-      .order("priority_score", { ascending: false })
-      .order("created_at", { ascending: true })
-      .range(offset, offset + limit - 1);
-
-    if (error) {
-      throw new Error(`Failed to list pending entries: ${error.message}`);
-    }
-
-    return { entries: (data || []).map((r: any) => this.mapRowToEntity(r)), total: count ?? 0 };
+  async listMessages(entryId: string): Promise<AdminWaitlistMessage[]> {
+    const rows = await this.run(
+      "read the person's emails",
+      this.db
+        .from("waitlist_messages")
+        .select("id, kind, state, attempts, last_error, created_at, sent_at")
+        .eq("entry_id", entryId)
+        .order("created_at", { ascending: false })
+        .limit(50)
+    );
+    return rows.map((row: any) => ({
+      id: row.id,
+      kind: row.kind,
+      state: row.state,
+      attempts: row.attempts,
+      lastError: row.last_error,
+      createdAt: row.created_at,
+      sentAt: row.sent_at,
+    }));
   }
 
-  async markInvited(entryId: string, inviteToken: string): Promise<WaitlistEntry> {
-    const { data, error } = await (this.supabase as any)
-      .from("waitlist_entries")
-      .update({
-        status: "invited",
-        invite_token: inviteToken,
-        invited_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", entryId)
-      .select("*")
-      .single();
-
-    if (error) {
-      throw new Error(`Failed to mark entry invited: ${error.message}`);
-    }
-
-    return this.mapRowToEntity(data);
+  async listReferred(entryId: string) {
+    const rows = await this.run(
+      "read whom they referred",
+      this.db
+        .from("waitlist_entries")
+        .select("id, email, created_at")
+        .eq("referred_by_id", entryId)
+        .order("created_at", { ascending: false })
+        .limit(50)
+    );
+    return rows.map((row: any) => ({ id: row.id, email: row.email, createdAt: row.created_at }));
   }
 
-  async markRegistered(entryId: string): Promise<WaitlistEntry> {
-    const { data, error } = await (this.supabase as any)
-      .from("waitlist_entries")
-      .update({
-        status: "registered",
-        registered_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", entryId)
-      .select("*")
-      .single();
-
-    if (error) {
-      throw new Error(`Failed to mark entry registered: ${error.message}`);
-    }
-
-    return this.mapRowToEntity(data);
+  async queueInvites(who: { ids: string[] } | { limit: number; role: string | null }) {
+    return Number(
+      await this.rpc(
+        "waitlist_queue_invites",
+        "ids" in who ? { p_ids: who.ids } : { p_ids: null, p_limit: who.limit, p_role: who.role }
+      )
+    );
   }
 
-  async getMetrics(): Promise<{ total: number; pending: number; invited: number; registered: number }> {
-    const { data, error } = await (this.supabase as any)
-      .from("waitlist_entries")
-      .select("status");
+  async queueResend(id: string) {
+    return (await this.rpc("waitlist_queue_resend", { p_id: id })) === true;
+  }
 
-    if (error || !data) {
-      return { total: 0, pending: 0, invited: 0, registered: 0 };
-    }
+  async setStatus(ids: string[], action: "revoke" | "reject" | "restore") {
+    return Number(await this.rpc("admin_waitlist_set_status", { p_ids: ids, p_action: action }));
+  }
 
-    const counts = { total: data.length, pending: 0, invited: 0, registered: 0 };
-    for (const row of data) {
-      if (row.status === "pending") counts.pending++;
-      else if (row.status === "invited") counts.invited++;
-      else if (row.status === "registered") counts.registered++;
-    }
+  async update(id: string, changes: { priorityScore?: number; adminNote?: string | null; source?: string }) {
+    await this.run(
+      "change the waitlist entry",
+      this.db
+        .from("waitlist_entries")
+        .update({
+          ...(changes.priorityScore !== undefined ? { priority_score: changes.priorityScore } : {}),
+          ...(changes.adminNote !== undefined ? { admin_note: changes.adminNote } : {}),
+          ...(changes.source !== undefined ? { source: changes.source } : {}),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", id)
+    );
+  }
 
-    return counts;
+  async remove(id: string) {
+    const rows = await this.run(
+      "delete the waitlist entry",
+      this.db.from("waitlist_entries").delete().eq("id", id).select("id")
+    );
+    return rows.length > 0;
+  }
+
+  async retryFailed() {
+    return Number(await this.rpc("admin_waitlist_retry_failed"));
+  }
+
+  async audience(status: WaitlistAudience, role: string | null) {
+    return Number(await this.rpc("admin_waitlist_audience", { p_status: status, p_role: role }));
+  }
+
+  async listBroadcasts(): Promise<AdminWaitlistBroadcast[]> {
+    const rows = (await this.rpc("admin_list_waitlist_broadcasts")) ?? [];
+    return rows.map((row: any) => ({
+      id: row.id,
+      subject: row.subject,
+      body: row.body,
+      audienceStatus: row.audience_status,
+      audienceRole: row.audience_role ?? null,
+      state: row.state,
+      testedAt: row.tested_at ?? null,
+      createdAt: row.created_at,
+      startedAt: row.started_at ?? null,
+      audience: Number(row.audience),
+      queued: Number(row.queued),
+      sent: Number(row.sent),
+      failed: Number(row.failed),
+      cancelled: Number(row.cancelled),
+    }));
+  }
+
+  async saveBroadcast(
+    input: { subject: string; body: string; audienceStatus: WaitlistAudience; audienceRole: string | null },
+    createdBy: string
+  ): Promise<string> {
+    const row = await this.run(
+      "save the broadcast",
+      this.db
+        .from("waitlist_broadcasts")
+        .insert({
+          subject: input.subject,
+          body: input.body,
+          audience_status: input.audienceStatus,
+          audience_role: input.audienceRole,
+          created_by: createdBy,
+        })
+        .select("id")
+        .single()
+    );
+    return row.id;
+  }
+
+  async getDraft(id: string) {
+    return this.run(
+      "read the broadcast",
+      this.db.from("waitlist_broadcasts").select("subject, body").eq("id", id).eq("state", "draft").maybeSingle()
+    );
+  }
+
+  async markBroadcastTested(id: string) {
+    await this.run(
+      "record the test",
+      this.db.from("waitlist_broadcasts").update({ tested_at: new Date().toISOString() }).eq("id", id)
+    );
+  }
+
+  async startBroadcast(id: string, expected: number) {
+    return Number(await this.rpc("admin_waitlist_start_broadcast", { p_id: id, p_expected: expected }));
+  }
+
+  async cancelBroadcast(id: string) {
+    return Number(await this.rpc("admin_waitlist_cancel_broadcast", { p_id: id }));
+  }
+
+  async deleteDraft(id: string) {
+    const rows = await this.run(
+      "delete the draft",
+      this.db.from("waitlist_broadcasts").delete().eq("id", id).eq("state", "draft").select("id")
+    );
+    return rows.length > 0;
   }
 }

@@ -25,6 +25,7 @@ import { createUploadProgressToast } from "@/lib/upload-toast";
 import {
   directUploadMediaFile,
   formatBytes,
+  isUploadCancelled,
 } from "@/components/workspaces/video-uploader";
 import {
   ImageCropEditorDialog,
@@ -100,9 +101,7 @@ export function UploadFilmModal({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const thumbInputRef = useRef<HTMLInputElement>(null);
-  const activeXhrRef = useRef<XMLHttpRequest | null>(null);
-  const abortControllerRef = useRef<boolean>(false);
-  const uploadToastRef = useRef<ReturnType<typeof createUploadProgressToast> | null>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
 
   // Clean up object URLs on unmount
   useEffect(() => {
@@ -219,18 +218,8 @@ export function UploadFilmModal({
     onClose();
   };
 
-  const cancelActiveUpload = () => {
-    abortControllerRef.current = true;
-    if (activeXhrRef.current) {
-      activeXhrRef.current.abort();
-    }
-    if (uploadToastRef.current) {
-      uploadToastRef.current.info("Upload cancelled", "Batch upload was stopped by user.");
-      uploadToastRef.current = null;
-    }
-    setUploading(false);
-    setStatusText("Upload cancelled");
-  };
+  // Stops the batch, which then reports what happened. A file already being finalized finishes.
+  const cancelActiveUpload = () => uploadAbortRef.current?.abort();
 
   const handleStartBatchUpload = async () => {
     const queuedItems = queue.filter(
@@ -239,13 +228,14 @@ export function UploadFilmModal({
     if (queuedItems.length === 0 || uploading) return;
 
     setUploading(true);
-    abortControllerRef.current = false;
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
+    const { signal } = controller;
     setErrorMessage(null);
     setOverallProgress(0);
 
     const totalFiles = queuedItems.length;
     const uploadToast = createUploadProgressToast(`portfolio-batch-${Date.now()}`);
-    uploadToastRef.current = uploadToast;
 
     uploadToast.start({
       title:
@@ -265,7 +255,7 @@ export function UploadFilmModal({
     let lastError = "";
 
     for (let i = 0; i < queuedItems.length; i++) {
-      if (abortControllerRef.current) break;
+      if (signal.aborted) break;
 
       const item = queuedItems[i];
       const itemTitle = item.title.trim() || item.file.name;
@@ -340,9 +330,7 @@ export function UploadFilmModal({
               prev.map((q) => (q.id === item.id ? { ...q, statusText } : q))
             );
           },
-          onXhrCreated: (xhr) => {
-            activeXhrRef.current = xhr;
-          },
+          signal,
         });
 
         // If single upload and custom thumbnail or description was provided, apply it
@@ -402,6 +390,15 @@ export function UploadFilmModal({
         completedItems.push(portfolioItem);
         onAssetUploaded(portfolioItem);
       } catch (err: any) {
+        if (isUploadCancelled(err)) {
+          // Back in the queue, so the next start uploads it.
+          setQueue((prev) =>
+            prev.map((q) =>
+              q.id === item.id ? { ...q, status: "queued", progress: 0, statusText: "Upload cancelled" } : q
+            )
+          );
+          break;
+        }
         failedCount++;
         lastError = err.message || "Failed to upload asset.";
         setQueue((prev) =>
@@ -416,16 +413,23 @@ export function UploadFilmModal({
               : q
           )
         );
-      } finally {
-        activeXhrRef.current = null;
       }
     }
 
+    if (uploadAbortRef.current === controller) uploadAbortRef.current = null;
     setUploading(false);
     setOverallProgress(100);
 
-    if (abortControllerRef.current) {
-      uploadToast.info("Upload cancelled", "Batch upload was interrupted.");
+    // A cancel that came while the last file was being finalized stopped nothing.
+    const cancelled = signal.aborted && completedItems.length + failedCount < totalFiles;
+    if (cancelled) {
+      setStatusText("Upload cancelled");
+      uploadToast.info(
+        "Upload cancelled",
+        completedItems.length > 0
+          ? `${completedItems.length} of ${totalFiles} were uploaded before you cancelled.`
+          : undefined
+      );
     } else if (completedItems.length > 0 && failedCount === 0) {
       uploadToast.success(
         completedItems.length === 1
@@ -444,8 +448,6 @@ export function UploadFilmModal({
       uploadToast.error("Upload failed", lastError);
       setErrorMessage(lastError);
     }
-
-    uploadToastRef.current = null;
   };
 
   // Metrics
@@ -547,7 +549,7 @@ export function UploadFilmModal({
             <div className="flex items-center gap-2">
               <AlertCircle className="size-4 text-amber-400 shrink-0" />
               <TypographySpan>
-                Portfolio film limit reached ({limit} allowed on Starter plan).
+                Portfolio film limit reached ({limit} allowed on your plan).
               </TypographySpan>
             </div>
             {workspaceSlug && (

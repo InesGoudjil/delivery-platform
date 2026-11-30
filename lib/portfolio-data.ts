@@ -82,4 +82,5 @@ export interface FilmmakerProfile {
     subtitle: string;
     image: string;
   };
+  accentColor:string
 }

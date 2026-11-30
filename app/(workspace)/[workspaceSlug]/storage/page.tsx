@@ -41,6 +41,7 @@ import {
   TypographyLead,
   TypographyMuted,
 } from "@/components/ui/typography";
+import { STORAGE_ADDON_ON_SALE } from "@/lib/billing/plan-copy";
 import { StorageUpgradeButton } from "./_components/storage-upgrade-button";
 import { ArchiveManagerButton } from "./_components/archive-manager-button";
 import { env } from "@/lib/env";
@@ -357,15 +358,17 @@ async function StorageContent({
             </CardContent>
 
             {/* Storage Boost CTA using CardFooter */}
-            <CardFooter className="p-0 pt-4 sm:pt-5 border-t border-border bg-transparent rounded-none flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-              <TypographyMuted className="text-xs text-muted-foreground text-center sm:text-left">
-                Need more capacity? Expand your high-speed workspace storage anytime.
-              </TypographyMuted>
-              <StorageUpgradeButton
-                workspaceId={workspace.id}
-                workspaceSlug={workspace.slug}
-              />
-            </CardFooter>
+            {STORAGE_ADDON_ON_SALE && (
+              <CardFooter className="p-0 pt-4 sm:pt-5 border-t border-border bg-transparent rounded-none flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+                <TypographyMuted className="text-xs text-muted-foreground text-center sm:text-left">
+                  Need more capacity? Expand your high-speed workspace storage anytime.
+                </TypographyMuted>
+                <StorageUpgradeButton
+                  workspaceId={workspace.id}
+                  workspaceSlug={workspace.slug}
+                />
+              </CardFooter>
+            )}
           </Card>
         </TiltCard>
 
@@ -405,9 +408,7 @@ async function StorageContent({
                   <Card className="flex flex-row items-center gap-2.5 p-3 rounded-xl bg-muted/40 border border-border hover:translate-y-0 shadow-none">
                     <CheckCircle2 className="size-4 text-emerald-500 shrink-0" />
                     <TypographySpan>
-                      {canSiloArchive
-                        ? `${quotaDisplay} cold storage included in your ${currentPlan?.name || "Studio"} Plan`
-                        : "Cold storage archive requires Studio or Enterprise plan"}
+                      {canSiloArchive ? "Cold storage archive available on your plan" : "The Silo is coming soon"}
                     </TypographySpan>
                   </Card>
                   <Card className="flex flex-row items-center gap-2.5 p-3 rounded-xl bg-muted/40 border border-border hover:translate-y-0 shadow-none">

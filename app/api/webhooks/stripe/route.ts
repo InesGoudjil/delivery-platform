@@ -5,6 +5,7 @@ import { createAdminClient } from '@/lib/supabase/server';
 import { createCoreServices } from '@/core/container';
 import { sendServerEvent } from '@/lib/meta';
 import { capturePurchase, flushServerEvents } from '@/lib/posthog';
+import { configuredAppOrigin } from '@/lib/app-origin';
 import { createScopedLogger } from '@/lib/logger';
 
 const log = createScopedLogger({ route: 'api/webhooks/stripe' });
@@ -36,135 +37,81 @@ export async function POST(req: Request) {
     switch (event.type) {
       case 'checkout.session.completed': {
         const session = event.data.object as Stripe.Checkout.Session;
-        const workspaceId = session.client_reference_id || session.metadata?.workspace_id;
-        const stripeSubId = session.subscription as string;
-        const customerId = session.customer as string;
+        const result = await services.stripe.applyCompletedCheckout(session, services.subscription);
+        log.info(
+          { sessionId: session.id, workspaceId: result.workspaceId, reason: result.reason },
+          result.applied ? 'Applied completed checkout' : 'Completed checkout left the plan unchanged'
+        );
 
-        if (workspaceId && stripeSubId) {
-          const stripeSub = await services.stripe.retrieveSubscription(stripeSubId);
-          const priceId = stripeSub.items.data[0]?.price?.id;
+        if (result.applied && result.workspaceId && result.plan) {
+          const workspaceId = result.workspaceId;
+          const targetPlan = result.plan;
+          const stripeSubId = typeof session.subscription === 'string' ? session.subscription : session.subscription?.id;
 
-          let planId = session.metadata?.plan_id || stripeSub.metadata?.plan_id;
-          let targetPlan = planId ? await services.subscription.getPlanById(planId) : null;
-
-          if (!targetPlan && priceId) {
-            const allPlans = await services.subscription.listAllPlans();
-            targetPlan = allPlans.find((p) => p.stripePriceId === priceId) || null;
-          }
-
-          if (targetPlan) {
-            await services.subscription.upgradePlan(
-              workspaceId,
-              targetPlan.id,
-              stripeSubId,
-              customerId
-            );
-            await services.subscription.recordInvoice({
-              workspaceId,
-              amountCents: targetPlan.priceCents,
-              currency: targetPlan.currency,
-              description: `${targetPlan.name} Plan (${targetPlan.billingInterval === 'year' ? 'Annual' : 'Monthly'})`,
-              stripeCustomerId: customerId,
-              status: 'paid',
-            });
-            log.info({ workspaceId }, 'Successfully updated subscription for workspace');
-
-            // Fire server-side Purchase to Meta CAPI. Stripe is the
-            // single source of truth for amount and currency here.
-            const purchaseEmail =
-              (session as any).customer_details?.email ||
-              session.metadata?.email ||
-              undefined;
-            await sendServerEvent({
-              eventName: 'Purchase',
-              eventId: `pur_${stripeSubId}_co`,
-              actionSource: 'system_generated',
-              userData: purchaseEmail ? { email: purchaseEmail } : {},
-              customData: {
-                content_name: targetPlan.name,
-                content_category: 'subscription',
-                content_type: 'subscription',
-                value: targetPlan.priceCents / 100,
-                currency: targetPlan.currency.toUpperCase(),
-              },
-            });
-
-            // PostHog: same Purchase but with a stable workspace group
-            // so the workspace's analytics roll up correctly.
-            capturePurchase({
-              email: purchaseEmail,
-              workspaceId,
-              planName: targetPlan.name,
+          // Fire server-side Purchase to Meta CAPI. Stripe is the
+          // single source of truth for amount and currency here.
+          const purchaseEmail =
+            (session as any).customer_details?.email ||
+            session.metadata?.email ||
+            undefined;
+          await sendServerEvent({
+            eventName: 'Purchase',
+            eventId: `pur_${stripeSubId}_co`,
+            actionSource: 'system_generated',
+            userData: purchaseEmail ? { email: purchaseEmail } : {},
+            customData: {
+              content_name: targetPlan.name,
+              content_category: 'subscription',
+              content_type: 'subscription',
               value: targetPlan.priceCents / 100,
               currency: targetPlan.currency.toUpperCase(),
-              source: 'checkout',
-            });
-          }
+            },
+          });
+
+          // PostHog: same Purchase but with a stable workspace group
+          // so the workspace's analytics roll up correctly.
+          capturePurchase({
+            email: purchaseEmail,
+            workspaceId,
+            planName: targetPlan.name,
+            value: targetPlan.priceCents / 100,
+            currency: targetPlan.currency.toUpperCase(),
+            source: 'checkout',
+          });
         }
         break;
       }
 
       case 'customer.subscription.created':
       case 'customer.subscription.updated': {
+        // Only the workspace's current subscription moves its plan, read as Stripe has it now.
         const stripeSub = event.data.object as Stripe.Subscription;
-        const priceId = stripeSub.items.data[0]?.price?.id;
-        const workspaceId = stripeSub.metadata?.workspace_id;
-        const customerId = stripeSub.customer as string;
-
-        let planId = stripeSub.metadata?.plan_id;
-        let plan = planId ? await services.subscription.getPlanById(planId) : null;
-
-        if (!plan && priceId) {
-          const allPlans = await services.subscription.listAllPlans();
-          plan = allPlans.find((p) => p.stripePriceId === priceId) || null;
-        }
-
-        if (plan) {
-          let targetWorkspaceId = workspaceId;
-
-          if (!targetWorkspaceId) {
-            const allSubs = await services.subscription.listAllSubscriptions();
-            const matchingSub = allSubs.find(
-              (s) => s.paymentProviderSubId === stripeSub.id || s.paymentProviderCustId === customerId
-            );
-            targetWorkspaceId = matchingSub?.workspaceId;
-          }
-
-          if (targetWorkspaceId) {
-            await services.subscription.upgradePlan(
-              targetWorkspaceId,
-              plan.id,
-              stripeSub.id,
-              customerId
-            );
-            log.info({ targetWorkspaceId, status: stripeSub.status }, 'Updated subscription status for workspace');
-          }
-        }
+        const result = await services.stripe.applySubscriptionUpdate(stripeSub, services.subscription);
+        log.info(
+          { eventType: event.type, stripeSubId: stripeSub.id, applied: result.applied, workspaceId: result.workspaceId, reason: result.reason },
+          result.applied ? 'Updated subscription for workspace' : 'Subscription event left the plan unchanged'
+        );
+        await services.billing?.afterSubscriptionEvent(result, configuredAppOrigin(), event.id);
         break;
       }
 
       case 'customer.subscription.deleted': {
+        // A replaced subscription or the storage add-on ending must not cancel the plan.
         const stripeSub = event.data.object as Stripe.Subscription;
-        const workspaceId = stripeSub.metadata?.workspace_id;
-
-        let targetWorkspaceId = workspaceId;
-        if (!targetWorkspaceId) {
-          const allSubs = await services.subscription.listAllSubscriptions();
-          const matchingSub = allSubs.find((s) => s.paymentProviderSubId === stripeSub.id);
-          targetWorkspaceId = matchingSub?.workspaceId;
-        }
-
-        if (targetWorkspaceId) {
-          await services.subscription.cancelSubscription(targetWorkspaceId);
-          log.info({ targetWorkspaceId }, 'Canceled subscription for workspace');
-        }
+        const result = await services.stripe.applySubscriptionDeleted(stripeSub, services.subscription);
+        log.info(
+          { stripeSubId: stripeSub.id, ...result },
+          result.applied ? 'Canceled subscription for workspace' : 'Subscription deletion left the plan unchanged'
+        );
         break;
       }
 
       case 'invoice.payment_succeeded': {
         const invoiceObj = event.data.object as Stripe.Invoice;
         const customerId = invoiceObj.customer as string;
-        const stripeSubId = (invoiceObj as any).subscription as string | undefined;
+        // Older API versions name the subscription directly, newer ones under `parent`.
+        const invoiceSub = (invoiceObj as any).subscription ?? (invoiceObj as any).parent?.subscription_details?.subscription;
+        const stripeSubId: string | undefined = typeof invoiceSub === 'string' ? invoiceSub : invoiceSub?.id;
         const amountCents = invoiceObj.amount_paid;
         const currency = invoiceObj.currency;
         const pdfUrl = invoiceObj.invoice_pdf;
@@ -192,17 +139,21 @@ export async function POST(req: Request) {
 
         if (targetWorkspaceId) {
           const currentPlan = planId ? await services.subscription.getPlanById(planId) : null;
-          await services.subscription.recordInvoice({
-            workspaceId: targetWorkspaceId,
-            stripeInvoiceId,
-            stripeCustomerId: customerId,
-            amountCents,
-            currency: (currency || 'USD').toUpperCase(),
-            description: currentPlan ? `${currentPlan.name} Plan Payment` : 'Subscription Payment',
-            hostedInvoiceUrl: hostedUrl,
-            pdfUrl,
-            status: 'paid',
+          const isPlanInvoice = !stripeSubId || stripeSubId === matchingSub?.paymentProviderSubId || !matchingSub;
+          const firstTime = await services.stripe.oncePerInvoice(stripeInvoiceId!, targetWorkspaceId, async () => {
+            await services.subscription.recordInvoice({
+              workspaceId: targetWorkspaceId,
+              stripeInvoiceId,
+              stripeCustomerId: customerId,
+              amountCents,
+              currency: (currency || 'USD').toUpperCase(),
+              description: currentPlan && isPlanInvoice ? `${currentPlan.name} Plan Payment` : 'Subscription Payment',
+              hostedInvoiceUrl: hostedUrl,
+              pdfUrl,
+              status: 'paid',
+            });
           });
+          if (!firstTime) break;
           log.info({ stripeInvoiceId, targetWorkspaceId }, 'Logged invoice for workspace');
 
           // Fire server-side Purchase for renewals. Use the

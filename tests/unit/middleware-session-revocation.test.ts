@@ -282,6 +282,15 @@ describe("lib/supabase/middleware: device sign-out enforcement", () => {
     expect(auth.signOut).not.toHaveBeenCalled();
   });
 
+  it("counts only whole sections as workspace pages, so a path like /r/settingsAB isn't one", async () => {
+    setup({ claims: null });
+
+    expect(passedThrough(await updateSession(request("/r/settingsAB")))).toBe(true);
+    expect(passedThrough(await updateSession(request("/studio/settingsAB")))).toBe(true);
+    expect(location(await updateSession(request("/studio/settings"))).pathname).toBe("/login");
+    expect(location(await updateSession(request("/studio/settings/branding"))).pathname).toBe("/login");
+  });
+
   it("keeps refreshed tokens on route-guard redirects too", async () => {
     setup({
       claims,

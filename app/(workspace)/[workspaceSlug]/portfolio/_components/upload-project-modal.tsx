@@ -29,6 +29,7 @@ import { createUploadProgressToast } from "@/lib/upload-toast";
 import {
   directUploadMediaFile,
   formatBytes,
+  isUploadCancelled,
 } from "@/components/workspaces/video-uploader";
 import {
   ImageCropEditorDialog,
@@ -93,15 +94,15 @@ export function UploadProjectModal({
 
   const [queue, setQueue] = useState<QueuedProjectMediaItem[]>([]);
   const [uploading, setUploading] = useState(false);
+  // The files are in and the project is being put together: too late to cancel.
+  const [finishing, setFinishing] = useState(false);
   const [overallProgress, setOverallProgress] = useState(0);
   const [statusText, setStatusText] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
-  const activeXhrRef = useRef<XMLHttpRequest | null>(null);
-  const abortControllerRef = useRef<boolean>(false);
-  const uploadToastRef = useRef<ReturnType<typeof createUploadProgressToast> | null>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
 
   // Clean up object URLs on unmount
   useEffect(() => {
@@ -223,25 +224,17 @@ export function UploadProjectModal({
     onClose();
   };
 
-  const cancelActiveUpload = () => {
-    abortControllerRef.current = true;
-    if (activeXhrRef.current) {
-      activeXhrRef.current.abort();
-    }
-    if (uploadToastRef.current) {
-      uploadToastRef.current.info("Upload cancelled", "Project creation and upload was stopped.");
-      uploadToastRef.current = null;
-    }
-    setUploading(false);
-    setStatusText("Upload cancelled");
-  };
+  // Stops the file uploads; the submit flow then reports. A file already being finalized finishes.
+  const cancelActiveUpload = () => uploadAbortRef.current?.abort();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!projectName.trim() || uploading) return;
 
     setUploading(true);
-    abortControllerRef.current = false;
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
+    const { signal } = controller;
     setErrorMessage(null);
     setOverallProgress(0);
     setStatusText("Creating showcase project in portfolio...");
@@ -251,7 +244,6 @@ export function UploadProjectModal({
     const totalFiles = queuedItems.length;
 
     const uploadToast = createUploadProgressToast(`portfolio-project-${Date.now()}`);
-    uploadToastRef.current = uploadToast;
 
     uploadToast.start({
       title: `Creating portfolio project "${cleanProjectName}"...`,
@@ -287,8 +279,12 @@ export function UploadProjectModal({
       let primaryCoverUrl = coverPreview || "";
 
       // 2. Batch upload all queued media files sequentially
+      let cancelled = false;
       for (let i = 0; i < queuedItems.length; i++) {
-        if (abortControllerRef.current) break;
+        if (signal.aborted) {
+          cancelled = true;
+          break;
+        }
 
         const item = queuedItems[i];
         const itemTitle = item.title.trim() || item.file.name;
@@ -363,9 +359,7 @@ export function UploadProjectModal({
                 prev.map((q) => (q.id === item.id ? { ...q, statusText } : q))
               );
             },
-            onXhrCreated: (xhr) => {
-              activeXhrRef.current = xhr;
-            },
+            signal,
           });
 
           uploadedAssetIds.push(result.asset.id);
@@ -409,6 +403,16 @@ export function UploadProjectModal({
             )
           );
         } catch (itemErr: any) {
+          if (isUploadCancelled(itemErr)) {
+            // Back in the queue, so the next start uploads it.
+            setQueue((prev) =>
+              prev.map((q) =>
+                q.id === item.id ? { ...q, status: "queued", progress: 0, statusText: "Upload cancelled" } : q
+              )
+            );
+            cancelled = true;
+            break;
+          }
           const errText = itemErr.message || "Failed to upload asset.";
           setQueue((prev) =>
             prev.map((q) =>
@@ -422,16 +426,18 @@ export function UploadProjectModal({
                 : q
             )
           );
-        } finally {
-          activeXhrRef.current = null;
         }
       }
 
-      if (abortControllerRef.current) {
+      if (cancelled) {
+        setStatusText("Upload cancelled");
         uploadToast.info("Upload cancelled", "Project upload was cancelled.");
         setUploading(false);
         return;
       }
+
+      // Every file is in. Linking them and the cover take a moment and can't be cancelled.
+      setFinishing(true);
 
       // 3. Attach all uploaded assets to the showcase project via project_assets junction table
       if (uploadedAssetIds.length > 0) {
@@ -500,7 +506,8 @@ export function UploadProjectModal({
       setUploading(false);
       uploadToast.error("Project creation failed", msg);
     } finally {
-      uploadToastRef.current = null;
+      setFinishing(false);
+      if (uploadAbortRef.current === controller) uploadAbortRef.current = null;
     }
   };
 
@@ -543,7 +550,7 @@ export function UploadProjectModal({
             <div className="flex items-center gap-2.5 justify-end">
               {uploading ? (
                 <>
-                  <UniversalDialogAction intent="danger" onClick={cancelActiveUpload}>
+                  <UniversalDialogAction intent="danger" onClick={cancelActiveUpload} disabled={finishing}>
                     Cancel Uploads
                   </UniversalDialogAction>
                   <UniversalDialogAction intent="secondary" onClick={handleClose}>
@@ -601,7 +608,7 @@ export function UploadProjectModal({
             <div className="flex items-center gap-2">
               <AlertCircle className="size-4 text-amber-400 shrink-0" />
               <TypographySpan>
-                Portfolio film limit reached ({limit} allowed on Starter plan).
+                Portfolio film limit reached ({limit} allowed on your plan).
               </TypographySpan>
             </div>
             {workspaceSlug && (

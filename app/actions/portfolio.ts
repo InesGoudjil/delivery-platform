@@ -220,7 +220,7 @@ export async function updateBrandingAction(
       if (!canBranding) {
         return {
           success: false,
-          error: "Custom studio logo and accent color branding are available on Pro and Studio plans. Please upgrade your subscription.",
+          error: "Custom studio logo and accent color branding aren't included in your plan. Please upgrade your plan.",
         };
       }
     }
@@ -230,7 +230,7 @@ export async function updateBrandingAction(
       if (!canWhatsApp) {
         return {
           success: false,
-          error: "WhatsApp integration is available on Basic, Pro, and Studio plans. Please upgrade your subscription.",
+          error: "WhatsApp integration isn't included in your plan. Please upgrade your plan.",
         };
       }
     }

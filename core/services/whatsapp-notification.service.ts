@@ -18,6 +18,8 @@ import {
 } from "@/core/notifications/whatsapp-templates";
 import { maskPhone, normalizePhone } from "@/lib/phone";
 import { oneLine } from "@/lib/security/html";
+import { linkOrigin } from "@/lib/app-origin";
+import { clientLinkUrl } from "@/lib/share-links/urls";
 import { createScopedLogger } from "@/lib/logger";
 
 /**
@@ -75,10 +77,6 @@ function sameHash(a: string, b: string): boolean {
   return left.length === right.length && left.length > 0 && timingSafeEqual(left, right);
 }
 
-function baseUrl(origin: string): string {
-  return origin.replace(/\/+$/, "");
-}
-
 /** Stand-ins when a name is missing, in the message's language. */
 const FALLBACK_NAMES: Record<"client" | "studio", Record<MessageLanguage, string>> = {
   client: { en: "Your client", ar: "عميلك" },
@@ -124,11 +122,12 @@ export class WhatsAppNotificationService {
     return templateKeyFor(type, messageLanguage(workspace?.defaultLanguage))?.language ?? "en";
   }
 
-  private studioLink(origin: string, workspace: Workspace, delivery: Delivery): string {
-    return `${baseUrl(origin)}/${workspace.slug}/deliveries/${delivery.id}`;
+  /** Links come from linkOrigin: without the app's address, the message isn't sent at all. */
+  private studioLink(origin: string | undefined, workspace: Workspace, delivery: Delivery): string {
+    return `${linkOrigin(origin)}/${workspace.slug}/deliveries/${delivery.id}`;
   }
 
-  async notifyCutApproved(params: { deliveryId: string; approvedByName?: string | null; origin: string }) {
+  async notifyCutApproved(params: { deliveryId: string; approvedByName?: string | null; origin?: string }) {
     const ctx = await this.context(params.deliveryId);
     if (!ctx) return null;
     const to = await this.studioNumberFor(ctx.workspace.id, "approvals");
@@ -151,7 +150,7 @@ export class WhatsAppNotificationService {
     deliveryId: string;
     downloadedCount: number;
     assetTitle?: string | null;
-    origin: string;
+    origin?: string;
   }) {
     const ctx = await this.context(params.deliveryId);
     if (!ctx) return null;
@@ -178,7 +177,7 @@ export class WhatsAppNotificationService {
   }
 
   /** Counts a client comment; alerts the studio now if it wasn't alerted for this delivery recently. */
-  async recordClientComment(params: { deliveryId: string; authorName: string; commentText: string; origin: string }) {
+  async recordClientComment(params: { deliveryId: string; authorName: string; commentText: string; origin?: string }) {
     const ctx = await this.context(params.deliveryId);
     if (!ctx) return null;
     // Count only when the alert would go out: no batch builds up for studios without WhatsApp.
@@ -226,7 +225,7 @@ export class WhatsAppNotificationService {
     count: number,
     author: string,
     excerpt: string,
-    origin: string
+    origin: string | undefined
   ) {
     const to = await this.studioNumberFor(ctx.workspace.id, "comments");
     if (!to) return null;
@@ -256,8 +255,10 @@ export class WhatsAppNotificationService {
     deliveryId: string;
     phone: string;
     clientId?: string | null;
-    origin: string;
+    origin?: string;
     linkToken?: string;
+    /** The short code of the link being sent (the chosen link's, else the primary link's). */
+    linkShortCode?: string | null;
   }) {
     const ctx = await this.context(params.deliveryId);
     if (!ctx) return { success: false, error: "Delivery not found." } satisfies WhatsAppSendResult;
@@ -273,7 +274,10 @@ export class WhatsAppNotificationService {
       values: {
         studio_name: ctx.workspace.brandName || FALLBACK_NAMES.studio[language],
         delivery_title: ctx.delivery.title,
-        link: `${baseUrl(params.origin)}/deliver/${params.linkToken ?? ctx.delivery.shareToken}`,
+        link: clientLinkUrl(
+          { token: params.linkToken ?? ctx.delivery.shareToken, shortCode: params.linkShortCode },
+          linkOrigin(params.origin)
+        ),
       },
     });
   }

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getServerServices } from '@/core/server';
 import { stripePortalSchema, safeValidate } from '@/lib/validations';
+import { configuredAppOrigin } from '@/lib/app-origin';
 import { createScopedLogger } from '@/lib/logger';
 
 const log = createScopedLogger({ route: 'api/stripe/portal' });
@@ -21,7 +22,9 @@ export async function POST(req: Request) {
     }
 
     const { workspaceId, workspaceSlug } = validated.data;
-    const origin = req.headers.get('origin') || 'http://localhost:3000';
+    // Stripe sends people back here after paying: our configured address, not a header's.
+    const origin = configuredAppOrigin() ?? (process.env.NODE_ENV === 'production' ? null : req.headers.get('origin'));
+    if (!origin) throw new Error("NEXT_PUBLIC_APP_URL isn't set to the app's public address.");
 
     // Delegate billing portal session creation to core StripeService
     const portalSession = await services.stripe.createBillingPortalSession({

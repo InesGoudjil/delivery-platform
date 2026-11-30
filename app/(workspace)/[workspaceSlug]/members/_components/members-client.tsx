@@ -46,6 +46,7 @@ import {
 } from "@/app/actions/members";
 import { WorkspaceRole, WorkspaceInvitation, EnrichedWorkspaceMember } from "@/core/entities/workspace-member";
 import type { AssignableWorkspaceRole } from "@/lib/validations/members";
+import { copyToClipboard } from "@/lib/clipboard";
 import {
   useWorkspaceMembers,
   applyAddInvitation,
@@ -59,7 +60,6 @@ interface MembersClientProps {
     id: string;
     brandName: string;
     slug: string;
-    accountType: "individual" | "studio";
     ownerId: string;
   };
   currentUser: {
@@ -235,16 +235,16 @@ export function MembersClient({
     }
   };
 
-  const handleCopyLink = (token: string) => {
+  const handleCopyLink = async (token: string) => {
     const origin = typeof window !== "undefined" ? window.location.origin : "";
     const inviteUrl = `${origin}/invite/${token}`;
-    navigator.clipboard.writeText(inviteUrl);
+    if (!(await copyToClipboard(inviteUrl, "the invitation link"))) return;
     setCopiedToken(token);
     toast.success("Invitation link copied to clipboard!");
     setTimeout(() => setCopiedToken(null), 2500);
   };
 
-  const isPersonalWorkspace = workspace.accountType === "individual" && seatStats.maxSeats <= 1;
+  const isSolo = seatStats.maxSeats <= 1;
 
   return (
     <div className="max-w-4xl mx-auto space-y-8 animate-in fade-in duration-200">
@@ -253,15 +253,13 @@ export function MembersClient({
         <div>
           <TypographyKicker className="flex items-center gap-2 text-xs  text-primary uppercase tracking-wider mb-1">
             <TypographySpan>{workspace.brandName}</TypographySpan>
-            <TypographySpan>•</TypographySpan>
-            <TypographySpan>{isPersonalWorkspace ? "Personal Workspace" : "Studio Team Workspace"}</TypographySpan>
           </TypographyKicker>
           <TypographyH1 className="text-2xl sm:text-3xl font-bold font-heading text-foreground">
             Team Collaborators
           </TypographyH1>
           <TypographyLead className="text-sm text-muted-foreground mt-1">
-            {isPersonalWorkspace
-              ? "This is your personal solo workspace (1 seat). Switch to or create a Studio Workspace to invite team members."
+            {isSolo
+              ? "This workspace's plan has 1 seat. Upgrade it to a plan with team seats to invite people."
               : "Invite assistant editors, colorists, and post producers to manage cuts and client deliveries."}
           </TypographyLead>
         </div>
@@ -275,7 +273,7 @@ export function MembersClient({
             </TypographySpan>
           </div>
 
-          {!isPersonalWorkspace && canManage && (
+          {!isSolo && canManage && (
             <Button
               onClick={() => setShowInviteModal(true)}
               disabled={!seatStats.canInvite}
@@ -288,8 +286,8 @@ export function MembersClient({
         </div>
       </div>
 
-      {/* Notice for Personal Workspaces */}
-      {isPersonalWorkspace && (
+      {/* One seat: how to get more */}
+      {isSolo && (
         <Card className="border border-border bg-gradient-to-r from-card via-card to-primary/5">
           <CardContent className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1">
@@ -298,8 +296,8 @@ export function MembersClient({
                 <TypographySpan>Collaborate with Team Members</TypographySpan>
               </div>
               <TypographyMuted className="text-xs text-muted-foreground max-w-xl">
-                Personal workspaces are designed for individual creators.
-                If you have a <strong>Studio Plan</strong>, you can create a dedicated <strong>Team Workspace</strong> with up to 5 seats to collaborate seamlessly alongside your personal workspace.
+                Team seats come with the plan of this workspace. Upgrade it to invite editors and colorists here.
+                Your deliveries, links and portfolio stay where they are.
               </TypographyMuted>
             </div>
 
@@ -308,9 +306,9 @@ export function MembersClient({
               size="sm"
               className="rounded-full bg-primary text-black font-bold hover:bg-primary/90 text-xs shrink-0 cursor-pointer"
             >
-              <Link href="/new-workspace">
+              <Link href={`/${workspace.slug}/subscription`}>
                 <Building2 className="size-3.5 mr-1.5" />
-                <TypographySpan>Create Team Workspace</TypographySpan>
+                <TypographySpan>See plans with team seats</TypographySpan>
               </Link>
             </Button>
           </CardContent>

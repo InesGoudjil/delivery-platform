@@ -89,6 +89,23 @@ describe("core/services/DeliveryService", () => {
       expect(deliveryRepo.create).toHaveBeenCalledOnce();
     });
 
+    it.each([
+      ["another studio's client", { id: "client_1", workspaceId: "ws_other" }],
+      ["a client the caller can't see", null],
+    ])("refuses %s", async (_label, client) => {
+      vi.mocked(clientRepo.findById!).mockResolvedValue(client as any);
+      await expect(
+        service.createDelivery({ workspaceId: "ws_1", title: "Cut", clientId: "client_1" })
+      ).rejects.toThrow(/Client not found/);
+      expect(deliveryRepo.create).not.toHaveBeenCalled();
+    });
+
+    it("accepts a client of the same workspace", async () => {
+      vi.mocked(clientRepo.findById!).mockResolvedValue({ id: "client_1", workspaceId: "ws_1" } as any);
+      await service.createDelivery({ workspaceId: "ws_1", title: "Cut", clientId: "client_1" });
+      expect(deliveryRepo.create).toHaveBeenCalledOnce();
+    });
+
     it("throws an error when subscription client links limit is reached", async () => {
       vi.mocked(subscriptionService.canCreateProject!).mockResolvedValue({
         allowed: false,
@@ -141,13 +158,14 @@ describe("core/services/DeliveryService", () => {
 
   describe("regenerateShareToken", () => {
     it("generates a new 32-character hex share token and updates delivery", async () => {
-      await service.regenerateShareToken("del_1");
+      await service.regenerateShareToken({ id: "del_1", workspaceId: "ws_1" });
 
       expect(deliveryRepo.update).toHaveBeenCalledWith(
         "del_1",
         expect.objectContaining({
           shareToken: expect.stringMatching(/^[a-f0-9]{32}$/),
-        })
+        }),
+        { workspaceId: "ws_1" }
       );
     });
   });

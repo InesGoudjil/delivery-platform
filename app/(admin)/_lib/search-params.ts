@@ -12,6 +12,13 @@ import {
   ADMIN_WORKSPACE_FLAGS,
   ADMIN_WORKSPACE_SORTS,
 } from "@/core/admin/types";
+import {
+  WAITLIST_EMAIL_STATES,
+  WAITLIST_ROLES,
+  WAITLIST_SORTS,
+  WAITLIST_SOURCES,
+  WAITLIST_STATUS_FILTERS,
+} from "@/core/entities/waitlist";
 
 /*
  * URL state of the admin lists, shared by the server pages (which load the data) and the client
@@ -66,8 +73,13 @@ export const notificationListParsers = {
 };
 
 export const waitlistParsers = {
-  page: listParsers.page,
-  size: listParsers.size,
+  ...listParsers,
+  status: parseAsStringLiteral(WAITLIST_STATUS_FILTERS),
+  role: parseAsStringLiteral(WAITLIST_ROLES),
+  source: parseAsStringLiteral(WAITLIST_SOURCES),
+  email: parseAsStringLiteral(WAITLIST_EMAIL_STATES),
+  sort: parseAsStringLiteral(WAITLIST_SORTS).withDefault("queue"),
+  dir: parseAsStringLiteral(DIRECTIONS).withDefault("asc"),
 };
 
 export const loadWorkspaceListParams = createLoader(workspaceListParsers);

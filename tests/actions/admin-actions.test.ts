@@ -72,8 +72,10 @@ beforeEach(() => {
       archiveStripeProductAndPrice: vi.fn().mockResolvedValue(undefined),
       createStripeProductAndPrice: vi.fn().mockResolvedValue({ stripePriceId: "price_yearly", stripeProductId: "prod_yearly" }),
       replaceStripePrice: vi.fn().mockResolvedValue("price_new"),
+      renameStripeProduct: vi.fn().mockResolvedValue(true),
     },
     profile: { updatePlatformRole: vi.fn() },
+    waitlist: { allowSignup: vi.fn().mockResolvedValue(undefined) },
     delivery: {
       getDeliveryByShareToken: vi.fn(async (token: string) =>
         token === DEMO_TOKEN ? { id: DEMO_DELIVERY, title: "Aisha & Omar", shareToken: DEMO_TOKEN } : null
@@ -448,6 +450,25 @@ describe("plan editor (createPlanAction, savePlanTierAction)", () => {
     expect(services.subscription.deletePlan).toHaveBeenCalledWith("plan_yearly");
   });
 
+  it("names the Stripe products after the tier, and reports when Stripe couldn't be updated", async () => {
+    services.subscription.getPlanById.mockResolvedValue(PRO);
+    services.subscription.getPlanBySlug.mockResolvedValue(PRO_YEARLY);
+    services.subscription.updatePlan.mockImplementation(async (id: string, changes: object) => ({
+      ...(id === PLAN ? PRO : PRO_YEARLY),
+      ...changes,
+    }));
+
+    expect(await savePlanTierAction({ ...tierInput, name: "35mm" })).toMatchObject({ success: true, stripeNamesSynced: true });
+    // Yearly first: a product both prices share ends up with the monthly name.
+    expect(services.stripe.renameStripeProduct.mock.calls).toEqual([
+      ["price_pro_yr", "35mm (yearly)"],
+      ["price_pro", "35mm"],
+    ]);
+
+    services.stripe.renameStripeProduct.mockResolvedValue(false);
+    expect(await savePlanTierAction({ ...tierInput, name: "35mm" })).toMatchObject({ success: true, stripeNamesSynced: false });
+  });
+
   it("refuses bad prices before touching Stripe", async () => {
     services.subscription.getPlanById.mockResolvedValue(PRO);
     services.subscription.getPlanBySlug.mockResolvedValue(PRO_YEARLY);
@@ -590,6 +611,21 @@ describe("the demo room setting", () => {
         after: { deliveryId: DEMO_DELIVERY, showOnLanding: false },
       },
     });
+  });
+
+  it("also takes the delivery from a short review link", async () => {
+    services.shareLink = {
+      findByShortCode: vi.fn(async (code: string) =>
+        code === "Xk7pQ2mA9d" ? { link: { id: "l1" }, delivery: { id: DEMO_DELIVERY, title: "Aisha & Omar" } } : null
+      ),
+    };
+    const result = await updateDemoRoomAction({ reviewLink: "https://cinespace.pro/r/Xk7pQ2mA9d", reason: "Landing page demo" });
+    expect(result).toMatchObject({ success: true, demoRoom: { deliveryId: DEMO_DELIVERY } });
+    expect(services.shareLink.findByShortCode).toHaveBeenCalledWith("Xk7pQ2mA9d");
+    expect(services.delivery.getDeliveryByShareToken).not.toHaveBeenCalled();
+
+    const unknown = await updateDemoRoomAction({ reviewLink: "https://cinespace.pro/r/Hn4tR8wZ2c", reason: "Landing page demo" });
+    expect(unknown.error).toContain("No delivery has this review link");
   });
 
   it("refuses a link that isn't a review link, or that no delivery has, and saves nothing", async () => {

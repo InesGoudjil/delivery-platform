@@ -1,13 +1,6 @@
 import crypto from "crypto";
-import { IWaitlistRepository } from "@/core/repositories/waitlist.repository";
-import { IEmailProvider } from "@/core/providers/email";
-import {
-  WaitlistEntry,
-  WaitlistPositionResult,
-} from "@/core/entities/waitlist";
-import { createScopedLogger } from "@/lib/logger";
-
-const log = createScopedLogger({ service: "WaitlistService" });
+import type { IWaitlistRepository } from "@/core/repositories/waitlist.repository";
+import type { WaitlistInviteCheck } from "@/core/entities/waitlist";
 
 const DISPOSABLE_DOMAINS = new Set([
   "mailinator.com",
@@ -22,179 +15,97 @@ const DISPOSABLE_DOMAINS = new Set([
   "trashmail.com",
 ]);
 
-export interface JoinWaitlistInput {
-  email: string;
-  referralCode?: string | null;
-  role?: string | null;
-  companySize?: string | null;
-  metadata?: Record<string, any>;
-  baseUrl?: string;
+/** Its message can be shown to the visitor. */
+export class WaitlistInputError extends Error {}
+
+export function hashInviteToken(token: string): string {
+  return crypto.createHash("sha256").update(token.trim()).digest("hex");
 }
 
+export interface JoinWaitlistInput {
+  email: string;
+  name?: string | null;
+  referralCode?: string | null;
+  role?: string | null;
+  /** 0 when the referral program is off. */
+  referralPoints: number;
+}
+
+/** The waitlist's queue and invites. Its emails are sent by WaitlistEmailService. */
 export class WaitlistService {
-  constructor(
-    private readonly waitlistRepo: IWaitlistRepository,
-    private readonly emailProvider: IEmailProvider
-  ) {}
-
-  private isDisposableEmail(email: string): boolean {
-    const domain = email.split("@")[1]?.toLowerCase();
-    return domain ? DISPOSABLE_DOMAINS.has(domain) : false;
-  }
-
-  private generateReferralCode(): string {
-    return crypto.randomBytes(4).toString("hex").toUpperCase();
-  }
-
-  private generateInviteToken(): string {
-    return crypto.randomBytes(32).toString("hex");
-  }
+  constructor(private readonly waitlistRepo: IWaitlistRepository) {}
 
   /**
-   * Register a user on the waitlist with referral attribution and position calculation
+   * Adds someone and queues their confirmation. Someone already on the list gets the confirmation
+   * again, at most once a day. Callers must answer both cases the same way.
    */
-  async joinWaitlist(input: JoinWaitlistInput): Promise<WaitlistPositionResult> {
+  async join(input: JoinWaitlistInput): Promise<{ created: boolean; emailQueued: boolean }> {
     const email = input.email.toLowerCase().trim();
-
-    if (this.isDisposableEmail(email)) {
-      throw new Error("Temporary or disposable email addresses are not permitted.");
+    if (DISPOSABLE_DOMAINS.has(email.split("@")[1] ?? "")) {
+      throw new WaitlistInputError("Temporary or disposable email addresses are not permitted.");
     }
-
-    // Check if user already exists
-    const existing = await this.waitlistRepo.findByEmail(email);
-    if (existing) {
-      return await this.waitlistRepo.getPosition(existing.id);
-    }
-
-    // Resolve referrer if valid code supplied
-    let referredById: string | null = null;
-    if (input.referralCode && input.referralCode.trim()) {
-      const referrer = await this.waitlistRepo.findByReferralCode(input.referralCode.trim());
-      if (referrer && referrer.email !== email) {
-        referredById = referrer.id;
-      }
-    }
-
-    // Generate unique referral code for this new registrant
-    let code = this.generateReferralCode();
-    while (await this.waitlistRepo.findByReferralCode(code)) {
-      code = this.generateReferralCode();
-    }
-
-    // Create entry
-    const entry = await this.waitlistRepo.create({
-      email,
-      referralCode: code,
-      referredById,
-      role: input.role,
-      companySize: input.companySize,
-      metadata: input.metadata,
-    });
-
-    // Reward referrer with a 10-point bump
-    if (referredById) {
-      await this.waitlistRepo.incrementReferralCount(referredById, 10);
-    }
-
-    // Calculate queue position
-    const positionResult = await this.waitlistRepo.getPosition(entry.id);
-
-    // Send transactional confirmation email asynchronously
-    const baseUrl = input.baseUrl || "http://localhost:3000";
-    const referralLink = `${baseUrl}?ref=${code}`;
-
-    // Fire and forget email delivery to keep user request fast
-    this.emailProvider
-      .sendWaitlistWelcome({
-        to: email,
-        referralCode: code,
-        position: positionResult.position,
-        referralLink,
-      })
-      .catch((err) => {
-        log.error({ err, email }, "Failed to send welcome email");
-      });
-
-    return positionResult;
+    const { created } = await this.waitlistRepo.join(
+      {
+        email,
+        name: input.name,
+        role: input.role,
+        referralCode: input.referralPoints > 0 ? input.referralCode : null,
+      },
+      input.referralPoints
+    );
+    return { created, emailQueued: await this.waitlistRepo.queueConfirmation(email, true) };
   }
 
-  /**
-   * Lookup queue status by email
-   */
-  async getStatusByEmail(email: string): Promise<WaitlistPositionResult | null> {
-    const entry = await this.waitlistRepo.findByEmail(email);
-    if (!entry) return null;
-    return await this.waitlistRepo.getPosition(entry.id);
+  /** Emails someone their place. False when they aren't on the list or got it today already. */
+  async queueStatusEmail(email: string): Promise<boolean> {
+    return this.waitlistRepo.queueConfirmation(email.toLowerCase().trim(), false);
   }
 
-  /**
-   * Invite top N users in queue with a signed invite link
-   */
-  async inviteCohort(
-    limit: number,
-    baseUrl: string = "http://localhost:3000"
-  ): Promise<{ invitedCount: number; invitedEmails: string[] }> {
-    const pending = await this.waitlistRepo.listTopPending(limit);
-    const invitedEmails: string[] = [];
-
-    for (const entry of pending) {
-      const token = this.generateInviteToken();
-      await this.waitlistRepo.markInvited(entry.id, token);
-
-      const inviteLink = `${baseUrl}/invite/${token}`;
-      await this.emailProvider.sendWaitlistInvite({
-        to: entry.email,
-        inviteToken: token,
-        inviteLink,
-      });
-
-      invitedEmails.push(entry.email);
-    }
-
-    return {
-      invitedCount: invitedEmails.length,
-      invitedEmails,
-    };
+  /** What an invite link's token opens. */
+  async checkInvite(token: string): Promise<WaitlistInviteCheck> {
+    const entry = await this.waitlistRepo.findByInviteTokenHash(hashInviteToken(token));
+    if (!entry) return { state: "unknown" };
+    if (entry.status === "registered") return { state: "used" };
+    if (entry.status !== "invited") return { state: "unknown" };
+    const expiresAt = entry.inviteExpiresAt ? Date.parse(entry.inviteExpiresAt) : 0;
+    return expiresAt > Date.now() ? { state: "valid", entry } : { state: "expired" };
   }
 
-  /**
-   * Verify an invite token and return the associated entry
-   */
-  async verifyInviteToken(token: string): Promise<WaitlistEntry | null> {
-    const entry = await this.waitlistRepo.findByInviteToken(token);
-    if (!entry || entry.status !== "invited") {
-      return null;
-    }
-    return entry;
+  /** Uses an invite, for the address it was sent to. False when it's not theirs, expired or used. */
+  async claimInvite(token: string, user: { id: string; email?: string | null }): Promise<boolean> {
+    if (!user.email) return false;
+    return this.waitlistRepo.claim(hashInviteToken(token), user.email, user.id);
   }
 
-  /**
-   * Complete onboarding for an invited user
-   */
-  async claimInvite(token: string): Promise<WaitlistEntry> {
-    const entry = await this.verifyInviteToken(token);
-    if (!entry) {
-      throw new Error("Invalid or expired invite token.");
-    }
-    return await this.waitlistRepo.markRegistered(entry.id);
+  /** Takes someone who got an account another way off the queue. The address must be confirmed. */
+  async markRegistered(user: { id: string; email?: string | null }): Promise<boolean> {
+    if (!user.email) return false;
+    return this.waitlistRepo.markRegistered(user.email, user.id);
   }
 
-  /**
-   * Fetch waitlist metrics for admin dashboard
-   */
-  async getDashboardMetrics() {
-    return await this.waitlistRepo.getMetrics();
+  /** Lets an admin make an account for this address while sign-up is closed. */
+  async allowSignup(email: string): Promise<void> {
+    await this.waitlistRepo.allowSignup(email);
   }
 
-  /**
-   * List pending entries for admin review
-   */
-  async listPending(limit: number = 50) {
-    return await this.waitlistRepo.listTopPending(limit);
+  async unsubscribe(token: string): Promise<boolean> {
+    return this.waitlistRepo.unsubscribe(token);
   }
 
-  /** A page of the pending queue, in the order cohorts are invited. */
-  async listPendingPage(page: number, pageSize: number) {
-    return await this.waitlistRepo.listPendingPage((page - 1) * pageSize, pageSize);
+  /** A link an admin sends another way (WhatsApp, say). Links emailed before stop working. */
+  async issueLink(entryId: string, days: number): Promise<{ token: string; expiresAt: string } | null> {
+    const token = crypto.randomBytes(32).toString("hex");
+    const expiresAt = await this.waitlistRepo.setLink(entryId, hashInviteToken(token), days, false);
+    return expiresAt ? { token, expiresAt } : null;
+  }
+
+  /** How many people joined, for the public counter. */
+  async publicCount(): Promise<number> {
+    return (await this.waitlistRepo.getMetrics()).total;
+  }
+
+  /** The queue, invites and broadcasts, for the admin panel's audited actions. */
+  get admin(): IWaitlistRepository {
+    return this.waitlistRepo;
   }
 }

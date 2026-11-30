@@ -198,7 +198,7 @@ export function SignupForm({
             <input type="hidden" name="waitlist_token" value={waitlistToken} />
             <div className="flex items-center justify-center gap-2 rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-semibold text-primary animate-in fade-in-50">
               <CheckCircle2 className="size-4" />
-              <span>Waitlist VIP Invitation Verified</span>
+              <span>Signing up with your waitlist invite</span>
             </div>
           </>
         )}

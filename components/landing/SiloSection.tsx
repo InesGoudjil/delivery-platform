@@ -1,4 +1,5 @@
 import React from "react";
+import { SILO_ON_SALE } from "@/lib/billing/plan-copy";
 import { Lock, Film, Clock } from "lucide-react";
 import {
   motion,
@@ -7,7 +8,7 @@ import {
   StaggerItem,
 } from "@/components/ui/motion";
 
-/** "Pro", "Pro & Studio", "Pro, Studio & Enterprise". */
+/** "35mm", "35mm & 70mm", "16mm, 35mm & 70mm". */
 function joinPlanNames(names: string[]): string {
   return names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`;
 }
@@ -41,13 +42,18 @@ export function SiloSection({ planNames }: SiloSectionProps) {
           </h2>
 
           <p className="text-sm sm:text-base text-[#aeaeb4] max-w-2xl mx-auto leading-relaxed">
-            Delivered a project? Move it to The Silo — secure cold storage that frees up your active space, and pulls back the moment a client returns.
+            Delivered a project? Move it to The Silo: secure cold storage that frees up your active space and brings your work back the moment a client returns.
           </p>
 
           <div className="pt-1">
             <span className="text-2xl sm:text-3xl font-extrabold text-white font-display">
-              1 TB · <span className="text-primary">$79/YR</span>
+              1 TB • <span className="text-primary">$89/YR</span>
             </span>
+            {!SILO_ON_SALE && (
+              <span className="ml-3 align-middle rounded-full border border-white/15 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#aeaeb4]">
+                Coming soon
+              </span>
+            )}
           </div>
         </div>
 
@@ -65,13 +71,13 @@ export function SiloSection({ planNames }: SiloSectionProps) {
               icon: Lock,
               title: "Safe for the long haul",
               description:
-                "Your deliverables sit in secure long-term storage — nothing lost, nothing expiring.",
+                "Your deliverables sit in secure long-term storage. Nothing lost, nothing expiring.",
             },
             {
               icon: Clock,
               title: "Restore anytime",
               description:
-                "Need it back? Pull a project out of The Silo in 24-48 hours, ready to re-deliver.",
+                "Need it back? Pull a project out of The Silo in 12–48 hours, free within fair use.",
             },
           ].map((card, idx) => {
             const IconComponent = card.icon;
@@ -99,7 +105,7 @@ export function SiloSection({ planNames }: SiloSectionProps) {
 
         {/* Subtext */}
         <p className="mt-6 text-xs italic text-[#71717a]">
-          {planNames.length > 0 && `On ${joinPlanNames(planNames)} · `}$79/yr per TB · restore in 24-48h.
+          {planNames.length > 0 && `On ${joinPlanNames(planNames)} • `}$89/yr per TB • restores in 12–48h. Free restores up to 50% of your Silo storage per year. Beyond that, $15 per 100 GB.
         </p>
       </ScrollReveal>
     </section>

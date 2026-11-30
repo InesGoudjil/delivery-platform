@@ -1,4 +1,4 @@
-import { type NextRequest } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { updateSession } from "./lib/supabase/middleware";
 import { handleWaitlistMiddleware } from "./lib/middleware/waitlist";
 
@@ -10,9 +10,17 @@ export async function middleware(request: NextRequest) {
   request.headers.set("x-pathname", request.nextUrl.pathname);
 
   // 1. Waitlist gatekeeping, preview bypass tokens, and cookies
-  const waitlistResponse = handleWaitlistMiddleware(request, { requestId });
+  const waitlistResponse = await handleWaitlistMiddleware(request, { requestId });
   if (waitlistResponse) {
     return waitlistResponse;
+  }
+
+  // Short links (/r/<code>) only redirect to the room, which runs every check itself, so they
+  // need no session: no auth call on each click (app/(public)/r/[code]/route.ts).
+  if (request.nextUrl.pathname.startsWith("/r/")) {
+    const response = NextResponse.next({ request });
+    response.headers.set("x-request-id", requestId);
+    return response;
   }
 
   // 2. Auth session refresh, session revocation & route guards

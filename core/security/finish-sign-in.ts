@@ -35,6 +35,13 @@ export interface FinishSignInResult {
   needsTwoFactor: boolean;
 }
 
+/** Longer than an admin-made account's setup link lasts (7 days). */
+const NEW_ACCOUNT_MS = 8 * 24 * 60 * 60 * 1000;
+
+function isNewAccount(user: { created_at?: string }): boolean {
+  return Boolean(user.created_at) && Date.now() - Date.parse(user.created_at!) < NEW_ACCOUNT_MS;
+}
+
 /**
  * Runs once Supabase Auth has created a login, on every sign-in path: password sign-in, sign-up,
  * the OAuth callback and email links. It records the device, claims a waitlist invite, syncs the
@@ -54,10 +61,15 @@ export async function finishSignIn(input: FinishSignInInput): Promise<FinishSign
     log.warn({ err, userId: user.id }, "Could not record the login session")
   );
 
-  if (input.waitlistToken) {
-    await services.waitlist.claimInvite(input.waitlistToken).catch((err) =>
-      log.warn({ err, userId: user.id }, "Could not claim the waitlist invite")
-    );
+  // Only with a confirmed address: an invite belongs to the inbox it was sent to.
+  if (user.email_confirmed_at) {
+    try {
+      const claimed = input.waitlistToken ? await services.waitlist.claimInvite(input.waitlistToken, user) : false;
+      // A new account leaves the queue, whichever way it was made.
+      if (!claimed && isNewAccount(user)) await services.waitlist.markRegistered(user);
+    } catch (err) {
+      log.warn({ err, userId: user.id }, "Could not update the waitlist");
+    }
   }
 
   const lookup = needsTwoFactor ? await getServerAdminServices() : services;

@@ -34,7 +34,7 @@ export async function sendDeliveryEmailAction(
       origin,
       // The client's replies go to the person who sent the link.
       replyTo: user.email ?? null,
-      link: link ? { token: link.token, hasPasscode: link.hasPasscode } : undefined,
+      link: link ? { token: link.token, shortCode: link.shortCode, hasPasscode: link.hasPasscode } : undefined,
     });
 
     revalidatePath("/[workspaceSlug]/deliveries/[projectId]", "page");

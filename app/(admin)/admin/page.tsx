@@ -200,7 +200,7 @@ async function NeedsAttention() {
     {
       count: kpis.trialsEnding3d,
       label: "trials ending within 3 days",
-      detail: "They lapse to Starter unless they subscribe.",
+      detail: "They lapse to the free plan unless they subscribe.",
       href: "/admin/workspaces?flag=trial_ending",
     },
     {

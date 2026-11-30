@@ -15,6 +15,10 @@ describe("/api/cron/notifications", () => {
   const saved = env.CRON_SECRET;
   let whatsapp: { isConfigured: ReturnType<typeof vi.fn>; flushQuietCommentBatches: ReturnType<typeof vi.fn> };
   let commentEmail: { flushDue: ReturnType<typeof vi.fn> };
+  let waitlistEmail: { runScheduled: ReturnType<typeof vi.fn> };
+  let billing: { run: ReturnType<typeof vi.fn> };
+  let workspaceDeletion: { purgeDue: ReturnType<typeof vi.fn> };
+  let stripeCheck: { runIfDue: ReturnType<typeof vi.fn> };
   let heartbeat: { started: ReturnType<typeof vi.fn>; finished: ReturnType<typeof vi.fn> };
 
   beforeEach(() => {
@@ -25,8 +29,12 @@ describe("/api/cron/notifications", () => {
       flushQuietCommentBatches: vi.fn(async () => ({ sent: 2, failed: 0 })),
     };
     commentEmail = { flushDue: vi.fn(async () => ({ sent: 1, skipped: 0, failed: 0 })) };
+    waitlistEmail = { runScheduled: vi.fn(async () => ({ reminders: 0, sent: 3, failed: 0 })) };
+    billing = { run: vi.fn(async () => ({ sent: 0, failed: 0, seats: 0 })) };
+    workspaceDeletion = { purgeDue: vi.fn(async () => ({ purged: 0, skipped: 0 })) };
+    stripeCheck = { runIfDue: vi.fn(async () => null) };
     heartbeat = { started: vi.fn(async () => undefined), finished: vi.fn(async () => undefined) };
-    vi.spyOn(serverModule, "getServerAdminServices").mockResolvedValue({ whatsapp, commentEmail, heartbeat } as never);
+    vi.spyOn(serverModule, "getServerAdminServices").mockResolvedValue({ whatsapp, commentEmail, heartbeat, waitlistEmail, billing, workspaceDeletion, stripeCheck } as never);
   });
 
   afterEach(() => {
@@ -107,11 +115,33 @@ describe("/api/cron/notifications", () => {
     expect(heartbeat.finished).toHaveBeenLastCalledWith("notifications", "failed", expect.anything(), expect.any(String));
   });
 
+  it("runs the waitlist emails under their own heartbeat, and their failure doesn't fail the other jobs", async () => {
+    await GET(request({ authorization: `Bearer ${SECRET}` }));
+    expect(waitlistEmail.runScheduled).toHaveBeenCalledWith("http://localhost:3000");
+    expect(heartbeat.finished).toHaveBeenCalledWith("waitlist", "ok", { reminders: 0, sent: 3, failed: 0 }, null);
+
+    waitlistEmail.runScheduled.mockRejectedValueOnce(new Error("function missing"));
+    const res = await GET(request({ authorization: `Bearer ${SECRET}` }));
+    expect(res.status).toBe(200);
+    expect(heartbeat.finished).toHaveBeenCalledWith("waitlist", "failed", null, expect.any(String));
+  });
+
   it("still runs the jobs when the heartbeat can't be written", async () => {
     heartbeat.started.mockRejectedValue(new Error("table missing"));
     heartbeat.finished.mockRejectedValue(new Error("table missing"));
     const res = await GET(request({ authorization: `Bearer ${SECRET}` }));
     expect(res.status).toBe(200);
     expect(commentEmail.flushDue).toHaveBeenCalled();
+  });
+
+  it("runs billing, deletions and the Stripe check, and none of them can fail the notifications", async () => {
+    billing.run.mockRejectedValueOnce(new Error("a"));
+    workspaceDeletion.purgeDue.mockRejectedValueOnce(new Error("b"));
+    stripeCheck.runIfDue.mockRejectedValueOnce(new Error("c"));
+    expect((await GET(request({ authorization: `Bearer ${SECRET}` }))).status).toBe(200);
+    expect(billing.run).toHaveBeenCalledWith("http://localhost:3000");
+    expect(workspaceDeletion.purgeDue).toHaveBeenCalled();
+    expect(stripeCheck.runIfDue).toHaveBeenCalled();
+    expect(heartbeat.finished).toHaveBeenCalledWith("billing", "failed", null, expect.any(String));
   });
 });

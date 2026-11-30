@@ -5,6 +5,7 @@ import { getServerAdminServices } from "@/core/server";
 import { requireDeliveryAccess } from "@/core/security/guards";
 import { checkRateLimit, RATELIMIT_POLICIES } from "@/lib/upstash";
 import { maskPhone, normalizePhone } from "@/lib/phone";
+import { shortLinksEnabled } from "@/lib/share-links/urls";
 import { createScopedLogger } from "@/lib/logger";
 import { resolveRequestOrigin, sendableShareLink } from "./helpers";
 import { normalizeActionError } from "../safe-action";
@@ -35,7 +36,7 @@ export async function sendDeliveryWhatsAppAction(
       return { success: false, error: "Enter the client's WhatsApp number with its country code, e.g. +971 50 123 4567." };
     }
     if (!(await services.subscription.canDeliverWhatsApp(workspace.id))) {
-      return { success: false, error: "WhatsApp delivery is available on Basic, Pro, and Studio plans. Please upgrade your plan." };
+      return { success: false, error: "WhatsApp delivery isn't included in your plan. Please upgrade your plan." };
     }
     if (!link && delivery.expiresAt && new Date(delivery.expiresAt).getTime() <= Date.now()) {
       return { success: false, error: "This review link has expired. Extend it before sending it." };
@@ -54,12 +55,19 @@ export async function sendDeliveryWhatsAppAction(
       if (!limit.success) return { success: false, error: limit.error || "Too many WhatsApp messages. Please try again later." };
     }
 
+    // The short code of the link being sent: the chosen link's, else the main link's.
+    const linkShortCode = link
+      ? link.shortCode
+      : shortLinksEnabled()
+        ? await services.shareLink.primaryShortCode(delivery.id).catch(() => null)
+        : null;
     const result = await admin.whatsapp.sendDeliveryToClient({
       deliveryId: delivery.id,
       phone,
       clientId: delivery.clientId ?? null,
       origin: await resolveRequestOrigin(),
       linkToken: link?.token,
+      linkShortCode,
     });
     if (!result.success) return { success: false, error: result.error || "Couldn't send the WhatsApp message." };
 

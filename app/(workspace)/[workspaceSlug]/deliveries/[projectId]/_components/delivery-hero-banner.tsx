@@ -28,6 +28,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { TypographyH1, TypographyKicker, TypographySpan } from "@/components/ui/typography";
 import { cn } from "@/lib/utils";
+import { shareLinkUrl } from "@/lib/share-links/format";
+import type { LinkKey } from "@/lib/share-links/urls";
 
 interface DeliveryHeroBannerProps {
   coverThumbnailUrl: string;
@@ -35,7 +37,10 @@ interface DeliveryHeroBannerProps {
   projectStatus: string;
   totalAssetsCount: number;
   approvedCount: number;
+  /** The room's own URL, for the studio's "Open" buttons. */
   shareUrl: string;
+  /** The link a client is sent: the short one when there is one. */
+  sendLink: LinkKey;
   clientName: string;
   clientPhone?: string | null;
   siloStatus?: "archived" | "restoring" | "restored" | null;
@@ -61,6 +66,7 @@ export function DeliveryHeroBanner({
   totalAssetsCount,
   approvedCount,
   shareUrl,
+  sendLink,
   clientName,
   clientPhone,
   siloStatus,
@@ -78,9 +84,8 @@ export function DeliveryHeroBanner({
   isDeletingDelivery = false,
 }: DeliveryHeroBannerProps) {
   const handleWhatsAppShare = () => {
-    const origin = typeof window !== "undefined" ? window.location.origin : "";
     const cleanPhone = clientPhone ? clientPhone.replace(/[^0-9]/g, "") : "";
-    const message = `Hi ${clientName}, your review cut for ${projectTitle} is ready: ${origin}${shareUrl}`;
+    const message = `Hi ${clientName}, your review cut for ${projectTitle} is ready: ${shareLinkUrl(sendLink)}`;
     window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");
   };
 

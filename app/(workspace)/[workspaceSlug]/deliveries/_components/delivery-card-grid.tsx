@@ -3,14 +3,8 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import {
-  Archive,
-  Check,
-  CircleCheck,
-  Clock,
   Lock,
   Download,
-  Eye,
-  EyeOff,
   MessageCircle,
   ArrowRight,
   Copy,
@@ -18,10 +12,6 @@ import {
   Trash2,
   Loader2,
   Layers,
-  Film,
-  SearchX,
-  Upload,
-  type LucideIcon,
 } from "lucide-react";
 import {
   Card,
@@ -36,29 +26,16 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { TypographyH3, TypographyMuted, TypographySpan } from "@/components/ui/typography";
 import { toast } from "sonner";
+import { copyToClipboard } from "@/lib/clipboard";
+import { describeActivity, type DeliveryProjectItem } from "@/lib/deliveries/list-view";
+import { shareLinkUrl } from "@/lib/share-links/format";
 import {
-  describeActivity,
-  type DeliveryActivityKind,
-  type DeliveryProjectItem,
-} from "@/lib/deliveries/list-view";
-
-const ACTIVITY_ICONS: Record<DeliveryActivityKind, LucideIcon> = {
-  archived: Archive,
-  notes: MessageCircle,
-  approved: CircleCheck,
-  downloaded: Download,
-  opened: Eye,
-  empty: Upload,
-  unopened: EyeOff,
-  created: Clock,
-};
-
-/** What an empty list says, when rooms exist but none is shown. */
-export interface DeliveryGridEmptyState {
-  title: string;
-  description: string;
-  action?: { label: string; onClick: () => void };
-}
+  ACTIVITY_ICONS,
+  DeliveriesEmpty,
+  DeliveryStatusBadge,
+  shareRoomOnWhatsApp,
+  type DeliveriesEmptyState,
+} from "./delivery-list-parts";
 
 interface DeliveryCardGridProps {
   deliveries: DeliveryProjectItem[];
@@ -69,7 +46,7 @@ interface DeliveryCardGridProps {
   deletingId?: string | null;
   onDeleteDelivery?: (item: DeliveryProjectItem) => void;
   /** Shown instead of the first-room invitation when filters hide every room. */
-  empty?: DeliveryGridEmptyState;
+  empty?: DeliveriesEmptyState;
   /** Client names become a filter: only that client's rooms (again: every client). */
   activeClientId?: string | null;
   onClientFilter?: (clientId: string) => void;
@@ -89,78 +66,16 @@ export function DeliveryCardGrid({
   const displayDeliveries = deliveries;
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const handleCopyLink = (token: string, id: string) => {
-    const origin = typeof window !== "undefined" ? window.location.origin : "";
-    const url = `${origin}/deliver/${token}`;
-    navigator.clipboard.writeText(url);
-    setCopiedId(id);
+  const handleCopyLink = async (item: DeliveryProjectItem) => {
+    const url = shareLinkUrl({ token: item.shareToken, shortCode: item.shortCode });
+    if (!(await copyToClipboard(url, "the review link"))) return;
+    setCopiedId(item.id);
     toast.success("Review link copied to clipboard");
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  const handleWhatsAppShare = (item: DeliveryProjectItem) => {
-    const origin = typeof window !== "undefined" ? window.location.origin : "";
-    const url = `${origin}/deliver/${item.shareToken}`;
-    const message = `Hi ${item.clientName}, your review cut for ${item.title} is ready: ${url}`;
-    window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");
-  };
-
-  const getStatusBadge = (status: DeliveryProjectItem["status"]) => {
-    switch (status) {
-      case "in_review":
-      case "draft":
-        return (
-          <Badge variant="orange" className=" text-[11px] flex items-center gap-1.5">
-            <span className="size-1.5 rounded-full bg-primary animate-pulse" />
-            In Review
-          </Badge>
-        );
-      case "approved":
-        return (
-          <Badge variant="sage" className=" text-[11px] flex items-center gap-1">
-            <Check className="size-3" />
-            Approved
-          </Badge>
-        );
-      case "archived":
-        return (
-          <Badge variant="outline" className=" text-[11px] text-zinc-400 border-zinc-500/30">
-            Archived
-          </Badge>
-        );
-    }
-  };
-
   if (displayDeliveries.length === 0) {
-    const EmptyIcon = empty ? SearchX : Film;
-    return (
-      <Card className="rounded-3xl border border-dashed border-border bg-card/40 p-12 text-center shadow-none">
-        <div className="size-12 rounded-2xl bg-muted/60 text-muted-foreground flex items-center justify-center mx-auto mb-3">
-          <EmptyIcon className="size-6 text-muted-foreground/60" />
-        </div>
-        <TypographyH3 className="text-base font-bold font-heading text-foreground">
-          {empty ? empty.title : "No delivery rooms found"}
-        </TypographyH3>
-        <TypographyMuted className="text-xs text-muted-foreground max-w-sm mx-auto mt-1">
-          {empty
-            ? empty.description
-            : "Get started by creating your first client delivery room using the 'New Delivery Room' button above."}
-        </TypographyMuted>
-        {empty?.action && (
-          <div className="mt-4">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={empty.action.onClick}
-              className="rounded-full text-xs cursor-pointer"
-            >
-              {empty.action.label}
-            </Button>
-          </div>
-        )}
-      </Card>
-    );
+    return <DeliveriesEmpty empty={empty} />;
   }
 
   return (
@@ -183,7 +98,7 @@ export function DeliveryCardGrid({
             <div>
               {/* Status + Version Header using CardHeader and CardAction */}
               <CardHeader className="flex-row items-center justify-between gap-2 pb-2">
-                {getStatusBadge(item.status)}
+                <DeliveryStatusBadge status={item.status} />
                 {/*<CardAction>
                   <Badge variant="outline" className="text-[11px]  text-foreground bg-muted px-2.5 py-0.5 rounded-full border-border">
                     {item.version}
@@ -278,7 +193,7 @@ export function DeliveryCardGrid({
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => handleCopyLink(item.shareToken, item.id)}
+                  onClick={() => handleCopyLink(item)}
                   className="rounded-xl border-border bg-muted/40 hover:bg-muted text-foreground cursor-pointer text-xs px-3 h-8 flex items-center gap-1.5 transition-colors"
                 >
                   {isCopied ? (
@@ -299,7 +214,7 @@ export function DeliveryCardGrid({
                     type="button"
                     variant="outline"
                     size="icon-sm"
-                    onClick={() => handleWhatsAppShare(item)}
+                    onClick={() => shareRoomOnWhatsApp(item)}
                     className="rounded-xl border-border bg-muted/40 hover:bg-muted text-emerald-500 hover:text-emerald-400 size-8 transition-colors cursor-pointer"
                     title="Send via WhatsApp"
                   >

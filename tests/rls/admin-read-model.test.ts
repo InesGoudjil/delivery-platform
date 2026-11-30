@@ -184,6 +184,24 @@ describe("admin_list_workspaces", () => {
     expect(rows.find((r) => r.slug === "studio-b")?.owner_email).toBe("owner-b@t");
   });
 
+  it("follows the app's plan rules for retired plans, failed payments and ended trials", async () => {
+    const plan = async (sql: string) => {
+      const steps = await db.asSteps("service_role", null, [
+        sql,
+        `select effective_plan_slug as slug from public.admin_workspace_overview() where id = '${W.a}'`,
+      ]);
+      expect(steps[0].error).toBeUndefined();
+      expect(steps[0].affected).toBe(1);
+      return steps[1].rows[0].slug;
+    };
+    const sub = (set: string) => `update public.subscriptions set ${set} where workspace_id = '${W.a}'`;
+    expect(await plan(`update public.plans set is_active = false where id = '${P.pro}'`)).toBe("pro");
+    expect(await plan(sub("status = 'past_due', current_period_end = now() - interval '6 days'"))).toBe("pro");
+    expect(await plan(sub("status = 'past_due', current_period_end = now() - interval '8 days'"))).toBe("starter");
+    expect(await plan(sub("status = 'past_due', current_period_end = null"))).toBe("starter");
+    expect(await plan(sub("status = 'trialing', trial_ends_at = now() - interval '1 day'"))).toBe("starter");
+  });
+
   it("counts deliveries and members, and works out the effective plan and storage limit", async () => {
     const { rows } = await service(workspaces());
     const bySlug = Object.fromEntries(rows.map((r) => [r.slug, r]));

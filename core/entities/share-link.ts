@@ -10,6 +10,12 @@ export interface ShareLink {
   deliveryId: string;
   /** The URL key: /deliver/<token>. Only ever sent to the browser of someone who may use it. */
   token: string;
+  /**
+   * The short URL's key, /r/<code>: an alias for `token` that only the short-link route accepts.
+   * Set by the database and replaced whenever the token is. Null before the short-codes migration
+   * (or for a row written with triggers off): use the long link then. As secret as `token`.
+   */
+  shortCode: string | null;
   label: string;
   recipientName: string | null;
   recipientEmail: string | null;
@@ -103,6 +109,7 @@ export function primaryLinkFromDelivery(delivery: Delivery): ShareLink {
     workspaceId: delivery.workspaceId,
     deliveryId: delivery.id,
     token: delivery.shareToken,
+    shortCode: null,
     label: "Client link",
     recipientName: null,
     recipientEmail: null,
@@ -132,4 +139,14 @@ export function primaryLinkFromDelivery(delivery: Delivery): ShareLink {
 /** True when the link is a share_links row, so its id may be stored (comments, approvals, events). */
 export function isStoredShareLink(link: Pick<ShareLink, "id">): boolean {
   return !link.id.startsWith("delivery:");
+}
+
+/**
+ * A short code's shape: 8 to 12 characters, digits 2-9 and letters without 0/O, 1/I/l or o.
+ * The database holds the same rule (share_links_short_code_shape). New codes have 10.
+ */
+export const SHORT_CODE_PATTERN = /^[2-9A-HJ-NP-Za-km-np-z]{8,12}$/;
+
+export function isWellFormedShortCode(value: unknown): value is string {
+  return typeof value === "string" && SHORT_CODE_PATTERN.test(value);
 }

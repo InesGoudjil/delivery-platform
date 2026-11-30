@@ -1,4 +1,4 @@
-import { Subscription, SubscriptionStatus } from '@/core/entities/subscription';
+import { PAYMENT_GRACE_DAYS, Subscription, SubscriptionStatus, graceEnd, subscriptionGrantsPlan } from '@/core/entities/subscription';
 import { Plan, PlanSlug, SEED_PLANS, planTier } from '@/core/entities/plan';
 import { Invoice, InvoiceStatus } from '@/core/entities/invoice';
 import { WorkspaceFeatureConfig, WorkspaceFeatures, WorkspaceEntitlements } from '@/core/entities/workspace';
@@ -7,11 +7,20 @@ import { IPlanRepository } from '@/core/repositories/plan.repository';
 import { IWorkspaceFeaturesRepository } from '@/core/repositories/workspace.repository';
 import { IDeliveryRepository } from '@/core/repositories/i-delivery-repository';
 import { IInvoiceRepository } from '@/core/repositories/invoice.repository';
+import { countsAsRoom } from '@/core/entities/delivery';
+import type { IWorkspaceAddonRepository } from '@/core/repositories/workspace-addon.repository';
 import { env } from '@/lib/env';
 import { hasExtendedLinkExpiry } from '@/lib/security/link-expiry';
 import { shareLinksPerDelivery } from '@/lib/share-links/limits';
 
 export { shareLinksPerDelivery };
+
+/** What Stripe says about a subscription, for upgradePlan. */
+export interface ProviderSubscriptionState {
+  status: 'active' | 'trialing';
+  currentPeriodEnd: string | null;
+  trialEndsAt: string | null;
+}
 
 export class SubscriptionService {
   constructor(
@@ -19,7 +28,8 @@ export class SubscriptionService {
     private readonly planRepo: IPlanRepository,
     private readonly featuresRepo: IWorkspaceFeaturesRepository,
     private readonly deliveryRepo: IDeliveryRepository,
-    private readonly invoiceRepo?: IInvoiceRepository
+    private readonly invoiceRepo?: IInvoiceRepository,
+    private readonly addonRepo?: IWorkspaceAddonRepository
   ) {}
 
   async listAvailablePlans(): Promise<Plan[]> {
@@ -115,24 +125,29 @@ export class SubscriptionService {
   private async loadPlanState(
     workspaceId: string,
     withOverrides: boolean
-  ): Promise<{ plan: Plan; sub: Subscription | null; overrides: Partial<WorkspaceFeatureConfig> | null }> {
-    const [plans, sub, overridesRecord] = await Promise.all([
+  ): Promise<{ plan: Plan; sub: Subscription | null; overrides: Partial<WorkspaceFeatureConfig> | null; addonGb: number }> {
+    const [plans, sub, overridesRecord, addonGb] = await Promise.all([
       this.planRepo.listAllPlans(),
       this.subscriptionRepo.findByWorkspaceId(workspaceId),
       withOverrides ? this.featuresRepo.findByWorkspaceId(workspaceId) : Promise.resolve(null),
+      withOverrides && this.addonRepo ? this.addonRepo.storageGb(workspaceId) : Promise.resolve(0),
     ]);
     return {
       plan: this.planForSubscription(sub, plans),
       sub,
       overrides: (overridesRecord?.features as Partial<WorkspaceFeatureConfig> | undefined) ?? null,
+      addonGb,
     };
   }
 
-  /** The plan a subscription grants now: Starter without one, after a lapse, or when its plan is retired. */
+  /**
+   * The plan a subscription grants now: Starter without one or after a lapse. A retired plan is
+   * no longer sold, but whoever is on it keeps it. Same rule: admin_workspace_overview() in SQL.
+   */
   private planForSubscription(sub: Subscription | null, plans: Plan[]): Plan {
     const starterPlan = plans.find((p) => p.slug === 'starter') || ({
       id: 'plan_starter',
-      name: 'Starter',
+      name: SEED_PLANS.starter.name!,
       slug: 'starter',
       priceCents: 0,
       currency: 'USD',
@@ -146,34 +161,27 @@ export class SubscriptionService {
 
     if (!sub) return starterPlan;
 
-    // Check expiration for trials
-    if (sub.status === 'trialing') {
-      if (sub.trialEndsAt && new Date(sub.trialEndsAt) < new Date()) {
-        return starterPlan;
-      }
-    }
+    if (!subscriptionGrantsPlan(sub)) return starterPlan;
 
-    // Inactive subscriptions forfeit high-tier features
-    if (sub.status === 'canceled' || sub.status === 'past_due') {
-      return starterPlan;
-    }
-
-    if (sub.status === 'active' || sub.status === 'trialing') {
-      const plan = plans.find((p) => p.id === sub.planId);
-      if (plan && plan.isActive) {
-        return plan;
-      }
-    }
+    const plan = plans.find((p) => p.id === sub.planId);
+    if (plan) return plan;
 
     return starterPlan;
   }
 
-  /** The plan's features with the workspace's overrides on top. */
-  private featuresFor(plan: Plan | null, overrides: Partial<WorkspaceFeatureConfig> | null): WorkspaceFeatureConfig {
-    const baselineFeatures: WorkspaceFeatureConfig =
+  /** The plan's features and add-ons, with the workspace's overrides on top (an override is the total). */
+  private featuresFor(
+    plan: Plan | null,
+    overrides: Partial<WorkspaceFeatureConfig> | null,
+    addonGb = 0
+  ): WorkspaceFeatureConfig {
+    const planFeatures: WorkspaceFeatureConfig =
       plan?.features && Object.keys(plan.features).length > 0
         ? plan.features
         : (SEED_PLANS.starter.features as WorkspaceFeatureConfig);
+
+    const baselineFeatures: WorkspaceFeatureConfig =
+      addonGb > 0 ? { ...planFeatures, storage_gb: Number(planFeatures.storage_gb ?? 0) + addonGb } : planFeatures;
 
     // Check for custom workspace overrides (if any exist)
     if (overrides && Object.keys(overrides).length > 0) {
@@ -184,6 +192,17 @@ export class SubscriptionService {
     }
 
     return baselineFeatures;
+  }
+
+  /** Each workspace's current plan name. For workspaces the caller belongs to (this skips RLS). */
+  async getPlanNames(workspaceIds: string[]): Promise<Record<string, string>> {
+    const [plans, subs] = await Promise.all([
+      this.planRepo.listAllPlans(),
+      this.subscriptionRepo.listByWorkspaceIds(workspaceIds),
+    ]);
+    return Object.fromEntries(
+      workspaceIds.map((id) => [id, this.planForSubscription(subs.find((s) => s.workspaceId === id) ?? null, plans).name])
+    );
   }
 
   async getCurrentPlan(workspaceId: string): Promise<Plan | null> {
@@ -199,8 +218,8 @@ export class SubscriptionService {
   }
 
   async getFeatures(workspaceId: string): Promise<WorkspaceFeatureConfig> {
-    const { plan, overrides } = await this.loadPlanState(workspaceId, true);
-    return this.featuresFor(plan, overrides);
+    const { plan, overrides, addonGb } = await this.loadPlanState(workspaceId, true);
+    return this.featuresFor(plan, overrides, addonGb);
   }
 
   async getEntitlements(workspaceId: string): Promise<WorkspaceEntitlements> {
@@ -209,8 +228,8 @@ export class SubscriptionService {
 
   /** The current plan and the entitlements it gives, from one read of the plan state. */
   async getPlanAndEntitlements(workspaceId: string): Promise<{ plan: Plan; entitlements: WorkspaceEntitlements }> {
-    const { plan, sub, overrides } = await this.loadPlanState(workspaceId, true);
-    return { plan, entitlements: this.entitlementsFor(workspaceId, plan, sub, this.featuresFor(plan, overrides)) };
+    const { plan, sub, overrides, addonGb } = await this.loadPlanState(workspaceId, true);
+    return { plan, entitlements: this.entitlementsFor(workspaceId, plan, sub, this.featuresFor(plan, overrides, addonGb)) };
   }
 
   private entitlementsFor(
@@ -252,17 +271,17 @@ export class SubscriptionService {
 
     const isTrial = sub?.status === 'trialing';
     const isActive = sub
-      ? sub.status === 'active' ||
-        (isTrial && (!sub.trialEndsAt || new Date(sub.trialEndsAt) >= new Date()))
+      ? subscriptionGrantsPlan(sub) || plan?.id === sub.planId
       : true;
 
     return {
       workspaceId,
       planSlug: plan?.slug || 'starter',
-      planName: plan?.name || 'Starter',
+      planName: plan?.name || 'Super 8',
       subscriptionStatus: sub?.status || 'active',
       isTrial,
       isActive,
+      paymentGraceEndsAt: sub && subscriptionGrantsPlan(sub) ? (graceEnd(sub)?.toISOString() ?? null) : null,
       features,
       limits: {
         storageGbMax: storageGb,
@@ -288,29 +307,12 @@ export class SubscriptionService {
     };
   }
 
-  async startTrial(workspaceId: string, planSlug: PlanSlug = 'starter'): Promise<Subscription> {
-    const plan = (await this.planRepo.findBySlug(planSlug)) || (await this.planRepo.findBySlug('starter'));
-    if (!plan) throw new Error(`Plan ${planSlug} not found`);
-
-    const trialEnd = new Date();
-    trialEnd.setDate(trialEnd.getDate() + 7);
-
-    const subscription = await this.subscriptionRepo.create({
-      workspaceId,
-      planId: plan.id,
-      status: 'trialing',
-      currency: plan.currency,
-      trialEndsAt: trialEnd.toISOString(),
-    });
-
-    return subscription;
-  }
-
   async upgradePlan(
     workspaceId: string,
     planSlugOrId: string,
     paymentProviderSubId?: string,
-    paymentProviderCustId?: string
+    paymentProviderCustId?: string,
+    provider?: ProviderSubscriptionState
   ): Promise<Subscription> {
     let plan = await this.planRepo.findBySlug(planSlugOrId as any);
     if (!plan) {
@@ -327,29 +329,50 @@ export class SubscriptionService {
       periodEnd.setMonth(periodEnd.getMonth() + 1);
     }
 
+    const status = provider?.status ?? 'active';
+    const currentPeriodEnd = provider?.currentPeriodEnd ?? periodEnd.toISOString();
+    const trialEndsAt = provider?.status === 'trialing' ? provider.trialEndsAt : null;
+
     let sub: Subscription;
     if (!currentSub) {
       sub = await this.subscriptionRepo.create({
         workspaceId,
         planId: plan.id,
-        status: 'active',
+        status,
         currency: plan.currency,
         paymentProviderSubId,
         paymentProviderCustId,
-        currentPeriodEnd: periodEnd.toISOString(),
+        currentPeriodEnd,
+        trialEndsAt,
       });
     } else {
       sub = await this.subscriptionRepo.update(currentSub.id, {
         planId: plan.id,
-        status: 'active',
+        status,
         currency: plan.currency,
+        trialEndsAt,
+        graceEndsAt: null,
         paymentProviderSubId: paymentProviderSubId || currentSub.paymentProviderSubId,
         paymentProviderCustId: paymentProviderCustId || currentSub.paymentProviderCustId,
-        currentPeriodEnd: periodEnd.toISOString(),
+        currentPeriodEnd,
       });
     }
 
     return sub;
+  }
+
+  /**
+   * A payment failed and Stripe is retrying. Records when, once: later events about the same
+   * failure mustn't extend the grace period.
+   */
+  async markPastDue(workspaceId: string): Promise<void> {
+    const current = await this.subscriptionRepo.findByWorkspaceId(workspaceId);
+    if (!current || current.status === 'past_due') return;
+    await this.subscriptionRepo.update(current.id, {
+      status: 'past_due',
+      currentPeriodEnd: new Date().toISOString(),
+      graceEndsAt: new Date(Date.now() + PAYMENT_GRACE_DAYS * 24 * 60 * 60 * 1000).toISOString(),
+    });
   }
 
   async cancelSubscription(workspaceId: string): Promise<Subscription> {
@@ -407,7 +430,7 @@ export class SubscriptionService {
       this.deliveryRepo.listByWorkspaceId(workspaceId),
     ]);
     const clientLinksLimit = features.client_links ?? 1;
-    const activeProjects = deliveries.filter((p) => p.status !== 'archived');
+    const activeProjects = deliveries.filter(countsAsRoom);
 
     if (clientLinksLimit === -1) {
       return { allowed: true, currentCount: activeProjects.length, maxAllowed: -1 };
@@ -420,7 +443,7 @@ export class SubscriptionService {
       maxAllowed: clientLinksLimit,
       reason: allowed
         ? undefined
-        : `Your current plan allows up to ${clientLinksLimit} active delivery room(s). Upgrade to Pro or Studio for unlimited delivery rooms.`,
+        : `Your current plan allows up to ${clientLinksLimit} active delivery room(s). Upgrade for more.`,
     };
   }
 
@@ -503,7 +526,7 @@ export class SubscriptionService {
       maxAllowed: portfolioLimit,
       reason: allowed
         ? undefined
-        : `Your current plan allows up to ${portfolioLimit} showcase film(s) on your portfolio. Upgrade to Basic or Pro for unlimited showcase films.`,
+        : `Your current plan allows up to ${portfolioLimit} showcase film(s) on your portfolio. Upgrade for more.`,
     };
   }
 

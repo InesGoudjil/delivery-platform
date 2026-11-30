@@ -26,6 +26,35 @@ export const SITE_SETTINGS = {
     }),
     { deliveryId: null, showOnLanding: false }
   ),
+
+  /**
+   * The waitlist (Admin -> Waitlist -> Settings). `enabled` is also read by the middleware
+   * (lib/middleware/waitlist-mode.ts) and the database's sign-up hook: don't rename it.
+   */
+  waitlist: siteSetting(
+    z.object({
+      /** Landing page closed, sign-up by invitation. */
+      enabled: z.boolean(),
+      joinsOpen: z.boolean(),
+      referralsEnabled: z.boolean(),
+      referralPoints: z.number().int().min(1).max(1000),
+      /** How long an invite link works. */
+      inviteDays: z.number().int().min(1).max(90),
+      /** How long before an invite expires its reminder goes out. 0: no reminders. */
+      reminderDays: z.number().int().min(0).max(30),
+      /** The waitlist page shows how many joined from this number up. 0: never. */
+      publicCountFrom: z.number().int().min(0).max(1_000_000),
+    }),
+    {
+      enabled: false,
+      joinsOpen: true,
+      referralsEnabled: true,
+      referralPoints: 10,
+      inviteDays: 7,
+      reminderDays: 2,
+      publicCountFrom: 100,
+    }
+  ),
 };
 
 export type SiteSettingKey = keyof typeof SITE_SETTINGS;

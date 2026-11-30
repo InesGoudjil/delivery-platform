@@ -1,7 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { getServerServices, getServerAdminServices } from "@/core/server";
+import { getServerServices } from "@/core/server";
+import { requireWorkspaceMember } from "@/core/security/guards";
 import {
   createTeamWorkspaceSchema,
   safeValidate,
@@ -19,20 +20,17 @@ export interface WorkspaceData {
   slug: string;
   logoUrl?: string | null;
   accentColor?: string | null;
-  accountType?: "individual" | "studio";
   ownerId?: string;
   storageUsedBytes?: number;
 }
 
 /**
- * Checks whether the current user is eligible to create a collaborative team workspace.
- * Requires an active subscription that includes team seats (e.g. Studio plan, team_seats > 1).
+ * Checks whether the current user is allowed to create another workspace.
+ * Requires owning a workspace on an active plan with team seats (70mm, Enterprise).
  */
 export async function checkTeamWorkspaceEligibilityAction(): Promise<WorkspaceActionResult<{
   eligible: boolean;
-  maxSeats: number;
-  planName?: string;
-  planSlug?: string;
+  blocker?: "plan" | "limit";
   reason?: string;
 }>> {
   try {
@@ -50,7 +48,7 @@ export async function checkTeamWorkspaceEligibilityAction(): Promise<WorkspaceAc
 }
 
 /**
- * Creates a secondary Team Workspace (accountType: 'studio').
+ * Creates another workspace, on the free plan.
  * Gated by checking that the user possesses a subscription with team seats (Studio plan).
  */
 export async function createTeamWorkspaceAction(formData: FormData): Promise<WorkspaceActionResult<{ slug: string }>> {
@@ -80,7 +78,7 @@ export async function createTeamWorkspaceAction(formData: FormData): Promise<Wor
     if (!eligibility.eligible) {
       return {
         success: false,
-        error: eligibility.reason || "Creating a Team Workspace requires a subscription with team seats (Studio Plan). Please upgrade your plan.",
+        error: eligibility.reason || "Creating another workspace requires a subscription with team seats. Please upgrade your plan.",
       };
     }
 
@@ -99,7 +97,7 @@ export async function createTeamWorkspaceAction(formData: FormData): Promise<Wor
 
     return { success: true, data: { slug: newWorkspace.slug } };
   } catch (err: any) {
-    return { success: false, error: err.message || "Failed to create team workspace." };
+    return { success: false, error: err.message || "Failed to create the workspace." };
   }
 }
 
@@ -140,7 +138,6 @@ export async function getWorkspaceDataAction(
         slug: workspace.slug,
         logoUrl: workspace.logoUrl,
         accentColor: workspace.accentColor,
-        accountType: workspace.accountType,
         ownerId: workspace.ownerId,
         storageUsedBytes: workspace.storageUsedBytes,
       },
@@ -150,3 +147,33 @@ export async function getWorkspaceDataAction(
   }
 }
 
+/** How long after signing in someone may delete a workspace. */
+const RECENT_SIGN_IN_MS = 15 * 60 * 1000;
+
+/**
+ * Deletes a workspace: its subscriptions are cancelled, it's hidden at once, and erased after 30
+ * days. Only the owner in owner_id, recently signed in, who typed its name.
+ */
+export async function deleteWorkspaceAction(
+  workspaceId: string,
+  typedName: string
+): Promise<{ success: true } | { success: false; error: string; signInAgain?: boolean }> {
+  try {
+    const { services, user, workspace } = await requireWorkspaceMember(String(workspaceId ?? ""), "owner");
+    if (workspace.ownerId !== user.id) {
+      return { success: false, error: "Only the person who owns this workspace can delete it." };
+    }
+    if (String(typedName ?? "").trim() !== workspace.brandName.trim()) {
+      return { success: false, error: "The name doesn't match." };
+    }
+    const signedInAt = Date.parse(user.last_sign_in_at ?? "");
+    if (!(Date.now() - signedInAt <= RECENT_SIGN_IN_MS)) {
+      return { success: false, error: "For your security, sign in again, then delete the workspace.", signInAgain: true };
+    }
+    await services.workspaceDeletion.request(workspace.id, user.id);
+    revalidatePath("/", "layout");
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err.message || "The workspace could not be deleted." };
+  }
+}

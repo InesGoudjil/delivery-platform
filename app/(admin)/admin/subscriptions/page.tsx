@@ -1,3 +1,6 @@
+import Link from "next/link";
+import { HEARTBEAT_JOBS } from "@/core/repositories/system-heartbeat.repository";
+import type { StripeIssue } from "@/core/services/stripe-check.service";
 import { requirePlatformAdminPage } from "@/core/admin/context";
 import { AdminLoadError, AdminPageHeader } from "../../_components/page-header";
 import { attempt } from "../../_lib/data";
@@ -71,5 +74,40 @@ export default async function AdminSubscriptionsPage() {
     };
   });
 
-  return <SubscriptionsClient plans={planItems} subscriptions={subscriptionItems} />;
+  // Last night's comparison with Stripe (core/services/stripe-check.service.ts).
+  const check = await attempt(() => admin.services.heartbeat.get(HEARTBEAT_JOBS.stripeCheck));
+  const heartbeat = check.ok ? check.value : null;
+  const found = (heartbeat?.details ?? null) as { total: number; issues: StripeIssue[] } | null;
+
+  return (
+    <>
+      <div className="mx-auto mb-6 max-w-7xl rounded-xl border border-border p-4 text-sm">
+        <p className="font-semibold">Stripe check</p>
+        {!heartbeat ? (
+          <p className="text-muted-foreground">Not run yet. It runs once a day with the scheduled job.</p>
+        ) : heartbeat.lastStatus === "failed" ? (
+          <p className="text-destructive">{heartbeat.lastError ?? "The last check failed."}</p>
+        ) : !found || found.total === 0 ? (
+          <p className="text-muted-foreground">Our subscriptions and Stripe&apos;s agree.</p>
+        ) : (
+          <ul className="mt-2 space-y-1">
+            {found.issues.map((issue, index) => (
+              <li key={index}>
+                {issue.workspaceId && workspaceById.has(issue.workspaceId) ? (
+                  <Link href={`/admin/workspaces/${issue.workspaceId}`} className="font-medium underline">
+                    {workspaceById.get(issue.workspaceId)!.brandName}
+                  </Link>
+                ) : (
+                  <span className="font-medium">No workspace</span>
+                )}{" "}
+                · {issue.problem} <span className="text-muted-foreground">{issue.subscriptionId}</span>
+              </li>
+            ))}
+            {found.total > found.issues.length && <li>and {found.total - found.issues.length} more</li>}
+          </ul>
+        )}
+      </div>
+      <SubscriptionsClient plans={planItems} subscriptions={subscriptionItems} />
+    </>
+  );
 }

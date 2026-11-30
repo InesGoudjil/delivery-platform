@@ -100,12 +100,17 @@ export interface TestDatabase {
   close(): Promise<void>;
 }
 
-export async function createTestDatabase(): Promise<TestDatabase> {
+/**
+ * `skip`: migrations to leave out, by the start of their file name, to test a migration on a
+ * database that doesn't have the earlier ones.
+ */
+export async function createTestDatabase(options: { skip?: string[] } = {}): Promise<TestDatabase> {
   const db = await PGlite.create({ extensions: { pgcrypto, uuid_ossp } });
   await db.exec(SUPABASE_BOOTSTRAP);
 
   const migrations = readdirSync(MIGRATIONS_DIR)
     .filter((file) => file.endsWith(".sql"))
+    .filter((file) => !options.skip?.some((prefix) => file.startsWith(prefix)))
     .sort();
 
   for (const file of migrations) {

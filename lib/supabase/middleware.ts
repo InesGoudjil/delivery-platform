@@ -25,9 +25,12 @@ interface PendingCookie {
 
 type SessionStatus = 'active' | 'revoked' | 'unknown';
 
-/** Workspace pages (/[workspaceSlug]/[section]): signed-out visitors are sent to /login. */
+/**
+ * Workspace pages (/[workspaceSlug]/[section]): signed-out visitors are sent to /login. The
+ * section must be a whole segment, so /r/settingsAB (a short link) isn't one.
+ */
 const WORKSPACE_ROUTE =
-  /^\/([^/]+)\/(deliveries|portfolio|settings|storage|billing|members|notifications|security|projects|docs|help)/;
+  /^\/([^/]+)\/(deliveries|portfolio|settings|storage|billing|members|notifications|security|projects|docs|help)(?:\/|$)/;
 
 /**
  * Pages only a fully signed-in user can use. A session awaiting its two-factor code is sent from

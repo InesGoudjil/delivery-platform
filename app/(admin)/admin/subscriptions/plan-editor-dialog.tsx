@@ -68,7 +68,7 @@ export const CAPABILITIES: { key: BooleanFeature; label: string; short: string; 
   { key: "download_notifications", label: "Download notifications", short: "Download alerts", hint: "Email when a client downloads" },
   { key: "priority_support", label: "Priority support", short: "Priority support", hint: "Support answers these first" },
   { key: "silo_archive", label: "The Silo cold archive", short: "Silo", hint: "Secure long-term archive" },
-  { key: "white_label", label: "White-label", short: "White-label", hint: "Remove the CineSpace watermark" },
+  { key: "white_label", label: "No CineSpace branding", short: "No branding", hint: "Hides the CineSpace footer in rooms and portfolio" },
 ];
 
 /** A plan's stored features as the editor's full set. Unset values take the defaults the app applies. */
@@ -171,7 +171,7 @@ function draftProblem(draft: Draft, tier: PlanTierItem | null): string | null {
     if (draft.slug.endsWith(YEARLY_SLUG_SUFFIX)) return `The slug can't end in "${YEARLY_SLUG_SUFFIX}".`;
   }
   if (!Number.isFinite(draft.priceUsd) || draft.priceUsd < 0) return "Enter the monthly price.";
-  if (tier?.monthly.slug === "starter" && draft.priceUsd > 0) return "Starter stays free: workspaces fall back to it.";
+  if (tier?.monthly.slug === "starter" && draft.priceUsd > 0) return "This plan stays free: workspaces fall back to it.";
   if (tier && tier.monthly.priceCents > 0 && draft.priceUsd === 0) {
     return "A paid plan can't become free. Create a free plan instead.";
   }
@@ -320,7 +320,14 @@ function PlanEditorForm({
         setError(res.error || "The plan couldn't be saved.");
         return;
       }
-      onDone(isNew ? `${name} created.` : `${name} saved.`);
+      const stripeNamesStale = "stripeNamesSynced" in res && !res.stripeNamesSynced;
+      onDone(
+        isNew
+          ? `${name} created.`
+          : stripeNamesStale
+          ? `${name} saved, but Stripe still shows the old name. Save again to retry.`
+          : `${name} saved.`
+      );
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
     } finally {
@@ -347,7 +354,7 @@ function PlanEditorForm({
               <Input
                 id="plan-name"
                 value={draft.name}
-                placeholder="e.g. Pro"
+                placeholder="e.g. 35mm"
                 maxLength={100}
                 autoFocus={isNew}
                 onChange={(e) => {
@@ -397,7 +404,7 @@ function PlanEditorForm({
               htmlFor="plan-price"
               hint={
                 isStarter
-                  ? "Starter is always free."
+                  ? "This plan is always free."
                   : draft.priceUsd === 0
                     ? "Free plan: no Stripe price."
                     : "Billed every month."

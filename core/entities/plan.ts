@@ -30,6 +30,19 @@ export function planTier(slug: string): string {
   return slug.endsWith(YEARLY_SLUG_SUFFIX) ? slug.slice(0, -YEARLY_SLUG_SUFFIX.length) : slug;
 }
 
+/** Plans made while testing billing: never shown, never sold. */
+const SCRATCH_PLAN_SLUGS = new Set(['test', 'test3']);
+
+/** Whether a plan may be shown on the pricing screens. */
+export function isPlanListed(plan: Pick<Plan, 'isActive' | 'slug'>): boolean {
+  return plan.isActive && !SCRATCH_PLAN_SLUGS.has(planTier(plan.slug));
+}
+
+/** Whether a plan may be bought. Plan ids are public, so checkout asks this, not only the screens. */
+export function isPlanOnSale(plan: Pick<Plan, 'isActive' | 'slug' | 'priceCents'>): boolean {
+  return isPlanListed(plan) && plan.priceCents > 0;
+}
+
 /** The slug of a tier's yearly plan. */
 export function yearlyPlanSlug(slug: string): string {
   return `${planTier(slug)}${YEARLY_SLUG_SUFFIX}`;
@@ -88,7 +101,7 @@ export function yearlySavingsLabel<P extends PricedPlan>(groups: PlanTierGroup<P
 
 export const SEED_PLANS: Record<string, Partial<Plan>> = {
   starter: {
-    name: 'Starter',
+    name: 'Super 8',
     slug: 'starter',
     priceCents: 0,
     currency: 'USD',
@@ -96,32 +109,8 @@ export const SEED_PLANS: Record<string, Partial<Plan>> = {
     sortOrder: 1,
     isActive: true,
     features: {
-      storage_gb: 2,
-      client_links: 1,
-      portfolio_videos: 4,
-      team_seats: 1,
-      languages: ['en'],
-      whatsapp_delivery: false,
-      password_protected: false,
-      watermark: false,
-      branding: false,
-      download_notifications: false,
-      priority_support: false,
-      silo_archive: false,
-      white_label: false,
-    },
-  },
-  basic: {
-    name: 'Basic',
-    slug: 'basic',
-    priceCents: 1200,
-    currency: 'USD',
-    billingInterval: 'month',
-    sortOrder: 2,
-    isActive: true,
-    features: {
-      storage_gb: 100,
-      client_links: 20,
+      storage_gb: 10,
+      client_links: 2,
       portfolio_videos: -1,
       team_seats: 1,
       languages: ['en'],
@@ -135,16 +124,41 @@ export const SEED_PLANS: Record<string, Partial<Plan>> = {
       white_label: false,
     },
   },
+  basic: {
+    name: '16mm',
+    slug: 'basic',
+    priceCents: 1400,
+    currency: 'USD',
+    billingInterval: 'month',
+    sortOrder: 2,
+    isActive: true,
+    features: {
+      storage_gb: 500,
+      client_links: -1,
+      share_links_per_delivery: -1,
+      portfolio_videos: -1,
+      team_seats: 1,
+      languages: ['en'],
+      whatsapp_delivery: true,
+      password_protected: true,
+      watermark: true,
+      branding: false,
+      download_notifications: true,
+      priority_support: false,
+      silo_archive: true,
+      white_label: false,
+    },
+  },
   pro: {
-    name: 'Pro',
+    name: '35mm',
     slug: 'pro',
-    priceCents: 2900,
+    priceCents: 3500,
     currency: 'USD',
     billingInterval: 'month',
     sortOrder: 3,
     isActive: true,
     features: {
-      storage_gb: 500,
+      storage_gb: 1024,
       client_links: -1,
       portfolio_videos: -1,
       team_seats: 1,
@@ -156,19 +170,19 @@ export const SEED_PLANS: Record<string, Partial<Plan>> = {
       download_notifications: true,
       priority_support: true,
       silo_archive: true,
-      white_label: false,
+      white_label: true,
     },
   },
   studio: {
-    name: 'Studio',
+    name: '70mm',
     slug: 'studio',
-    priceCents: 6900,
+    priceCents: 7200,
     currency: 'USD',
     billingInterval: 'month',
     sortOrder: 4,
     isActive: true,
     features: {
-      storage_gb: 2048,
+      storage_gb: 3072,
       client_links: -1,
       portfolio_videos: -1,
       team_seats: 5,

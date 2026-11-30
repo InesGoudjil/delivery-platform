@@ -1,5 +1,6 @@
 import type { CoreServices } from "@/core/container";
 import type { Delivery } from "@/core/entities/delivery";
+import { isWellFormedShortCode } from "@/core/entities/share-link";
 import type { Workspace } from "@/core/entities/workspace";
 import { isWellFormedShareToken, roomState, type ClientRoomState } from "@/core/security/client-room";
 import type { SiteSetting } from "@/core/services/site-settings.service";
@@ -59,6 +60,17 @@ export function shareTokenFromReviewLink(link: string): string | null {
   const match = /\/deliver\/([^/?#\s]+)/.exec(value);
   const candidate = match ? decodeURIComponentSafe(match[1]) : value;
   return isWellFormedShareToken(candidate) ? candidate.trim() : null;
+}
+
+/**
+ * The short code in a short review link (…/r/<code>), or null. A bare code isn't taken: it reads
+ * the same as a bare share token, which shareTokenFromReviewLink handles.
+ */
+export function shortCodeFromReviewLink(link: string): string | null {
+  const match = /\/r\/([^/?#\s]+)/.exec(link.trim());
+  if (!match) return null;
+  const code = decodeURIComponentSafe(match[1]);
+  return isWellFormedShortCode(code) ? code : null;
 }
 
 function decodeURIComponentSafe(value: string): string {

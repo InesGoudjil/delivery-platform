@@ -103,6 +103,28 @@ export async function replaceStripePrice(
 }
 
 /**
+ * Names a price's Stripe product, which checkout and invoices show. Never throws: a plan is saved
+ * before this runs. False when Stripe couldn't be updated; saving the plan again retries.
+ */
+export async function renameStripeProduct(stripePriceId: string, name: string): Promise<boolean> {
+  const stripe = getStripeClient();
+  if (!stripe || stripePriceId.startsWith('price_mock_')) return true;
+
+  try {
+    const price = await stripe.prices.retrieve(stripePriceId, { expand: ['product'] });
+    const product = price.product;
+    if (typeof product === 'string' || !('name' in product)) return false;
+    if (product.name !== name) {
+      await stripe.products.update(product.id, { name, description: `CineSpace ${name} Subscription Tier` });
+    }
+    return true;
+  } catch (err: any) {
+    log.warn({ err, stripePriceId, name }, 'Failed to rename product in Stripe');
+    return false;
+  }
+}
+
+/**
  * Archives (deactivates) a Stripe Price and its parent Product.
  */
 export async function archiveStripeProductAndPrice(stripePriceId?: string | null): Promise<void> {

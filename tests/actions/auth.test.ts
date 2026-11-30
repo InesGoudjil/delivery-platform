@@ -10,6 +10,7 @@ vi.mock("@/lib/posthog", () => ({ captureLogin: vi.fn(), captureSignup: vi.fn() 
 
 import { headers } from "next/headers";
 import * as serverModule from "@/core/server";
+import * as signupGate from "@/core/security/signup-gate";
 import { loginAction, signupAction, requestPasswordResetAction, changePasswordAction } from "@/app/actions/auth";
 import { InMemoryRatelimit } from "@/lib/upstash/ratelimit";
 import { TERMS_VERSION } from "@/lib/legal/terms";
@@ -42,7 +43,10 @@ function fakeServices() {
       registerSession: vi.fn().mockResolvedValue({ isRevoked: false }),
       revokeAllOtherSessions: vi.fn().mockResolvedValue([]),
     },
-    waitlist: { claimInvite: vi.fn().mockResolvedValue({}) },
+    waitlist: {
+      claimInvite: vi.fn().mockResolvedValue(true),
+      markRegistered: vi.fn().mockResolvedValue(false),
+    },
     profile: {
       syncOAuthProfile: vi.fn().mockResolvedValue({}),
       // Accepted the current Terms already, unless a test says otherwise.
@@ -83,6 +87,7 @@ describe("app/actions/auth", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     InMemoryRatelimit.reset();
+    vi.spyOn(signupGate, "checkSignupGate").mockResolvedValue({ allowed: true });
     vi.mocked(headers).mockResolvedValue(new Headers({ "x-forwarded-for": "203.0.113.7", host: "app.test" }));
 
     services = fakeServices();
@@ -201,7 +206,21 @@ describe("app/actions/auth", () => {
         emailRedirectTo: "https://app.test/api/auth/callback?redirect=%2Finvite%2Fabc123",
         captchaToken: undefined,
       });
-      expect(services.waitlist.claimInvite).toHaveBeenCalledWith("wl-token");
+      expect(services.waitlist.claimInvite).toHaveBeenCalledWith(
+        "wl-token",
+        expect.objectContaining({ id: USER_ID, email: "ann@test.example" })
+      );
+    });
+
+    it("refuses people without an invite before anything reaches Supabase", async () => {
+      vi.spyOn(signupGate, "checkSignupGate").mockResolvedValue({ allowed: false, message: "By invitation" });
+      await expect(signup({ waitlist_token: "wl", redirect: "/invite/abc" })).resolves.toEqual({ error: "By invitation" });
+      expect(signupGate.checkSignupGate).toHaveBeenCalledWith({
+        waitlistToken: "wl",
+        returnTo: "/invite/abc",
+        email: "ann@test.example",
+      });
+      expect(services.auth.signUp).not.toHaveBeenCalled();
     });
 
     it("needs the terms box ticked, and records the acceptance with the service role", async () => {

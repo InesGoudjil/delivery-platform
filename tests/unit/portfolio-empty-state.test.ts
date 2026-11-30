@@ -6,6 +6,7 @@ import { PortfolioProvider } from "@/app/(public)/p/[handle]/_components/portfol
 import { FilmmakerProfile } from "@/lib/portfolio-data";
 
 const emptyProfile: FilmmakerProfile = {
+  accentColor: "#F5551D",
   name: "Apex Studio",
   handle: "apexstudio",
   title: "Apex Studio Portfolio",
@@ -46,7 +47,7 @@ describe("Portfolio Empty State", () => {
     );
 
     // Verifies empty state rendered
-    expect(html).toContain("No featured projects published yet.");
+    expect(html).toContain("No cinematic films published yet.");
 
     // Verifies no mock projects exist in render
     expect(html).not.toContain("Boxing Event");

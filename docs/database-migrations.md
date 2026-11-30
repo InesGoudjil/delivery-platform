@@ -36,6 +36,22 @@ Tests marked `it.fails` are known gaps: they pass while the gap exists, and when
 | `20261111120400_guest_comment_ownership.sql` | Client-room comments record which browser wrote them, so guests can only change their own. Members can't post as a guest. |
 | `20261111120500_explicit_portfolio_pieces.sql` | `assets.is_portfolio`: only explicitly marked files appear on the public portfolio (not every file outside a delivery). Backfills existing standalone pieces from their storage path. |
 
+## Waitlist (2026-12-01)
+
+Apply these in order, **before deploying the code** that uses them. They need
+`20261115120000_site_settings.sql` and `20261113130000_admin_operations.sql`.
+
+| Migration | What it does |
+|---|---|
+| `20261201120000_waitlist_repair.sql` | The columns the code writes, hashed invite tokens that expire, and functions for the writes that race. Marks people whose confirmed address already has an account as registered. |
+| `20261201130000_waitlist_signup_gate.sql` | The sign-up hook. It does nothing until it's enabled (docs/auth.md). |
+| `20261201140000_waitlist_console.sql` | The email outbox, broadcasts, unsubscribing and the admin panel's functions. |
+
+Between applying them and deploying, invite links already emailed don't open. To re-run, run all
+three in order: the third replaces functions of the first.
+
+## Rollout of the 2026-11-11 migrations
+
 **Rollout.** These migrations and the code that ships with them depend on each other:
 the new code writes the new columns, and the old code breaks under the new policies
 (direct file-location writes, the storage counter, anonymous reads). Ship them together:

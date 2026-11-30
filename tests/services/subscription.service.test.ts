@@ -296,7 +296,7 @@ describe("core/services/SubscriptionService", () => {
       expect(planRepo.findBySlug).not.toHaveBeenCalled();
     });
 
-    it("falls back to Starter when the subscription's plan is retired", async () => {
+    it("keeps a retired plan for whoever is on it", async () => {
       vi.mocked(subscriptionRepo.findByWorkspaceId!).mockResolvedValue({
         id: "sub_old",
         workspaceId: "ws_old",
@@ -305,7 +305,46 @@ describe("core/services/SubscriptionService", () => {
       } as any);
       vi.mocked(planRepo.listAllPlans!).mockResolvedValue([starterPlan, { ...proPlan, isActive: false }]);
 
-      expect((await service.getCurrentPlan("ws_old"))?.slug).toBe("starter");
+      expect((await service.getCurrentPlan("ws_old"))?.slug).toBe("pro");
+    });
+
+    it.each([
+      [0, "pro"],
+      [6.9, "pro"],
+      [7.1, "starter"],
+    ])("%s days after a failed payment, gives %s", async (days, slug) => {
+      vi.mocked(subscriptionRepo.findByWorkspaceId!).mockResolvedValue({
+        planId: "plan_pro",
+        status: "past_due",
+        currentPeriodEnd: new Date(Date.now() - days * 86_400_000).toISOString(),
+      } as any);
+      expect((await service.getCurrentPlan("ws"))?.slug).toBe(slug);
+      expect((await service.getEntitlements("ws")).isActive).toBe(slug === "pro");
+    });
+
+    it.each([
+      ["adds to the plan", null, 1024 + 500],
+      ["gives way to an override, which is the total", { storage_gb: 700 }, 700],
+    ])("storage from add-ons %s", async (_label, features, expected) => {
+      vi.mocked(subscriptionRepo.findByWorkspaceId!).mockResolvedValue({ planId: "plan_x", status: "active" } as any);
+      vi.mocked(planRepo.listAllPlans!).mockResolvedValue([starterPlan, { ...proPlan, id: "plan_x", features: { storage_gb: 500 } }] as any);
+      vi.mocked(featuresRepo.findByWorkspaceId!).mockResolvedValue(features ? ({ features } as any) : null);
+      const withAddons = new SubscriptionService(
+        subscriptionRepo as any, planRepo as any, featuresRepo as any, deliveryRepo as any, undefined,
+        { storageGb: async () => 1024, save: vi.fn() }
+      );
+      expect((await withAddons.getEntitlements("ws")).limits.storageGbMax).toBe(expected);
+      expect((await withAddons.getFeatures("ws")).storage_gb).toBe(expected);
+    });
+
+    it("starts the grace period once", async () => {
+      const update = vi.fn().mockResolvedValue({});
+      subscriptionRepo.update = update;
+      vi.mocked(subscriptionRepo.findByWorkspaceId!).mockResolvedValueOnce({ id: "s", status: "active" } as any);
+      await service.markPastDue("ws");
+      vi.mocked(subscriptionRepo.findByWorkspaceId!).mockResolvedValueOnce({ id: "s", status: "past_due" } as any);
+      await service.markPastDue("ws");
+      expect(update).toHaveBeenCalledTimes(1);
     });
   });
 

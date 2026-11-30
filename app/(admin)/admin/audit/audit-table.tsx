@@ -102,6 +102,7 @@ export function AuditTable({
         { value: "user", label: "Users" },
         { value: "plan", label: "Plans" },
         { value: "waitlist", label: "Waitlist" },
+        { value: "site_setting", label: "Site settings" },
       ],
     },
     {

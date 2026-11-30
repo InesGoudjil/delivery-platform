@@ -34,6 +34,7 @@ import {
 } from "@/components/ui/typography";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
+import { COPY_BY_HAND, copyToClipboard } from "@/lib/clipboard";
 import { useOptionalEntitlements } from "@/components/providers/entitlements-provider";
 import { EXTENDED_LINK_EXPIRY_MESSAGE, isExtendedDefaultLinkDays } from "@/lib/security/link-expiry";
 import { AccountCredentials } from "./_components/account-credentials";
@@ -236,9 +237,9 @@ export default function SecurityPage() {
     }
   };
 
-  const handleCopySecret = () => {
+  const handleCopySecret = async () => {
     if (!enrollData?.totp?.secret) return;
-    navigator.clipboard.writeText(enrollData.totp.secret);
+    if (!(await copyToClipboard(enrollData.totp.secret, "the secret", COPY_BY_HAND))) return;
     setCopiedSecret(true);
     setTimeout(() => setCopiedSecret(false), 2000);
     toast.success("Secret copied to clipboard");
@@ -410,7 +411,7 @@ export default function SecurityPage() {
                   type="button"
                   disabled={isSavingExpiration}
                   onClick={() => handleSelectExpiration(opt.value)}
-                  title={isLocked ? "Needs Pro or Studio" : undefined}
+                  title={isLocked ? "Needs a higher plan" : undefined}
                   className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer inline-flex items-center gap-1.5 ${
                     isSelected
                       ? "bg-primary text-primary-foreground border-primary shadow-sm"
@@ -432,7 +433,7 @@ export default function SecurityPage() {
             You can change a link&apos;s expiry in its Share dialog.
             {!canExtendExpiry && (
               <>
-                {" "}Links longer than 30 days, or that never expire, need Pro or Studio.{" "}
+                {" "}Links longer than 30 days, or that never expire, need a higher plan.{" "}
                 <Link href={`/${workspaceSlug}/subscription`} className="text-primary hover:underline">
                   Upgrade
                 </Link>

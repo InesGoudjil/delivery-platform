@@ -34,7 +34,7 @@ export default async function TermsPage() {
       title: "2. SERVICE PLANS",
       content: (
         <p>
-          Our free Starter plan is subject to usage limits and may be modified or discontinued at any time; inactive free accounts may be deleted. Paid subscriptions (Basic, Pro, Studio) are billed in advance and fees are non-refundable except where required by law. If a payment fails, your account may revert to Starter limits and uploads may be suspended until usage is reduced or the plan is renewed.
+          Our free Super 8 plan is subject to usage limits and may be modified or discontinued at any time; inactive free accounts may be deleted. Paid subscriptions (16mm, 35mm, 70mm) are billed in advance and fees are non-refundable except where required by law. If a payment fails, your account may revert to Super 8 limits and uploads may be suspended until usage is reduced or the plan is renewed.
         </p>
       ),
     },
@@ -42,7 +42,7 @@ export default async function TermsPage() {
       title: "3. THE SILO (ARCHIVAL STORAGE)",
       content: (
         <p>
-          The Silo is cold storage for delivered projects, available on Pro and Studio plans. Access to Silo content requires an active paid subscription; if your subscription lapses, archived data is preserved but locked until you resume a paid plan. The Silo is designed for archival purposes — restore times of 24–48 hours apply, and content is not instantly streamable.
+          The Silo is cold storage for delivered projects, offered as a paid yearly add-on on the 16mm, 35mm and 70mm plans once it becomes available. Access to Silo content requires an active paid subscription; if your subscription lapses, archived data is preserved but locked until you resume a paid plan. The Silo is designed for archival purposes — restore times of 12–48 hours apply, and content is not instantly streamable.
         </p>
       ),
     },
@@ -50,7 +50,7 @@ export default async function TermsPage() {
       title: "4. FAIR USE",
       content: (
         <p>
-          CineSpace is built for the delivery and archiving of professional visual media by human-led workflows. Automated scripts, bots, or upload/delete cycles designed to bypass plan limits are prohibited. Backend processing (transcoding, proxies) is a shared resource; accounts that ingest several times their plan&rsquo;s storage per billing cycle may be temporarily throttled. If you have a legitimate high-volume need, contact us for a custom solution. Reselling your account or using your storage as a public file host is not permitted.
+          Storage is for active client work and your portfolio. Older projects can be moved to The Silo. Silo restores are free up to 50% of your Silo storage per year. Beyond that, restores are $15 per 100 GB. CineSpace is built for the delivery and archiving of professional visual media by human-led workflows. Automated scripts, bots, or upload/delete cycles designed to bypass plan limits are prohibited. Backend processing (transcoding, proxies) is a shared resource; accounts that ingest several times their plan&rsquo;s storage per billing cycle may be temporarily throttled. If you have a legitimate high-volume need, contact us for a custom solution. Reselling your account or using your storage as a public file host is not permitted.
         </p>
       ),
     },

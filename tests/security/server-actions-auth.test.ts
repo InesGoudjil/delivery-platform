@@ -74,8 +74,12 @@ const PUBLIC_ACTIONS: Record<string, PublicActionEntry> = {
     reason: "public waitlist sign-up (honeypot + waitlistJoin rate limit)",
   },
   "app/actions/waitlist.ts#checkWaitlistStatusAction": {
-    rateLimited: false,
-    reason: "public 'check my position' lookup. Not rate limited, and it confirms whether any email is on the waitlist",
+    rateLimited: true,
+    reason: "public 'email me my place' form (bot check, waitlistStatus rate limit). Answers the same for every address",
+  },
+  "app/actions/waitlist.ts#unsubscribeWaitlistAction": {
+    rateLimited: true,
+    reason: "the unsubscribe token from the email is the credential; waitlistStatus rate limit per IP",
   },
   "app/actions/inquiries.ts#submitPortfolioInquiryAction": {
     rateLimited: false,
@@ -104,7 +108,6 @@ const USER_SCOPED_ACTIONS: Record<string, string> = {
   "app/actions/account.ts#acceptTermsAction": "records that the caller accepts the Terms, on their own profile",
   "app/actions/members.ts#acceptWorkspaceInvitationAction":
     "the invitation token plus the caller's confirmed email matching the invited one; it adds the caller to the inviting workspace",
-  "app/actions/projects.ts#createProjectAction": "creates a delivery in the caller's own workspace (getOrCreateWorkspace(user.id))",
   "app/actions/sessions.ts#getActiveSessionsAction": "lists the caller's own sessions",
   "app/actions/sessions.ts#revokeSessionAction": "revokes one of the caller's own sessions (the query filters on user_id)",
   "app/actions/sessions.ts#revokeAllOtherSessionsAction": "signs the caller out of their other sessions",
@@ -143,7 +146,29 @@ const SERVICE_ROLE_ACTIONS: Record<string, string> = {
   "app/actions/admin.ts#updateWorkspaceFeaturesAction": "platform admin, audited; staff choose the workspace on purpose",
   "app/actions/admin.ts#updateUserRoleAction":
     "platform admin, audited; the role itself is written through the admin's own session (prevent_role_escalation)",
-  "app/actions/waitlist.ts#inviteWaitlistCohortAction": "platform admin, audited; the waitlist isn't tenant data",
+  "app/actions/waitlist.ts#joinWaitlistAction":
+    "public form; after it answers, sends the outbox's due waitlist emails. No ids come from the browser",
+  "app/actions/waitlist.ts#checkWaitlistStatusAction":
+    "public form; after it answers, sends the outbox's due waitlist emails. No ids come from the browser",
+  "app/actions/admin-waitlist.ts#inviteWaitlistCohortAction": "platform admin, audited; the waitlist isn't tenant data",
+  "app/actions/admin-waitlist.ts#inviteWaitlistPeopleAction": "platform admin, audited; the waitlist isn't tenant data",
+  "app/actions/admin-waitlist.ts#resendWaitlistInviteAction": "platform admin, audited; the waitlist isn't tenant data",
+  "app/actions/admin-waitlist.ts#copyWaitlistLinkAction": "platform admin, audited; the waitlist isn't tenant data",
+  "app/actions/admin-waitlist.ts#revokeWaitlistInviteAction": "platform admin, audited; the waitlist isn't tenant data",
+  "app/actions/admin-waitlist.ts#rejectWaitlistPeopleAction": "platform admin, audited; the waitlist isn't tenant data",
+  "app/actions/admin-waitlist.ts#restoreWaitlistPeopleAction": "platform admin, audited; the waitlist isn't tenant data",
+  "app/actions/admin-waitlist.ts#setWaitlistPriorityAction": "platform admin, audited; the waitlist isn't tenant data",
+  "app/actions/admin-waitlist.ts#setWaitlistNoteAction": "platform admin, audited; the waitlist isn't tenant data",
+  "app/actions/admin-waitlist.ts#addToWaitlistAction": "platform admin, audited; the waitlist isn't tenant data",
+  "app/actions/admin-waitlist.ts#deleteFromWaitlistAction": "platform admin, audited; the waitlist isn't tenant data",
+  "app/actions/admin-waitlist.ts#exportWaitlistAction": "platform admin, audited; the waitlist isn't tenant data",
+  "app/actions/admin-waitlist.ts#retryWaitlistEmailsAction": "platform admin, audited; the waitlist isn't tenant data",
+  "app/actions/admin-waitlist.ts#updateWaitlistSettingsAction": "platform admin, audited; the waitlist isn't tenant data",
+  "app/actions/admin-waitlist.ts#createWaitlistBroadcastAction": "platform admin, audited; the waitlist isn't tenant data",
+  "app/actions/admin-waitlist.ts#testWaitlistBroadcastAction": "platform admin, audited; the waitlist isn't tenant data",
+  "app/actions/admin-waitlist.ts#sendWaitlistBroadcastAction": "platform admin, audited; the waitlist isn't tenant data",
+  "app/actions/admin-waitlist.ts#cancelWaitlistBroadcastAction": "platform admin, audited; the waitlist isn't tenant data",
+  "app/actions/admin-waitlist.ts#deleteWaitlistDraftAction": "platform admin, audited; the waitlist isn't tenant data",
   "app/actions/admin.ts#signOutUserEverywhereAction": "platform admin, audited; not on themselves; staff choose the user on purpose",
   "app/actions/admin.ts#banUserAction": "platform admin, audited; not on themselves or other platform admins",
   "app/actions/admin.ts#unbanUserAction": "platform admin, audited; staff choose the user on purpose",

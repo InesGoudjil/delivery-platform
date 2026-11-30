@@ -59,7 +59,7 @@ describe("the studio's WhatsApp number", () => {
   it("gets a code once the number reads right and the plan includes WhatsApp", async () => {
     expect((await startWhatsAppVerificationAction("studio-a", "call me")).success).toBe(false);
     user.subscription.canDeliverWhatsApp.mockResolvedValueOnce(false);
-    expect((await startWhatsAppVerificationAction("studio-a", "+971 50 123 4567")).error).toMatch(/plans/);
+    expect((await startWhatsAppVerificationAction("studio-a", "+971 50 123 4567")).error).toMatch(/your plan/);
     expect(admin.whatsapp.startVerification).not.toHaveBeenCalled();
 
     const result = await startWhatsAppVerificationAction("studio-a", "+971 50 123 4567");
@@ -102,7 +102,7 @@ describe("sending the review link on WhatsApp", () => {
     expect((await send({ clientConsent: false })).error).toMatch(/agreed/);
     expect((await send({ phone: "nope" })).error).toMatch(/number/);
     user.subscription.canDeliverWhatsApp.mockResolvedValueOnce(false);
-    expect((await send()).error).toMatch(/plans/);
+    expect((await send()).error).toMatch(/your plan/);
     delivery.expiresAt = new Date(Date.now() - 60_000).toISOString();
     expect((await send()).error).toMatch(/expired/);
     expect(admin.whatsapp.sendDeliveryToClient).not.toHaveBeenCalled();
@@ -120,6 +120,25 @@ describe("sending the review link on WhatsApp", () => {
       expect.objectContaining({ deliveryId: DEL, phone: "971501234567", clientId: "c-1" })
     );
     expect(user.client.updateClient).toHaveBeenCalledWith("c-1", { whatsappConsentAt: expect.any(String), whatsappConsentBy: "u-editor" });
+  });
+
+  it("sends the main link's short code once short links are on", async () => {
+    user.shareLink = { primaryShortCode: vi.fn(async () => "Xk7pQ2mA9d") };
+    const saved = process.env.NEXT_PUBLIC_SHORT_LINKS;
+    process.env.NEXT_PUBLIC_SHORT_LINKS = "on";
+    try {
+      await send();
+      expect(admin.whatsapp.sendDeliveryToClient).toHaveBeenCalledWith(expect.objectContaining({ linkShortCode: "Xk7pQ2mA9d" }));
+    } finally {
+      if (saved === undefined) delete process.env.NEXT_PUBLIC_SHORT_LINKS;
+      else process.env.NEXT_PUBLIC_SHORT_LINKS = saved;
+    }
+
+    admin.whatsapp.sendDeliveryToClient.mockClear();
+    user.shareLink.primaryShortCode.mockClear();
+    await send();
+    expect(admin.whatsapp.sendDeliveryToClient).toHaveBeenCalledWith(expect.objectContaining({ linkShortCode: null }));
+    expect(user.shareLink.primaryShortCode).not.toHaveBeenCalled();
   });
 
   it("doesn't record consent when the message didn't go out", async () => {

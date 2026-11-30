@@ -7,9 +7,10 @@ CineSpace tells studios about client activity, and sends review links to clients
 | --- | --- | --- |
 | A client approves a cut, or every file | Owners and admins | The studio's verified number |
 | A client comments or replies | Owners and admins, one email per ten-minute batch (below) | The studio's number, grouped (below) |
-| A client downloads files (delivery has download alerts on, Pro plan) | Owners and admins | The studio's number |
+| A client downloads files (delivery has download alerts on, plan includes them) | Owners and admins | The studio's number |
 | A studio member sends the review link | The client's email | The client's number, with their consent |
-| Workspace invitations, waitlist, Silo restores | As before | – |
+| Workspace invitations, Silo restores | As before | – |
+| Waitlist confirmation, invite, reminder, broadcast | The person (below) | – |
 
 Each alert has its own email and WhatsApp switch under **Settings → Notifications**. Only
 admins and owners can change them. WhatsApp needs a plan with WhatsApp (Basic and up).
@@ -31,6 +32,17 @@ The settings keep their ZeptoMail names (see `.env.example`):
 Set `NEXT_PUBLIC_APP_URL` to the app's public URL: links in emails and WhatsApp messages are built
 from it. In development, `/api/dev/emails` on the dev server previews every email and sends any of
 them to an address you type.
+
+### Waitlist emails
+
+They wait in an outbox (`waitlist_messages`) and are sent right after the request that queued them,
+then by `/api/cron/notifications`, which also queues reminders. A failed email is tried five times, a
+few minutes further apart each time, then shown as failed in Admin -> Waitlist -> Invites. Without a
+scheduler, reminders, retries and most of a large group or broadcast don't go out. An email is sent
+at least once: a crash at the wrong moment can repeat one.
+
+Reminders and broadcasts carry `List-Unsubscribe` headers, sent to Zoho as `mime_headers`. Check on the
+first real one that they arrive.
 
 ## WhatsApp (Zoho CPaaS)
 

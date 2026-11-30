@@ -52,6 +52,20 @@ Every new table with RLS needs the policy "Two-factor sign-in finished".
 To check it: sign in with a test account that has an authenticator. You should land on `/mfa`, and a
 workspace URL opened directly should send you back there.
 
+## Closing sign-up (waitlist mode)
+
+`core/security/signup-gate.ts` checks for an invite on the sign-up page and in `signupAction`. Google
+sign-up and direct calls to Supabase are stopped only by a Supabase Auth hook:
+
+1. Apply `20261201130000_waitlist_signup_gate.sql`.
+2. Supabase dashboard -> Authentication -> Hooks -> **Before User Created** -> Postgres function
+   `public.waitlist_before_user_created`.
+3. Check, with waitlist mode on: a Google account that isn't invited is refused, an invited one gets
+   in, a workspace invitation works, and Admin -> Users -> New client still makes an account.
+
+It follows the switch saved in Admin -> Waitlist (not the environment), and lets sign-up through if
+the check itself fails.
+
 ## Bot check (Cloudflare Turnstile)
 
 The widget is `components/security/turnstile-widget.tsx`. It's usually invisible, and it shows a

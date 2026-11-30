@@ -1,4 +1,4 @@
-import { Delivery, DeliveryStatus, CreateDeliveryDTO, UpdateDeliveryDTO, DeliverySummaryItem } from "@/core/entities/delivery";
+import { Delivery, DeliveryLinkSettings, DeliveryStatus, CreateDeliveryDTO, UpdateDeliveryDTO, DeliverySummaryItem } from "@/core/entities/delivery";
 import { Client } from "@/core/entities/client";
 import { Asset, AssetVersion } from "@/core/entities/asset";
 import { Feedback } from "@/core/entities/feedback";
@@ -39,7 +39,12 @@ export class DeliveryService {
     private readonly feedbackRepo: IFeedbackRepository,
     private readonly projectRepo?: IProjectRepository,
     private readonly subscriptionService?: SubscriptionService,
-    private readonly notificationService?: NotificationService
+    private readonly notificationService?: NotificationService,
+    /**
+     * Service role, for what members can't write themselves: new rooms and link settings. Every
+     * caller has checked the member's role, and every write names the workspace.
+     */
+    private readonly serverDeliveryRepo: IDeliveryRepository = deliveryRepo
   ) {}
 
   async createDelivery(dto: CreateDeliveryDTO): Promise<Delivery> {
@@ -52,7 +57,12 @@ export class DeliveryService {
         );
       }
     }
-    return this.deliveryRepo.create(dto);
+    // The room is written with the service role, so nothing else keeps another studio's client out.
+    if (dto.clientId) {
+      const client = await this.clientRepo.findById(dto.clientId);
+      if (client?.workspaceId !== dto.workspaceId) throw new Error("Client not found in this workspace.");
+    }
+    return this.serverDeliveryRepo.create(dto);
   }
 
   /**
@@ -61,17 +71,27 @@ export class DeliveryService {
    * doesn't count against the plan's delivery limit.
    */
   async findOrCreateRecoveryDelivery(workspaceId: string): Promise<Delivery> {
-    const existing = (await this.deliveryRepo.listByWorkspaceId(workspaceId)).find(
-      (d) => d.title === RECOVERED_DELIVERY_TITLE && d.status === "draft"
-    );
+    const find = async () => {
+      const drafts = (await this.deliveryRepo.listByWorkspaceId(workspaceId)).filter((d) => d.status === "draft");
+      return drafts.find((d) => d.isRecovery) ?? drafts.find((d) => d.title === RECOVERED_DELIVERY_TITLE);
+    };
+    const existing = await find();
     if (existing) return existing;
-    return this.deliveryRepo.create({
-      workspaceId,
-      title: RECOVERED_DELIVERY_TITLE,
-      description: "Files restored from Trash after their delivery was deleted.",
-      status: "draft",
-      isDownloadAllowed: false,
-    });
+    try {
+      return await this.serverDeliveryRepo.create({
+        workspaceId,
+        title: RECOVERED_DELIVERY_TITLE,
+        description: "Files restored from Trash after their delivery was deleted.",
+        status: "draft",
+        isDownloadAllowed: false,
+        isRecovery: true,
+      });
+    } catch (err) {
+      // One per workspace: another restore may have just made it.
+      const made = await find();
+      if (made) return made;
+      throw err;
+    }
   }
 
   async getDeliveryById(id: string): Promise<Delivery | null> {
@@ -92,10 +112,25 @@ export class DeliveryService {
     return delivery;
   }
 
-  async regenerateShareToken(deliveryId: string): Promise<Delivery> {
+  async regenerateShareToken(delivery: Pick<Delivery, "id" | "workspaceId">): Promise<Delivery> {
     const { randomBytes } = await import("crypto");
-    const newShareToken = randomBytes(16).toString("hex");
-    return this.deliveryRepo.update(deliveryId, { shareToken: newShareToken });
+    return this.updateLinkSettings(delivery, { shareToken: randomBytes(16).toString("hex") });
+  }
+
+  /**
+   * Changes what the client link allows. `delivery` is the one the caller was authorized for as an
+   * admin (requireDeliveryAccess), after the plan's rules. Other fields are ignored.
+   */
+  async updateLinkSettings(
+    delivery: Pick<Delivery, "id" | "workspaceId">,
+    settings: DeliveryLinkSettings
+  ): Promise<Delivery> {
+    const { shareToken, passcodeHash, expiresAt, isDownloadAllowed, isCommentAllowed, notifyOnDownload } = settings;
+    return this.serverDeliveryRepo.update(
+      delivery.id,
+      { shareToken, passcodeHash, expiresAt, isDownloadAllowed, isCommentAllowed, notifyOnDownload },
+      { workspaceId: delivery.workspaceId }
+    );
   }
 
   async listWorkspaceDeliveries(workspaceId: string): Promise<Delivery[]> {
@@ -322,7 +357,7 @@ export class DeliveryService {
     customMessage?: string;
     origin?: string;
     replyTo?: string | null;
-    link?: { token: string; hasPasscode: boolean };
+    link?: { token: string; shortCode?: string | null; hasPasscode: boolean };
   }) {
     if (!this.notificationService) {
       throw new Error("NotificationService is not configured in DeliveryService");

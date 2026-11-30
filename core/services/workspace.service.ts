@@ -1,12 +1,23 @@
 import { Workspace, WorkspaceFeatures, WorkspaceFeatureConfig, AccountType, Language } from '@/core/entities/workspace';
-import { Plan } from '@/core/entities/plan';
-import { IWorkspaceRepository, IWorkspaceFeaturesRepository } from '@/core/repositories/workspace.repository';
+import { CreateWorkspaceDTO, IWorkspaceRepository, IWorkspaceFeaturesRepository } from '@/core/repositories/workspace.repository';
 import { ISubscriptionRepository } from '@/core/repositories/subscription.repository';
 import { IPlanRepository } from '@/core/repositories/plan.repository';
 import { IWorkspaceMemberRepository } from '@/core/repositories/workspace-member.repository';
+import { WORKSPACE_LIMIT_MESSAGE } from '@/lib/plan-limits';
 import { createScopedLogger } from '@/lib/logger';
+import { isReservedWorkspaceSlug } from '@/lib/workspaces/reserved-slugs';
 
 const log = createScopedLogger({ service: 'WorkspaceService' });
+
+/** The first one, and five more. The database has the same limit (enforce_workspace_limit). */
+const MAX_OWNED_WORKSPACES = 6;
+
+export interface TeamWorkspaceEligibility {
+  eligible: boolean;
+  /** Why not: no active plan with team seats, or too many workspaces. */
+  blocker?: 'plan' | 'limit';
+  reason?: string;
+}
 
 export class WorkspaceService {
   constructor(
@@ -14,7 +25,13 @@ export class WorkspaceService {
     private readonly featuresRepo: IWorkspaceFeaturesRepository,
     private readonly subscriptionRepo: ISubscriptionRepository,
     private readonly planRepo: IPlanRepository,
-    private readonly memberRepo?: IWorkspaceMemberRepository
+    private readonly memberRepo?: IWorkspaceMemberRepository,
+    /**
+     * Service role: members can't create workspaces themselves. Owner ids always come from the
+     * verified session, and lookups by owner or slug must see what row-level security hides.
+     */
+    private readonly serverWorkspaceRepo: IWorkspaceRepository = workspaceRepo,
+    private readonly serverMemberRepo: IWorkspaceMemberRepository | undefined = memberRepo
   ) {}
 
   async getWorkspaceById(id: string): Promise<Workspace | null> {
@@ -38,37 +55,57 @@ export class WorkspaceService {
     brandName?: string,
     accountType: AccountType = 'individual'
   ): Promise<Workspace> {
-    const existing = await this.workspaceRepo.findByOwnerId(ownerId);
+    // Not through the caller's session: if it couldn't see their workspace, they'd get a second one.
+    const existing = await this.serverWorkspaceRepo.findByOwnerId(ownerId);
     if (existing) return existing;
 
     const baseName = brandName || 'My Studio';
     const uniqueSlug = await this.uniqueSlug(slugBase(baseName) || 'studio');
 
-    const newWorkspace = await this.workspaceRepo.create({
-      ownerId,
-      brandName: baseName,
-      slug: uniqueSlug,
-      accentColor: '#F5551D',
-      defaultLanguage: 'ar',
-      accountType,
+    return this.createOwnedWorkspace(
+      {
+        ownerId,
+        brandName: baseName,
+        slug: uniqueSlug,
+        accentColor: '#F5551D',
+        defaultLanguage: 'ar',
+        accountType,
+      },
+      (workspaceId) => this.startOnFreePlan(workspaceId)
+    );
+  }
+
+  private async startOnFreePlan(workspaceId: string): Promise<void> {
+    const plan = await this.planRepo.findBySlug('starter');
+    if (!plan) return;
+    await this.subscriptionRepo.create({
+      workspaceId,
+      planId: plan.id,
+      status: 'active',
+      currency: 'USD',
+      trialEndsAt: null,
     });
+  }
 
-    // Auto-create starter subscription if not already provisioned
-    const starterPlan = await this.planRepo.findBySlug('starter');
-    if (starterPlan) {
-      await this.subscriptionRepo.create({
-        workspaceId: newWorkspace.id,
-        planId: starterPlan.id,
-        status: 'trialing',
-        currency: 'USD',
+  /**
+   * A workspace with its owner's membership and its subscription, or none of them: row-level
+   * security reads the membership, so a workspace without one would lock its owner out.
+   */
+  private async createOwnedWorkspace(
+    dto: CreateWorkspaceDTO,
+    subscribe: (workspaceId: string) => Promise<void>
+  ): Promise<Workspace> {
+    const workspace = await this.serverWorkspaceRepo.create(dto);
+    try {
+      await this.serverMemberRepo?.addMember(workspace.id, dto.ownerId, 'owner');
+      await subscribe(workspace.id);
+      return workspace;
+    } catch (err) {
+      await this.serverWorkspaceRepo.delete(workspace.id).catch((cleanupErr) => {
+        log.error({ err: cleanupErr, workspaceId: workspace.id }, 'Could not remove a half-made workspace');
       });
+      throw err;
     }
-
-    if (this.memberRepo) {
-      await this.memberRepo.addMember(newWorkspace.id, ownerId, 'owner').catch(() => {});
-    }
-
-    return newWorkspace;
   }
 
   async getUserWorkspaces(userId: string): Promise<Workspace[]> {
@@ -91,41 +128,48 @@ export class WorkspaceService {
     }
 
     const all = [...owned, ...memberWorkspaces];
+    // Their own first, then the oldest.
     return all.sort((a, b) => {
-      if (a.accountType === 'individual' && b.accountType !== 'individual') return -1;
-      if (b.accountType === 'individual' && a.accountType !== 'individual') return 1;
-      return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+      const own = Number(b.ownerId === userId) - Number(a.ownerId === userId);
+      return own || new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
     });
   }
 
-  async checkTeamWorkspaceEligibility(userId: string): Promise<{
-    eligible: boolean;
-    maxSeats: number;
-    planName?: string;
-    planSlug?: string;
-    reason?: string;
-  }> {
-    const owned = await this.workspaceRepo.listByOwnerId(userId);
-    const MAX_TEAM_WORKSPACES = 5;
-    const teamWorkspaces = owned.filter((w) => w.accountType === 'studio');
+  /**
+   * Whether the user may create another workspace. They need to own one on an active plan with
+   * team seats (70mm, Enterprise). A trial doesn't count, or each trial could start the next one,
+   * and neither does being a member of someone else's workspace. The plan itself decides, not
+   * per-workspace seat overrides. Every "create workspace" control asks this.
+   */
+  async checkTeamWorkspaceEligibility(userId: string): Promise<TeamWorkspaceEligibility> {
+    const [owned, plans] = await Promise.all([
+      this.serverWorkspaceRepo.listByOwnerId(userId),
+      this.planRepo.listAllPlans(),
+    ]);
+    const subscriptions = await Promise.all(owned.map((w) => this.subscriptionRepo.findByWorkspaceId(w.id)));
+    const hasTeamPlan = subscriptions.some((sub) => {
+      if (sub?.status !== 'active') return false;
+      const plan = plans.find((p) => p.id === sub.planId);
+      return Number(plan?.features?.team_seats ?? 1) > 1;
+    });
 
-    if (teamWorkspaces.length >= MAX_TEAM_WORKSPACES) {
+    if (!hasTeamPlan) {
+      const studioName = plans.find((p) => p.slug === 'studio')?.name ?? '70mm';
       return {
         eligible: false,
-        maxSeats: 1,
-        reason: `You have reached the maximum limit of ${MAX_TEAM_WORKSPACES} team workspaces.`,
+        blocker: 'plan',
+        reason: `Creating another workspace requires the ${studioName} plan.`,
       };
     }
 
-    const studioPlan = await this.planRepo.findBySlug('studio');
-    return {
-      eligible: true,
-      maxSeats: studioPlan?.features?.team_seats ?? 5,
-      planName: 'Studio (14-Day Free Trial)',
-      planSlug: 'studio',
-    };
+    if (owned.length >= MAX_OWNED_WORKSPACES) {
+      return { eligible: false, blocker: 'limit', reason: WORKSPACE_LIMIT_MESSAGE };
+    }
+
+    return { eligible: true };
   }
 
+  /** Another workspace, for a separate brand. It starts on the free plan and is billed on its own. */
   async createTeamWorkspace(
     ownerId: string,
     brandName: string,
@@ -135,41 +179,22 @@ export class WorkspaceService {
   ): Promise<Workspace> {
     const eligibility = await this.checkTeamWorkspaceEligibility(ownerId);
     if (!eligibility.eligible) {
-      throw new Error(eligibility.reason || 'Cannot create team workspace at this time.');
+      throw new Error(eligibility.reason || 'Cannot create a workspace at this time.');
     }
 
     const baseName = brandName.trim();
-    const uniqueSlug = await this.uniqueSlug(slugBase(slug || baseName) || 'studio-team');
+    const uniqueSlug = await this.uniqueSlug(slugBase(slug || baseName) || 'studio');
 
-    const newWorkspace = await this.workspaceRepo.create({
-      ownerId,
-      brandName: baseName,
-      slug: uniqueSlug,
-      accentColor: accentColor || '#f5551d',
-      defaultLanguage,
-      accountType: 'studio',
-    });
-
-    if (this.memberRepo) {
-      await this.memberRepo.addMember(newWorkspace.id, ownerId, 'owner').catch(() => {});
-    }
-
-    // Provision a clean 14-day trial of the Studio tier for the new Team Workspace
-    const studioPlan = (await this.planRepo.findBySlug('studio')) || (await this.planRepo.findBySlug('starter'));
-    if (studioPlan) {
-      const trialEndsAt = new Date();
-      trialEndsAt.setDate(trialEndsAt.getDate() + 14);
-
-      await this.subscriptionRepo.create({
-        workspaceId: newWorkspace.id,
-        planId: studioPlan.id,
-        status: 'trialing',
-        currency: studioPlan.currency || 'USD',
-        trialEndsAt: trialEndsAt.toISOString(),
-      });
-    }
-
-    return newWorkspace;
+    return this.createOwnedWorkspace(
+      {
+        ownerId,
+        brandName: baseName,
+        slug: uniqueSlug,
+        accentColor: accentColor || '#f5551d',
+        defaultLanguage,
+      },
+      (workspaceId) => this.startOnFreePlan(workspaceId)
+    );
   }
 
   async updateWorkspaceBranding(
@@ -184,29 +209,6 @@ export class WorkspaceService {
     }
   ): Promise<Workspace> {
     return this.workspaceRepo.update(workspaceId, data);
-  }
-
-  async getWorkspaceFeatures(workspaceId: string): Promise<WorkspaceFeatureConfig> {
-    const sub = await this.subscriptionRepo.findByWorkspaceId(workspaceId);
-    let plan: Plan | null = null;
-    if (sub && (sub.status === 'active' || sub.status === 'trialing')) {
-      if (sub.status === 'trialing' && sub.trialEndsAt && new Date(sub.trialEndsAt) < new Date()) {
-        plan = await this.planRepo.findBySlug('starter');
-      } else {
-        plan = await this.planRepo.findById(sub.planId);
-      }
-    } else {
-      plan = await this.planRepo.findBySlug('starter');
-    }
-
-    const baseline = plan?.features || {};
-    const featuresRecord = await this.featuresRepo.findByWorkspaceId(workspaceId);
-    const overrides = featuresRecord?.features || {};
-
-    return {
-      ...baseline,
-      ...overrides,
-    };
   }
 
   async updateWorkspaceFeatures(
@@ -234,11 +236,11 @@ export class WorkspaceService {
     return this.workspaceRepo.update(workspaceId, { brandName: name, slug });
   }
 
-  /** `base`, or `base-1`, `base-2`… if it's taken. */
+  /** `base`, or `base-1`, `base-2`… if it's taken, or one of the site's own routes uses it. */
   private async uniqueSlug(base: string): Promise<string> {
     let slug = base;
     let counter = 1;
-    while (await this.workspaceRepo.findBySlug(slug)) {
+    while (isReservedWorkspaceSlug(slug) || (await this.serverWorkspaceRepo.findBySlug(slug))) {
       slug = `${base}-${counter}`;
       counter++;
     }

@@ -47,13 +47,6 @@ export default function manifest(): MetadataRoute.Manifest {
         url: "/",
         icons: [{ src: "/icon-192.png", sizes: "192x192" }],
       },
-      {
-        name: "New Workspace",
-        short_name: "New Workspace",
-        description: "Create or switch workspace",
-        url: "/new-workspace",
-        icons: [{ src: "/icon-192.png", sizes: "192x192" }],
-      },
     ],
   };
 }

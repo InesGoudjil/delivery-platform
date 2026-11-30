@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { getServerServices } from "@/core/server";
+import { shortLinksEnabled } from "@/lib/share-links/urls";
 import { DeliveriesClient, DeliveryProjectItem } from "./deliveries-client";
 import DeliveriesLoading from "./loading";
 
@@ -11,10 +12,14 @@ async function DeliveriesFeed({
 }) {
   const services = await getServerServices();
 
-  // 1. Fetch real workspace deliveries and features in parallel (single roundtrip)
-  const [deliverySummaries, workspaceFeatures] = await Promise.all([
+  // 1. Fetch real workspace deliveries and features in parallel (single roundtrip), and the
+  //    primary links' short codes when short links are on (none on failure: links stay long).
+  const [deliverySummaries, workspaceFeatures, shortCodes] = await Promise.all([
     services.delivery.listWorkspaceDeliveriesSummary(workspace.id),
     services.subscription.getFeatures(workspace.id),
+    shortLinksEnabled()
+      ? services.shareLink.primaryShortCodes(workspace.id).catch(() => new Map<string, string>())
+      : new Map<string, string>(),
   ]);
 
   // 2. Map deliveries synchronously in memory with zero N+1 database roundtrips
@@ -37,6 +42,7 @@ async function DeliveriesFeed({
       duration: durationStr,
       status: item.status,
       shareToken: item.shareToken,
+      shortCode: shortCodes.get(item.id) ?? null,
       passcodeProtected: item.passcodeProtected,
       downloadsAllowed: item.isDownloadAllowed,
       assetsCount: item.assetsCount,

@@ -110,7 +110,7 @@ export function PortfolioAbout({ profile }: PortfolioAboutProps) {
         <div className="space-y-2">
           <span
             className="text-xs sm:text-sm font-bold uppercase tracking-widest inline-block transition-colors duration-500"
-            style={{ color: extracted.hex }}
+            style={{ color: profile.accentColor }}
           >
             About
           </span>
@@ -130,7 +130,7 @@ export function PortfolioAbout({ profile }: PortfolioAboutProps) {
           <div className="p-3 sm:p-5 rounded-xl sm:rounded-2xl bg-white/[0.03] border border-white/10 flex flex-col items-start gap-1 backdrop-blur-sm">
             <Film
               className="size-3.5 sm:size-4 mb-0.5 transition-colors duration-500"
-              style={{ color: extracted.hex }}
+              style={{ color: profile.accentColor }}
             />
             <div className="font-heading font-black text-lg sm:text-2xl text-white tracking-tight">
               {profile.stats.filmsDelivered}
@@ -144,7 +144,7 @@ export function PortfolioAbout({ profile }: PortfolioAboutProps) {
           <div className="p-3 sm:p-5 rounded-xl sm:rounded-2xl bg-white/[0.03] border border-white/10 flex flex-col items-start gap-1 backdrop-blur-sm">
             <Briefcase
               className="size-3.5 sm:size-4 mb-0.5 transition-colors duration-500"
-              style={{ color: extracted.hex }}
+              style={{ color: profile.accentColor }}
             />
             <div className="font-heading font-black text-lg sm:text-2xl text-white tracking-tight">
               {formatExperienceDisplay(profile.stats.experienceYears)}
@@ -158,7 +158,7 @@ export function PortfolioAbout({ profile }: PortfolioAboutProps) {
           <div className="p-3 sm:p-5 rounded-xl sm:rounded-2xl bg-white/[0.03] border border-white/10 flex flex-col items-start gap-1 backdrop-blur-sm">
             <MapPin
               className="size-3.5 sm:size-4 mb-0.5 transition-colors duration-500"
-              style={{ color: extracted.hex }}
+              style={{ color: profile.accentColor }}
             />
             <div className="font-heading font-black text-lg sm:text-2xl text-white tracking-tight">
               {profile.stats.based}
@@ -176,9 +176,9 @@ export function PortfolioAbout({ profile }: PortfolioAboutProps) {
             onClick={() => setIsContactOpen(true)}
             className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-6 py-3 min-h-[44px] rounded-full text-white text-xs sm:text-sm font-black tracking-wider uppercase transition-all duration-300 active:scale-95 cursor-pointer border touch-manipulation"
             style={{
-              background: `linear-gradient(135deg, rgba(${extracted.rgbString}, 0.85) 0%, rgba(${extracted.rgbString}, 0.5) 100%)`,
-              borderColor: `rgba(${extracted.rgbString}, 0.45)`,
-              boxShadow: `0 8px 24px -4px rgba(${extracted.rgbString}, 0.35)`,
+              background: `linear-gradient(135deg, rgba(${profile.accentColor}, 0.85) 0%, rgba(${profile.accentColor}, 0.5) 100%)`,
+              borderColor: `rgba(${profile.accentColor}, 0.45)`,
+              boxShadow: `0 8px 24px -4px rgba(${profile.accentColor}, 0.35)`,
             }}
           >
             <MessageSquare className="size-4 text-white fill-white/20" />

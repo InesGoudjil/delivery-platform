@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 import { Check, Copy } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { COPY_BY_HAND, copyToClipboard } from "@/lib/clipboard";
 import { formatDateTime } from "../../_lib/format";
 
 /**
@@ -15,13 +15,9 @@ export function SetupLinkPanel({ link, expiresAt }: { link: string; expiresAt: s
   const [copied, setCopied] = useState(false);
 
   async function copy() {
-    try {
-      await navigator.clipboard.writeText(link);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      toast.error("Couldn't copy the link. Select it and copy it yourself.");
-    }
+    if (!(await copyToClipboard(link, "the link", COPY_BY_HAND))) return;
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
   }
 
   return (

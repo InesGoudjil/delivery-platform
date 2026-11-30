@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { toast } from "sonner";
 import { useOptionalEntitlements } from "@/components/providers/entitlements-provider";
+import { useViewMode } from "@/components/providers/view-preferences-provider";
 import { deleteDeliveryAction } from "@/app/actions/deliveries";
 import { DeleteConfirmDialog } from "@/components/workspaces/delete-confirm-dialog";
 import { useQueryParams } from "@/hooks/use-query-params";
@@ -20,7 +21,9 @@ import {
 } from "@/lib/deliveries/list-view";
 import { DeliveriesHeader } from "./_components/deliveries-header";
 import { DeliveryFilterBar } from "./_components/delivery-filter-bar";
-import { DeliveryCardGrid, type DeliveryGridEmptyState } from "./_components/delivery-card-grid";
+import { DeliveryCardGrid } from "./_components/delivery-card-grid";
+import { DeliveryListView } from "./_components/delivery-list-view";
+import type { DeliveriesEmptyState } from "./_components/delivery-list-parts";
 
 export type { DeliveryProjectItem } from "@/lib/deliveries/list-view";
 
@@ -28,7 +31,7 @@ export type { DeliveryProjectItem } from "@/lib/deliveries/list-view";
 const SEARCH_URL_DELAY_MS = 300;
 
 /** What a tab says when it has no rooms and no search or client filter is on. */
-const EMPTY_TABS: Record<Exclude<DeliveryTab, "all">, DeliveryGridEmptyState> = {
+const EMPTY_TABS: Record<Exclude<DeliveryTab, "all">, DeliveriesEmptyState> = {
   needs_reply: {
     title: "Nothing waiting on you",
     description: "No client notes are open. New ones show up here.",
@@ -71,6 +74,8 @@ export function DeliveriesClient({
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const { queryParams, getParam } = useQueryParams();
+  // Cards or rows: a preference kept per browser, not part of the URL like the filters.
+  const [view, setView] = useViewMode("deliveries");
 
   // The list's state lives in the URL (?status, ?search, ?sort, ?client), so a reload or a
   // shared link keeps it. Changes go through the History API only: every room is already
@@ -182,7 +187,7 @@ export function DeliveriesClient({
   };
 
   // Rooms exist but none is shown: say why, and how to get them back.
-  let empty: DeliveryGridEmptyState | undefined;
+  let empty: DeliveriesEmptyState | undefined;
   if (items.length > 0 && visible.length === 0) {
     if (refining) {
       empty = {
@@ -212,7 +217,7 @@ export function DeliveriesClient({
         activeCount={activeDeliveriesCount}
       />
 
-      {/* 2. Status tabs, search and sort (synced to the URL) */}
+      {/* 2. Status tabs, search and sort (synced to the URL), and grid or list */}
       <DeliveryFilterBar
         tab={tab}
         counts={counts}
@@ -226,20 +231,38 @@ export function DeliveriesClient({
         client={clientId && clientName !== undefined ? { id: clientId, name: clientName } : null}
         onClearClient={handleClearClient}
         onClearAll={handleClearAll}
+        view={view}
+        onViewChange={setView}
       />
 
-      {/* 3. Deliveries Cards Grid */}
-      <DeliveryCardGrid
-        workspaceSlug={workspace.slug}
-        deliveries={visible}
-        now={renderedAt}
-        canSendWhatsApp={canSendWhatsApp}
-        deletingId={deletingId}
-        onDeleteDelivery={handleRequestDelete}
-        empty={empty}
-        activeClientId={clientId}
-        onClientFilter={handleClientFilter}
-      />
+      {/* 3. The rooms, as cards or as rows */}
+      {view === "list" ? (
+        <DeliveryListView
+          workspaceSlug={workspace.slug}
+          deliveries={visible}
+          now={renderedAt}
+          sort={sort}
+          onSortChange={handleSortChange}
+          canSendWhatsApp={canSendWhatsApp}
+          deletingId={deletingId}
+          onDeleteDelivery={handleRequestDelete}
+          empty={empty}
+          activeClientId={clientId}
+          onClientFilter={handleClientFilter}
+        />
+      ) : (
+        <DeliveryCardGrid
+          workspaceSlug={workspace.slug}
+          deliveries={visible}
+          now={renderedAt}
+          canSendWhatsApp={canSendWhatsApp}
+          deletingId={deletingId}
+          onDeleteDelivery={handleRequestDelete}
+          empty={empty}
+          activeClientId={clientId}
+          onClientFilter={handleClientFilter}
+        />
+      )}
 
       {/* 4. Conditional Confirmation Dialog (only shown when delivery has assets) */}
       <DeleteConfirmDialog

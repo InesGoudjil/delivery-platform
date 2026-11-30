@@ -73,8 +73,7 @@ describe("who can suspend", () => {
        values ('${U.other}', 'New', 'new-studio', now(), 'spoofed')
        returning suspended_at, suspended_reason`
     );
-    expect(created.error).toBeUndefined();
-    expect(created.rows).toEqual([{ suspended_at: null, suspended_reason: null }]);
+    expect(created.error).toBeTruthy();
   });
 
   it("lets the server suspend and lift a suspension", async () => {

@@ -7,6 +7,8 @@ export interface WorkspaceMember {
   userId: string;
   role: WorkspaceRole;
   joinedAt: string;
+  /** The plan has no seat for them: they can look, not change. */
+  readOnlyAt?: string | null;
 }
 
 export interface WorkspaceInvitation {

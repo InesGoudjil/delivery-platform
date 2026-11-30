@@ -5,6 +5,8 @@ export interface ShareLinkView {
   id: string;
   deliveryId: string;
   token: string;
+  /** The short URL's key (/r/<code>). Null until the database has given the link one. */
+  shortCode: string | null;
   label: string;
   recipientName: string | null;
   recipientEmail: string | null;
@@ -38,6 +40,7 @@ export function toShareLinkView(link: ShareLink): ShareLinkView {
     id: link.id,
     deliveryId: link.deliveryId,
     token: link.token,
+    shortCode: link.shortCode,
     label: link.label,
     recipientName: link.recipientName,
     recipientEmail: link.recipientEmail,

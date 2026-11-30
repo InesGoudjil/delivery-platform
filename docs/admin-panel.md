@@ -61,7 +61,7 @@ commit;
 | Users | Every account from Supabase Auth: email, confirmed or not, role, workspaces, last sign-in, two-factor, banned |
 | User page | Their workspaces and roles, devices, two-factor methods and admin history |
 | Plans & subscriptions | Plans (create, edit, archive) and every subscription |
-| Waitlist | The pending queue in invite order; inviting the next cohort |
+| Waitlist | Four tabs. **People:** everyone, with search, filters, each person's page, and export. **Invites:** preview and invite the next group, outstanding invites, failed emails. **Broadcasts:** write, test and send an email. **Settings:** the waitlist mode switch, joining, referrals, invite days and whether the scheduler runs. See [The waitlist](#the-waitlist) |
 | Notifications | Every email and WhatsApp message with its status and error; recipients shortened (`cl•••@example.com`). Comments waiting to be sent, and when the scheduler last ran |
 | Site settings | What visitors of the public site see. For now, the demo room: which delivery `/demo` shows, and whether the landing page links to it |
 | Audit log | Every admin change: who, what, why, before and after |
@@ -97,7 +97,9 @@ changes per 10 minutes.
 | Deleting a plan | Plans with subscribers are archived instead. The starter plan can't be deleted. |
 | Storage override | Added to the workspace's other overrides without touching them. Remove it to go back to the plan's limit. |
 | Platform role | You can't remove your own. |
-| Waitlist cohort | The invite emails go out at once and can't be called back. |
+| Waitlist invites | Sent emails can't be called back, but an unused invite can be taken back. An email that fails is retried, then shown under Invites. |
+| Deleting a waitlist person | Type their email to confirm. Their account, if they made one, stays. The audit log keeps no address. |
+| Waitlist broadcast | A draft can't be edited. Test it on yourself first, then type the number of recipients. Unsubscribed and rejected people are left out. |
 | Sign out everywhere | Every device is signed out at once and every Supabase login ends. They can sign in again. Not on yourself. |
 | Ban | 24 hours, 7 days, 30 days or until lifted. They're signed out everywhere. Not on yourself or another platform admin: remove the role first. |
 | Reset two-factor | Removes all their authenticators and signs them out. Their next sign-in is password only, and they can set up a new one. Check it's really them first. Not on yourself. |
@@ -109,6 +111,22 @@ changes per 10 minutes.
 Admins can't send a password-reset or confirmation email to someone who already uses their
 account. Setup links (below) are only for accounts nobody has signed in to yet; anyone else resets
 their password from the sign-in page.
+
+## The waitlist
+
+- **Waitlist mode** closes the landing page (visitors go to `/waitlist`) and makes sign-up need an
+  invite. Client rooms, portfolios, sign-in, invites, setup links and this panel always work. The
+  switch takes up to 30 seconds. `WAITLIST_OVERRIDE=on|off` wins over it for the pages.
+- **Sign-up is checked three times:** by the page, by the sign-up action, and by the database's
+  `waitlist_before_user_created` hook. Only the hook stops Google sign-up and direct calls to
+  Supabase, and only once it's enabled (docs/auth.md).
+- **An invite** works once, for the days set in Settings, and only with the address it was sent to.
+  Only the hash of its link is stored.
+- **Place in the queue:** priority first, then who joined first. Each referral adds points. Aliases
+  of one inbox count once.
+- **Emails** go through an outbox (docs/notifications.md). People's place and referral link only go
+  to their inbox, so the site never says whether an address is on the list.
+- **Unsubscribing** stops reminders and broadcasts, not confirmations or invites.
 
 ## New client accounts
 
@@ -136,8 +154,8 @@ Things to know:
 - **Check the email address.** A typo gives the account to whoever owns that address. If it
   happens, ban the account and create the right one.
 - **The plan is Free**, as for any sign-up. Change it on the workspace page (the rules above apply).
-- **Waitlist mode** (`WAITLIST_ONLY=true`) hides `/welcome` with the rest of the app, unless they
-  have the preview cookie.
+- **Waitlist mode** doesn't stop them: setup links work, and the sign-up hook lets an address an admin is
+  making an account for through.
 - **How it works:** only a SHA-256 hash of the link's secret is kept, in the user's Supabase
   `app_metadata`, which only the service role can write. Opening the page changes nothing (email
   scanners that follow links don't use it up); sending the form sets the password, confirms the

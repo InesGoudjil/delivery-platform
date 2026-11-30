@@ -1,3 +1,5 @@
+import { cookies } from "next/headers";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getServerServices } from "@/core/server";
 import {
@@ -13,6 +15,8 @@ import { PlanIntentRedirect } from "@/components/billing/plan-intent-redirect";
 import { AccentThemeProvider } from "@/components/theme/accent-theme-provider";
 import { EntitlementsProvider } from "@/components/providers/entitlements-provider";
 import { ModalProvider } from "@/components/modals";
+import { ViewPreferencesProvider } from "@/components/providers/view-preferences-provider";
+import { readViewPreferences } from "@/lib/view-preferences";
 
 export default async function WorkspaceLayout({
   children,
@@ -51,11 +55,22 @@ export default async function WorkspaceLayout({
   // The membership check and what the shell shows, in one round trip. Nothing is rendered before
   // the check passes, and RLS limits these reads to the visitor's own rows anyway.
   const isOwner = workspace.ownerId === user.id;
-  const [isMember, profile, { plan, entitlements }, userWorkspaces] = await Promise.all([
+  const userWorkspacesRead = services.workspace.getUserWorkspaces(user.id);
+  const [isMember, profile, { plan, entitlements }, userWorkspaces, cookieStore, canCreateWorkspace, planNames] = await Promise.all([
     services.member.isMember(workspace.id, user.id),
     services.profile.getProfile(user.id),
     services.subscription.getPlanAndEntitlements(workspace.id),
-    services.workspace.getUserWorkspaces(user.id),
+    userWorkspacesRead,
+    cookies(),
+    // Only decides whether the switchers offer "create workspace": never worth failing the page.
+    services.workspace
+      .checkTeamWorkspaceEligibility(user.id)
+      .then((eligibility) => eligibility.eligible)
+      .catch(() => false),
+    // The switchers' labels: without them they just show names.
+    userWorkspacesRead
+      .then((list) => services.subscription.getPlanNames(list.map((w) => w.id)))
+      .catch((): Record<string, string> => ({})),
   ]);
 
   if (!isOwner && !isMember) {
@@ -82,6 +97,8 @@ export default async function WorkspaceLayout({
               user={user}
               profile={profile}
               plan={plan}
+              canCreateWorkspace={canCreateWorkspace}
+              planNames={planNames}
             />
             <SidebarInset className="bg-transparent text-foreground min-h-screen flex flex-col transition-colors duration-200 relative overflow-hidden">
               {/* Top Header matching CineSpace Dashboard with LIVE PREVIEW */}
@@ -92,9 +109,27 @@ export default async function WorkspaceLayout({
                   user={user}
                   profile={profile}
                   plan={plan}
+                  canCreateWorkspace={canCreateWorkspace}
+                  planNames={planNames}
                   features={entitlements.features}
                 />
               </div>
+
+              {isOwner && entitlements.paymentGraceEndsAt && (
+                <div
+                  role="status"
+                  className="relative z-10 border-b border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-sm text-foreground sm:px-6 lg:px-8"
+                >
+                  Your last payment didn&apos;t go through. Your plan stays until{" "}
+                  {new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "Asia/Dubai" }).format(
+                    new Date(entitlements.paymentGraceEndsAt)
+                  )}
+                  .{" "}
+                  <Link href={`/${workspace.slug}/subscription`} className="font-semibold underline">
+                    Update your card
+                  </Link>
+                </div>
+              )}
 
               {workspace.suspendedAt && (
                 <div
@@ -108,7 +143,10 @@ export default async function WorkspaceLayout({
 
               {/* Main Content View */}
               <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 pb-28 md:pb-16 relative z-10">
-                {children}
+                {/* Grid or list per screen, so pages and their loading skeletons agree. */}
+                <ViewPreferencesProvider initialViews={readViewPreferences(cookieStore)}>
+                  {children}
+                </ViewPreferencesProvider>
               </div>
 
               {/* Mobile Bottom Navigation Bar for Creators */}

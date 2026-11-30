@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { getServerServices } from "@/core/server";
 import { hasMinRole } from "@/core/security/guards";
+import { shortLinksEnabled } from "@/lib/share-links/urls";
 import { presignDeliveryAssets, presignPrivateMediaUrl } from "@/lib/media-server";
 import {
   DeliveryDetailClient,
@@ -58,7 +59,7 @@ async function DeliveryDetailContent({
   //    time what doesn't depend on it: the portfolio for 1-click publishing, the plan's features,
   //    and whether the viewer may change the client link's settings (admins and owners; the
   //    server and the database enforce the same rule).
-  const [fullDetails, portfolio, workspaceFeatures, membership, linksEnabled] = await Promise.all([
+  const [fullDetails, portfolio, workspaceFeatures, membership, linksEnabled, primaryShortCode] = await Promise.all([
     services.delivery.getDeliveryWithFullDetails(projectId, {
       page: 1,
       limit: INITIAL_PAGE_SIZE,
@@ -71,7 +72,10 @@ async function DeliveryDetailContent({
     services.subscription.getFeatures(workspace.id),
     services.member.getMember(workspace.id, userId).catch(() => null),
     services.shareLink.isInstalled(),
+    // The primary link's short code, for sending. None on failure (or before the migration).
+    shortLinksEnabled() ? services.shareLink.primaryShortCode(projectId).catch(() => null) : null,
   ]);
+  const shortCode = fullDetails && linksEnabled ? primaryShortCode : null;
 
   let project = fullDetails ? fullDetails : null;
 
@@ -304,6 +308,7 @@ async function DeliveryDetailContent({
           clientEmail,
           clientPhone,
           passcodeProtected: Boolean(project.passcodeHash),
+          shortCode,
         }}
         assets={mappedAssets}
         initialTotalAssetsCount={fullDetails?.totalAssetsCount ?? mappedAssets.length}

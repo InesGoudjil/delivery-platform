@@ -23,7 +23,7 @@ export async function createWorkspaceProjectAction(
     });
     if (!validated.success) return { error: validated.error };
 
-    const { services, user } = await requireWorkspaceMember(validated.data.workspaceId, "editor");
+    const { services } = await requireWorkspaceMember(validated.data.workspaceId, "editor");
 
     const delivery = await services.delivery.createDelivery({
       workspaceId: validated.data.workspaceId,
@@ -31,37 +31,6 @@ export async function createWorkspaceProjectAction(
       description: validated.data.description,
     });
 
-    revalidatePath("/[workspaceSlug]/deliveries", "page");
-    return { success: true, project: delivery, delivery };
-  } catch (err: any) {
-    return { error: err.message || "Failed to create delivery." };
-  }
-}
-
-export async function createProjectAction(formData: FormData) {
-  try {
-    const services = await getServerServices();
-    const user = await services.auth.getCurrentUser();
-    if (!user) return { error: "User is not authenticated." };
-
-    const workspace = await services.workspace.getOrCreateWorkspace(user.id);
-
-    const validated = safeValidate(createWorkspaceProjectSchema, {
-      workspaceId: workspace.id,
-      title: formData.get("title") || undefined,
-      description: formData.get("description") || undefined,
-    });
-    if (!validated.success) return { error: validated.error };
-
-    const delivery = await services.delivery.createDelivery({
-      workspaceId: workspace.id,
-      title: validated.data.title,
-      description: validated.data.description,
-    });
-
-    if (workspace?.slug) {
-      revalidatePath(`/${workspace.slug}/deliveries`);
-    }
     revalidatePath("/[workspaceSlug]/deliveries", "page");
     return { success: true, project: delivery, delivery };
   } catch (err: any) {

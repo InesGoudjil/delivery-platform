@@ -55,7 +55,7 @@ export default async function AdminWorkspacePage({ params }: { params: Promise<{
         title={workspace.brandName}
         description={
           <>
-            /{workspace.slug} · {workspace.accountType} · created {formatDate(workspace.createdAt)} ·{" "}
+            /{workspace.slug} · created {formatDate(workspace.createdAt)} ·{" "}
             <span className="font-mono text-xs">{workspace.id}</span>
           </>
         }

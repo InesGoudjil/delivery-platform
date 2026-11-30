@@ -1,5 +1,7 @@
 /** Wording for share links in the studio's screens. */
 
+import { clientLinkUrl, roomUrl, type LinkKey } from "./urls";
+
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
@@ -42,9 +44,23 @@ export function expiresSoon(expiresAt: string | null | undefined, now: number = 
   return time > now && time - now <= 7 * DAY;
 }
 
-export function shareLinkUrl(token: string, origin?: string): string {
-  const base = origin ?? (typeof window !== "undefined" ? window.location.origin : "");
-  return `${base}/deliver/${token}`;
+function browserOrigin(): string {
+  return typeof window !== "undefined" ? window.location.origin : "";
+}
+
+/** What the studio sends a client: the short link when there is one (lib/share-links/urls.ts). */
+export function shareLinkUrl(link: LinkKey, origin?: string): string {
+  return clientLinkUrl(link, origin ?? browserOrigin());
+}
+
+/** The room's full URL, for "Open" and "Copy full link". */
+export function fullShareLinkUrl(link: Pick<LinkKey, "token">, origin?: string): string {
+  return roomUrl(link.token, origin ?? browserOrigin());
+}
+
+/** A URL as it reads on screen: "cinespace.pro/r/Xk7pQ2mA9d". */
+export function displayUrl(url: string): string {
+  return url.replace(/^https?:\/\//, "");
 }
 
 export const ACTIVITY_LABELS: Record<string, string> = {
