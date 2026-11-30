@@ -226,10 +226,13 @@ describe("signed-in callers and functions", () => {
       where pronamespace = 'public'::regnamespace and has_function_privilege('authenticated', oid, 'EXECUTE')
       order by 1`);
     expect(rows.map((r) => r.proname)).toEqual([
+      // silo_locked*: read by the Silo triggers, which run as the member (20261210120000).
       "has_workspace_role",
       "is_platform_admin",
       "is_workspace_admin",
       "is_workspace_member",
+      "silo_locked",
+      "silo_locked_now",
       "two_factor_satisfied",
     ]);
   });

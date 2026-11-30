@@ -11,6 +11,5 @@ export * from "./feedback";
 export * from "./members";
 export * from "./portfolio";
 export * from "./assets";
-export * from "./silo";
 export * from "./admin";
 export * from "./stripe";

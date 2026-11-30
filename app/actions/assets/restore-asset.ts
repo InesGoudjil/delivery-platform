@@ -1,5 +1,6 @@
 "use server";
 
+import { normalizeActionError } from "../safe-action";
 import { requireUser, requireWorkspaceMember } from "@/core/security/guards";
 import { parseStoredMedia } from "@/lib/storage/keys";
 import { log, revalidateAssetPaths } from "./helpers";
@@ -18,6 +19,9 @@ export async function restoreAssetAction(assetId: string, options?: DeleteAssetO
     const asset = await services.asset.getAssetById(assetId);
     if (!asset) {
       return { success: false, error: "Asset not found." };
+    }
+    if (asset.inSilo) {
+      return { success: false, error: "This file is in The Silo. Restore its project first." };
     }
     await requireWorkspaceMember(asset.workspaceId, "editor");
 
@@ -46,7 +50,7 @@ export async function restoreAssetAction(assetId: string, options?: DeleteAssetO
     log.error({ err: error, assetId }, "restoreAssetAction error");
     return {
       success: false,
-      error: error.message || "Failed to restore asset.",
+      error: normalizeActionError(error, "Failed to restore asset."),
     };
   }
 }

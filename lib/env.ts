@@ -1,3 +1,4 @@
+import { isSiloEndpointAllowed } from "@/lib/silo/local-endpoint";
 import { z } from "zod";
 
 /**
@@ -37,6 +38,8 @@ const envSchema = z.object({
   AWS_SECRET_ACCESS_KEY: z.string().optional().default(""),
   AWS_S3_SILO_BUCKET: z.string().optional().default(""),
   AWS_SILO_STORAGE_CLASS: z.enum(["DEEP_ARCHIVE", "GLACIER"]).default("DEEP_ARCHIVE"),
+  // An AWS emulator (Floci) on this machine, for development. See isSiloEndpointAllowed.
+  AWS_SILO_ENDPOINT: z.string().optional().default(""),
   SILO_WEBHOOK_SECRET: z.string().optional().default(""),
   // Kill switch for The Silo. Off unless set to "true" (any case); any other value, or a typo, keeps it off.
   SILO_ENABLED: z
@@ -174,6 +177,7 @@ function parseEnv(): Env {
 
   const isAwsSiloConfigured =
     Boolean(parsed.AWS_S3_SILO_BUCKET) &&
+    isSiloEndpointAllowed(parsed) &&
     Boolean(parsed.AWS_ACCESS_KEY_ID) &&
     parsed.AWS_ACCESS_KEY_ID !== "your-aws-access-key-id" &&
     Boolean(parsed.AWS_SECRET_ACCESS_KEY) &&

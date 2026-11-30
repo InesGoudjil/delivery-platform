@@ -1,5 +1,6 @@
 "use server";
 
+import { normalizeActionError } from "../safe-action";
 import { getServerAdminServices, getServerServices } from "@/core/server";
 import { requireWorkspaceMember } from "@/core/security/guards";
 import {
@@ -146,7 +147,7 @@ export async function updateAssetAction(
     log.error({ err: error, itemId }, "updateAssetAction error");
     return {
       success: false,
-      error: error.message || "Failed to update asset.",
+      error: normalizeActionError(error, "Failed to update asset."),
     };
   }
 }

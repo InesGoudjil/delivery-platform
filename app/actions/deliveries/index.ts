@@ -16,7 +16,6 @@ export {
   publishDeliveryToPortfolioAction,
   updateDeliveryDetailsAction,
   updateDeliveryAppearanceAction,
-  archiveDeliveryAction,
   updateDeliverySecurityAction,
   regenerateDeliveryShareTokenAction,
   deleteDeliveryAction,

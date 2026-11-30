@@ -85,7 +85,7 @@ function clientFor(db: TestDatabase, role: ApiRole, userId: string | null, write
 
 describe.each([
   ["with the recovery room migration", [] as string[]],
-  ["before the newest migrations", ["202612031", "20261204", "20261205", "20261206", "20261207", "20261208", "20261209"]],
+  ["before the newest migrations", ["202612031", "20261204", "20261205", "20261206", "20261207", "20261208", "20261209", "20261210", "20261211", "20261212", "20261213"]],
 ])("server writes, %s", (_label, skip) => {
   let db: TestDatabase;
   const writes: Write[] = [];

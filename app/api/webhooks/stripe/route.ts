@@ -3,6 +3,7 @@ import { revalidatePath } from 'next/cache';
 import Stripe from 'stripe';
 import { createAdminClient } from '@/lib/supabase/server';
 import { createCoreServices } from '@/core/container';
+import { addonName } from '@/core/services/stripe.service';
 import { sendServerEvent } from '@/lib/meta';
 import { capturePurchase, flushServerEvents } from '@/lib/posthog';
 import { configuredAppOrigin } from '@/lib/app-origin';
@@ -140,6 +141,20 @@ export async function POST(req: Request) {
         if (targetWorkspaceId) {
           const currentPlan = planId ? await services.subscription.getPlanById(planId) : null;
           const isPlanInvoice = !stripeSubId || stripeSubId === matchingSub?.paymentProviderSubId || !matchingSub;
+          // Add-ons are paid by the same customer: they mustn't be reported under the plan's name.
+          const subscriptionDetails = (invoiceObj as any).parent?.subscription_details ?? (invoiceObj as any).subscription_details;
+          let metadata: Stripe.Metadata | null = subscriptionDetails?.metadata ?? null;
+          if (stripeSubId && stripeSubId !== matchingSub?.paymentProviderSubId && !metadata?.type) {
+            metadata = await services.stripe
+              .retrieveSubscription(stripeSubId)
+              .then((sub) => sub.metadata)
+              .catch((err) => {
+                log.warn({ err, stripeSubId }, "Couldn't read what an invoice is for");
+                return metadata;
+              });
+          }
+          const addon = addonName(metadata);
+          const paidFor = addon ?? (isPlanInvoice ? currentPlan?.name : undefined) ?? 'subscription';
           const firstTime = await services.stripe.oncePerInvoice(stripeInvoiceId!, targetWorkspaceId, async () => {
             await services.subscription.recordInvoice({
               workspaceId: targetWorkspaceId,
@@ -147,7 +162,9 @@ export async function POST(req: Request) {
               stripeCustomerId: customerId,
               amountCents,
               currency: (currency || 'USD').toUpperCase(),
-              description: currentPlan && isPlanInvoice ? `${currentPlan.name} Plan Payment` : 'Subscription Payment',
+              description: addon
+                ? `${addon} Payment`
+                : currentPlan && isPlanInvoice ? `${currentPlan.name} Plan Payment` : 'Subscription Payment',
               hostedInvoiceUrl: hostedUrl,
               pdfUrl,
               status: 'paid',
@@ -170,7 +187,7 @@ export async function POST(req: Request) {
             actionSource: 'system_generated',
             userData: invoiceEmail ? { email: invoiceEmail } : {},
             customData: {
-              content_name: currentPlan?.name || 'subscription',
+              content_name: paidFor,
               content_category: 'subscription',
               content_type: 'subscription',
               value: (amountCents || 0) / 100,
@@ -182,7 +199,7 @@ export async function POST(req: Request) {
           capturePurchase({
             email: invoiceEmail,
             workspaceId: targetWorkspaceId,
-            planName: currentPlan?.name || 'subscription',
+            planName: paidFor,
             value: (amountCents || 0) / 100,
             currency: (currency || 'USD').toUpperCase(),
             source: 'invoice',

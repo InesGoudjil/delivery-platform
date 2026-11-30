@@ -186,8 +186,6 @@ const SERVICE_ROLE_ACTIONS: Record<string, string> = {
     "public form; the studio is resolved server-side from a published portfolio's slug, and it only inserts an inquiry",
   "app/actions/inquiries.ts#submitContactFormAction": "public form; inserts an inquiry with no workspace id",
   "app/actions/inquiries.ts#submitPartnershipAction": "public form; inserts an inquiry with no workspace id",
-  "app/actions/silo.ts#checkDeliverySiloStatusAction":
-    "requireDeliveryAccess(deliveryId, 'viewer') first; the finalize step acts on that delivery only",
   "app/actions/deliveries/create-delivery.ts#createDeliveryAction":
     "editor of the workspace (requireWorkspaceMember 'editor'); the service role only sends the plan-limit email to the caller's own address, rate limited to once a day per workspace, and logs it",
   "app/actions/upload.ts#requestAssetUploadAction":
@@ -197,6 +195,8 @@ const SERVICE_ROLE_ACTIONS: Record<string, string> = {
     "editor of the version's own workspace; it only finalizes the row and key the server issued at presign",
   "app/actions/assets/update-asset.ts#updateAssetAction":
     "editor of the asset's workspace; the service role writes only the thumbnail: an image in that workspace, a frame of the file's own Stream video, or a crop stored under the file's own prefix",
+  "app/actions/upload.ts#discardUploadAction":
+    "editor of the version's own workspace; removes only an upload that was never confirmed, and that upload's own object",
   "app/actions/deliveries/delegates.ts#updateAssetAction": "re-export of assets/update-asset.ts#updateAssetAction",
   "app/actions/portfolio.ts#updateAssetAction": "re-export of assets/update-asset.ts#updateAssetAction",
   "app/actions/whatsapp.ts#startWhatsAppVerificationAction":

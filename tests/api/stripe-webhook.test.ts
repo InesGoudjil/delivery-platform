@@ -112,6 +112,24 @@ describe("POST /api/webhooks/stripe", () => {
     }
   );
 
+  it.each([
+    ["The Silo", { parent: { subscription_details: { subscription: "sub_x", metadata: { type: "silo_addon" } } } }, null],
+    ["The Silo", { subscription: "sub_x" }, { type: "silo_addon" }],
+    ["+1 TB Storage", { subscription: "sub_x" }, { type: "storage_addon" }],
+    ["subscription", { subscription: "sub_x" }, {}],
+  ])("reports an add-on as %s, never as the plan", async (name, shape, metadata) => {
+    services.subscription.listAllSubscriptions = vi.fn().mockResolvedValue([
+      { workspaceId: "ws_1", planId: "plan_pro", paymentProviderSubId: "sub_1", paymentProviderCustId: "cus_1" },
+    ]);
+    services.stripe.retrieveSubscription.mockResolvedValue({ metadata });
+    services.stripe.oncePerInvoice = vi.fn(async (_id: string, _ws: string, record: () => Promise<void>) => (await record(), true));
+    await webhook({ type: "invoice.payment_succeeded", data: { object: { id: "in_2", customer: "cus_1", amount_paid: 8900, currency: "usd", ...shape } } });
+    expect(capturePurchase).toHaveBeenCalledWith(expect.objectContaining({ planName: name }));
+    expect(services.subscription.recordInvoice).toHaveBeenCalledWith(
+      expect.objectContaining({ description: name === "subscription" ? "Subscription Payment" : `${name} Payment` })
+    );
+  });
+
   it.each(["customer.subscription.created", "customer.subscription.updated"])(
     "hands %s to StripeService, which only follows the current subscription",
     async (type) => {

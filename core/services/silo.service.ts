@@ -1,55 +1,31 @@
-import { IDeliveryRepository } from "@/core/repositories/i-delivery-repository";
-import { IAssetRepository, IAssetVersionRepository } from "@/core/repositories/i-asset-repository";
-import { IWorkspaceRepository } from "@/core/repositories/workspace.repository";
-import { IStorageProvider } from "@/core/providers/storage/storage.provider";
+import { createHash, randomUUID } from "node:crypto";
+import { Readable } from "node:stream";
+import type { IStorageProvider } from "@/core/providers/storage/storage.provider";
+import { SiloUnavailableError, type ISiloStorageProvider } from "@/core/providers/storage/silo-glacier.provider";
 import {
-  ISiloStorageProvider,
-  GlacierTier,
-  SiloUnavailableError,
-} from "@/core/providers/storage/silo-glacier.provider";
-import type { Asset, AssetVersion } from "@/core/entities/asset";
-import type { Delivery } from "@/core/entities/delivery";
-import { NotificationService } from "./notification.service";
-import { SubscriptionService } from "./subscription.service";
+  SiloNotInstalledError,
+  type SiloFile,
+  type SiloJob,
+  type SiloActivity,
+  type SiloBilling,
+  type SiloCheckStatus,
+  type SiloProblem,
+  type SiloRepository,
+} from "@/core/repositories/silo.repository";
+import { streamManifestUrl, streamThumbnailUrl } from "./asset-upload.service";
+import { blockerText, restoreErrorText } from "@/lib/silo/copy";
 import { env } from "@/lib/env";
-import { configuredAppOrigin } from "@/lib/app-origin";
-import { isR2KeyInWorkspace, isUuid, parseStoredMedia, streamUidOf } from "@/lib/storage/keys";
 import { createScopedLogger } from "@/lib/logger";
+import { isStreamUid, isUuid, parseStoredMedia } from "@/lib/storage/keys";
 
 const log = createScopedLogger({ service: "SiloService" });
 
-/** raw_file_url of a version whose master is in The Silo: "silo://<archive key>". */
 const SILO_SCHEME = "silo://";
-
-export interface ArchiveDeliveryResult {
-  success: boolean;
-  deliveryId: string;
-  bytesArchived: number;
-  /** Files moved to Trash because every one of their versions is now in The Silo. */
-  assetsArchived: number;
-  versionsArchived: number;
-  /** Versions left untouched in active storage: not an R2 object of this workspace (e.g. Stream-only). */
-  versionsSkipped: number;
-  /** Cloudflare Stream copies that could not be deleted; each is logged with its UID. */
-  streamDeletesFailed: number;
-}
-
-export interface RestoreDeliveryResult {
-  success: boolean;
-  deliveryId: string;
-  status: "restoring" | "already_restored";
-  tier: GlacierTier;
-  estimatedHours: number;
-}
-
-export interface CheckRestoreResult {
-  deliveryId: string;
-  isReady: boolean;
-  status: "ready" | "restoring" | "archived" | "not_found";
-  expiryDate?: Date;
-  thawedVersionsCount: number;
-  totalVersionsCount: number;
-}
+/** How long a thawed copy stays readable, at AWS's standard price. */
+const THAW_DAYS = 7;
+/** Tries without progress before a job is given up. Cleaning up is never given up. */
+const MAX_ATTEMPTS = 8;
+const STREAM_INGEST_URL_SECONDS = 6 * 60 * 60;
 
 export interface SiloArchiveKeyParts {
   key: string;
@@ -75,30 +51,15 @@ export function parseSiloArchiveKey(value: string | null | undefined): SiloArchi
   return { key, workspaceId: match[1].toLowerCase(), deliveryId: match[2].toLowerCase() };
 }
 
-/**
- * True when an archive key sits under the workspace's Silo prefix. silo_archive_key is an
- * ordinary column, so this prefix is the only proof that a Glacier object belongs to the
- * workspace asking to restore it.
- */
-export function isSiloKeyInWorkspace(
-  value: string | null | undefined,
-  workspaceId: string | null | undefined
-): boolean {
+/** True when an archive key sits under the workspace's own Silo prefix. Checked before every delete. */
+export function isSiloKeyInWorkspace(value: string | null | undefined, workspaceId: string | null | undefined): boolean {
   if (!workspaceId) return false;
   const parsed = parseSiloArchiveKey(value);
   return parsed !== null && parsed.workspaceId === workspaceId.toLowerCase();
 }
 
-/**
- * Base URL for links in Silo emails: the configured app URL, never a request's Host header.
- * Undefined when it isn't set (or is still localhost in production): the email then isn't sent.
- */
-export function siloEmailOrigin(): string | undefined {
-  return configuredAppOrigin() ?? undefined;
-}
-
 /** Last path segment of a key, made safe to reuse as the file name inside a new object key. */
-function safeFilename(key: string, fallback: string): string {
+function safeFilename(key: string): string {
   const last = key.split(/[?#]/)[0].split("/").pop() || "";
   let name = last;
   try {
@@ -106,561 +67,623 @@ function safeFilename(key: string, fallback: string): string {
   } catch {
     // keep the raw segment
   }
-  const clean = (value: string) =>
-    value
+  return (
+    name
       .replace(/[\u0000-\u001f\u007f/\\?%*:|"<>#\s]+/g, "_")
       .replace(/^\.+/, "")
-      .slice(0, 200);
-  return clean(name) || clean(fallback) || "master";
+      .slice(0, 200) || "master"
+  );
 }
 
-function destroyStream(stream: unknown): void {
-  const maybe = stream as { destroy?: () => void } | null;
-  if (maybe && typeof maybe.destroy === "function") {
-    try {
-      maybe.destroy();
-    } catch {
-      // ignore
+/** Passes a stream on while hashing it. */
+function hashed(stream: AsyncIterable<Uint8Array | string>) {
+  const hash = createHash("sha256");
+  const state = { bytes: 0 };
+  async function* pass() {
+    for await (const chunk of stream) {
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array);
+      hash.update(buffer);
+      state.bytes += buffer.length;
+      yield buffer;
     }
+  }
+  return { stream: Readable.from(pass(), { objectMode: false }), bytes: () => state.bytes, digest: () => hash.digest("hex") };
+}
+
+const MISSING = "Some files can't be found. Contact us before doing anything else.";
+/** Jobs one run works on at once, and files of one job moved at once. */
+const LANES = 3;
+const PARALLEL_FILES = 8;
+/** A step: this many files, or this many bytes, or one file that is bigger. */
+const BATCH_FILES = 24;
+const BATCH_BYTES = 256 * 1024 * 1024;
+const THAW_BATCH = 200;
+/** Without AWS's event, a thawing file is looked at once an hour. */
+const LOOK_AGAIN_SECONDS = 3600;
+/** The host stops a run at 300 s (maxDuration in api/cron/silo). */
+const HARD_LIMIT_MS = 285_000;
+/** Until a run has measured its own speed. */
+const SLOW_BYTES_PER_SECOND = 20 * 1024 * 1024;
+
+interface Clock {
+  left: () => number;
+  bytes: number;
+  ms: number;
+}
+
+/** Waits for all of them, then throws the first error: nothing may still be running after a step. */
+async function settleAll(work: Promise<void>[]): Promise<void> {
+  const failed = (await Promise.allSettled(work)).find((r): r is PromiseRejectedResult => r.status === "rejected");
+  if (failed) throw failed.reason;
+}
+
+/** Works on the items a few at a time. After an error nothing new is started. */
+async function pool<T>(items: T[], work: (item: T) => Promise<void>): Promise<void> {
+  const queue = [...items];
+  const worker = async () => {
+    for (let item = queue.shift(); item !== undefined; item = queue.shift()) {
+      try {
+        await work(item);
+      } catch (err) {
+        queue.length = 0;
+        throw err;
+      }
+    }
+  };
+  await settleAll(Array.from({ length: Math.min(PARALLEL_FILES, items.length) }, worker));
+}
+
+function takeBatch<T>(items: T[], size: (item: T) => number): T[] {
+  let bytes = 0;
+  const end = items.findIndex((item, i) => {
+    bytes += size(item);
+    return i > 0 && bytes > BATCH_BYTES;
+  });
+  return end === -1 ? items : items.slice(0, end);
+}
+
+/** A problem trying again won't solve. `studio` is what the studio is told. */
+class SiloJobFailure extends Error {
+  constructor(message: string, readonly studio: string) {
+    super(message);
   }
 }
 
-type VersionArchiveOutcome =
-  | { kind: "archived"; bytes: number; storageClass: string; streamDeletesFailed: number }
-  | { kind: "already" }
-  | { kind: "empty" }
-  | { kind: "skipped" };
+export type SiloEvent = "archived" | "ready" | "failed";
+export interface SiloRunResult {
+  steps: number;
+  failed: number;
+  deleted: number;
+}
 
-interface ArchivedVersionEntry {
-  asset: Asset;
-  version: AssetVersion;
-  archiveKey: string;
+export interface SiloServiceDeps {
+  /** Service role. */
+  repo: SiloRepository;
+  glacier: ISiloStorageProvider;
+  storage: IStorageProvider;
+  /** Tells the studio. Never allowed to stop a job. */
+  notify?: (event: SiloEvent, job: SiloJob, detail?: string) => Promise<void>;
 }
 
 /**
- * The Silo: moves a delivery's masters from Cloudflare R2 to AWS S3 Glacier Deep Archive
- * and back.
+ * The Silo: moves deliveries between Cloudflare R2 and AWS Glacier Deep Archive, one file at a
+ * time, in jobs a scheduler runs (/api/cron/silo). A job can be stopped anywhere and goes on later.
  *
- * Every public method refuses to run unless The Silo is switched on (env.isSiloEnabled)
- * and the archive provider is a real one. Callers still check access and plan first.
+ * Archiving: every file is uploaded, hashed and read back; then the database switches the whole
+ * delivery over at once; only then are the originals deleted. Restoring is the same the other way.
  *
- * Archiving (per file version):
- *   - only R2 objects stored under the delivery's own workspace are moved; anything else
- *     (a Stream-only video, an external URL, another workspace's key) is left in place;
- *   - the R2 original is deleted only after the Glacier copy has been read back with the
- *     expected size, and after the version row points at Glacier;
- *   - the Cloudflare Stream copy is deleted, so the video can no longer be played or
- *     downloaded by its UID.
- * workspaces.storage_used_bytes is maintained by database triggers (it follows the Trash
- * flag), so this service never adjusts it.
+ * Service role inside. Callers check the member's role, and the plan for archiving.
  */
 export class SiloService {
-  constructor(
-    private readonly siloProvider: ISiloStorageProvider,
-    private readonly activeStorage: IStorageProvider,
-    private readonly deliveryRepo: IDeliveryRepository,
-    private readonly assetRepo: IAssetRepository,
-    private readonly assetVersionRepo: IAssetVersionRepository,
-    // Unused since the database keeps storage_used_bytes; kept for the container's call.
-    private readonly workspaceRepo: IWorkspaceRepository,
-    private readonly subscriptionService?: SubscriptionService,
-    private readonly notificationService?: NotificationService,
-    private readonly memberService?: any,
-    /** Service role: members can't write the Silo columns themselves. */
-    private readonly serverDeliveryRepo: IDeliveryRepository = deliveryRepo
-  ) {}
+  constructor(private readonly deps: SiloServiceDeps) {}
 
   /** True when The Silo is switched on and backed by a real archive bucket. */
   isAvailable(): boolean {
-    return env.isSiloEnabled && this.siloProvider.isConfigured();
+    return env.isSiloEnabled && this.deps.glacier.isConfigured();
   }
 
   private assertAvailable(): void {
-    if (!this.isAvailable()) {
-      throw new SiloUnavailableError();
-    }
+    if (!this.isAvailable()) throw new SiloUnavailableError();
   }
 
-  /**
-   * Moves the delivery's master files from active storage (Cloudflare R2) into AWS S3
-   * Glacier Deep Archive. Files whose versions are all archived go to Trash, which takes
-   * them out of the workspace's storage quota.
-   */
-  async archiveDelivery(
-    deliveryId: string,
-    options?: { userId?: string }
-  ): Promise<ArchiveDeliveryResult> {
+  /** What would move, and what stands in the way. Changes nothing. */
+  async precheck(deliveryId: string): Promise<{ bytes: number; files: number; problems: string[] }> {
     this.assertAvailable();
-
-    const delivery = await this.deliveryRepo.findById(deliveryId);
-    if (!delivery) {
-      throw new Error(`Delivery with id "${deliveryId}" not found.`);
-    }
-    if (delivery.siloStatus === "archived" || delivery.siloStatus === "restoring") {
-      throw new Error("This delivery is already in The Silo.");
-    }
-
-    // Check plan eligibility if subscription service is attached
-    if (this.subscriptionService) {
-      const isAllowed = await this.subscriptionService.isSiloArchiveAllowed(delivery.workspaceId);
-      if (!isAllowed) {
-        throw new Error(
-          "The Silo isn't available on your plan."
-        );
-      }
-    }
-
-    if (typeof this.activeStorage.getObjectStream !== "function") {
-      throw new Error("Active storage provider does not support streaming objects for archive.");
-    }
-
-    const assets = await this.assetRepo.listByDeliveryId(deliveryId);
-    let bytesArchived = 0;
-    let versionsArchived = 0;
-    let versionsAlreadyArchived = 0;
-    let versionsSkipped = 0;
-    let assetsArchived = 0;
-    let streamDeletesFailed = 0;
-    let storageClass: string = env.AWS_SILO_STORAGE_CLASS || "DEEP_ARCHIVE";
-
-    for (const asset of assets) {
-      const versions = await this.assetVersionRepo.listByAssetId(asset.id);
-      let inSilo = 0;
-      let leftActive = 0;
-
-      for (const version of versions) {
-        const outcome =
-          asset.workspaceId === delivery.workspaceId
-            ? await this.archiveVersion(delivery, asset, version)
-            : ({ kind: "skipped" } as const);
-
-        switch (outcome.kind) {
-          case "archived":
-            bytesArchived += outcome.bytes;
-            versionsArchived++;
-            streamDeletesFailed += outcome.streamDeletesFailed;
-            storageClass = outcome.storageClass;
-            inSilo++;
-            break;
-          case "already":
-            versionsAlreadyArchived++;
-            inSilo++;
-            break;
-          case "skipped":
-            versionsSkipped++;
-            leftActive++;
-            break;
-          case "empty":
-            break;
-        }
-      }
-
-      // Into Trash (as before) only once every file of the asset is in The Silo, so
-      // nothing that is still in active storage disappears from the delivery.
-      if (inSilo > 0 && leftActive === 0) {
-        await this.assetRepo.archive(asset.id);
-        assetsArchived++;
-      }
-    }
-
-    if (versionsArchived === 0 && versionsAlreadyArchived === 0 && versionsSkipped > 0) {
-      throw new Error(
-        "None of this delivery's files are stored in a way The Silo can archive; nothing was changed."
-      );
-    }
-
-    await this.serverDeliveryRepo.update(deliveryId, {
-      status: "archived",
-      siloStatus: "archived",
-      siloArchivedAt: new Date().toISOString(),
-      siloMetadata: {
-        totalBytesArchived: bytesArchived,
-        assetsArchived,
-        versionsArchived,
-        versionsSkipped,
-        streamDeletesFailed,
-        archivedByUserId: options?.userId || null,
-        storageClass,
-      },
-    }, { workspaceId: delivery.workspaceId });
-
-    return {
-      success: true,
-      deliveryId,
-      bytesArchived,
-      assetsArchived,
-      versionsArchived,
-      versionsSkipped,
-      streamDeletesFailed,
-    };
+    const check = await this.deps.repo.precheck(deliveryId);
+    return { bytes: Number(check.bytes ?? 0), files: Number(check.files ?? 0), problems: check.blockers.map(blockerText) };
   }
 
-  private async archiveVersion(
-    delivery: Delivery,
-    asset: Asset,
-    version: AssetVersion
-  ): Promise<VersionArchiveOutcome> {
-    const rawKey = version.rawFileUrl?.trim();
-    if (version.siloArchiveKey || rawKey?.startsWith(SILO_SCHEME)) {
-      return { kind: "already" };
-    }
-    if (!rawKey) {
-      return { kind: "empty" };
-    }
+  async requestArchive(deliveryId: string, userId: string | null): Promise<{ ok: true } | { ok: false; error: string }> {
+    this.assertAvailable();
+    const result = await this.deps.repo.startArchive(deliveryId, userId);
+    return result.job_id ? { ok: true } : { ok: false, error: result.blockers.map(blockerText).join(" ") };
+  }
 
-    // raw_file_url is not proof of ownership; only this workspace's R2 objects are copied
-    // and deleted.
-    const media = parseStoredMedia(rawKey);
-    if (!isR2KeyInWorkspace(rawKey, delivery.workspaceId) || media?.kind !== "r2") {
-      log.warn(
-        { deliveryId: delivery.id, assetId: asset.id, versionId: version.id },
-        "Silo archive skipped a file that is not an R2 object of this workspace"
-      );
-      return { kind: "skipped" };
-    }
-    const sourceKey = media.key;
+  async requestRestore(
+    deliveryId: string,
+    userId: string | null,
+    storageMaxBytes: number
+  ): Promise<{ ok: true } | { ok: false; error: string }> {
+    this.assertAvailable();
+    const result = await this.deps.repo.startRestore(deliveryId, userId, Math.floor(storageMaxBytes));
+    if (result.job_id) return { ok: true };
+    if (result.error === "missing") log.error({ deliveryId, count: result.count }, "Archived files have no Silo object");
+    return { ok: false, error: restoreErrorText(result) };
+  }
 
-    const source = await this.activeStorage.getObjectStream!(sourceKey);
-    const expectedBytes =
-      typeof source.contentLength === "number"
-        ? source.contentLength
-        : version.fileSizeBytes > 0
-          ? version.fileSizeBytes
-          : null;
-    if (expectedBytes === null) {
-      destroyStream(source.stream);
-      throw new Error(
-        `The size of "${asset.title}" (v${version.versionNumber}) is unknown, so its archive could not be verified. Nothing was deleted.`
-      );
-    }
-
-    const filename = safeFilename(sourceKey, `${asset.title || "asset"}.mp4`);
-    const targetKey = `silo/workspaces/${delivery.workspaceId}/deliveries/${delivery.id}/assets/${asset.id}/v${version.versionNumber}/${Date.now()}-${filename}`;
-
-    const archived = await this.siloProvider.archiveStream({
-      stream: source.stream,
-      targetKey,
-      contentType: source.contentType,
-      contentLength: expectedBytes,
-      metadata: {
-        workspaceId: delivery.workspaceId,
-        deliveryId: delivery.id,
-        assetId: asset.id,
-        versionId: version.id,
-        // S3 metadata travels as HTTP headers, which must be ASCII.
-        originalKey: encodeURIComponent(sourceKey),
-      },
-    });
-
-    // The original is deleted below, so read the copy back from the archive bucket first.
-    const stored = await this.siloProvider.getArchiveObjectInfo(archived.archiveKey);
-    const confirmed =
-      archived.archiveKey === targetKey &&
-      archived.sizeBytes === expectedBytes &&
-      stored !== null &&
-      stored.sizeBytes === expectedBytes;
-    if (!confirmed) {
-      log.error(
-        {
-          deliveryId: delivery.id,
-          versionId: version.id,
-          archiveKey: archived.archiveKey,
-          expectedBytes,
-          uploadedBytes: archived.sizeBytes,
-          storedBytes: stored?.sizeBytes ?? null,
-        },
-        "Silo upload could not be confirmed; the R2 original was kept"
-      );
-      await this.siloProvider.deleteArchiveObject(archived.archiveKey).catch((err) => {
-        log.warn({ err, archiveKey: archived.archiveKey }, "Could not remove an unconfirmed Silo upload");
-      });
-      throw new Error(
-        `The Glacier copy of "${asset.title}" (v${version.versionNumber}) could not be confirmed, so the archive stopped. The original file was kept.`
-      );
-    }
-
-    // Record where the master lives now, before anything is deleted.
-    await this.assetVersionRepo.update(version.id, {
-      siloArchiveKey: archived.archiveKey,
-      siloStorageClass: archived.storageClass,
-      rawFileUrl: `${SILO_SCHEME}${archived.archiveKey}`,
-    });
-
+  /** What the add-on's billing says. Empty before 20261212120000_silo_billing.sql. */
+  async billing(workspaceId: string): Promise<SiloBilling> {
     try {
-      await this.activeStorage.deleteAsset(sourceKey);
+      return await this.deps.repo.billing(workspaceId);
     } catch (err) {
-      // The master is safe in Glacier; the R2 object is only an orphan now.
-      log.warn({ err, versionId: version.id, sourceKey }, "Archived to The Silo, but the R2 original could not be deleted");
+      if (err instanceof SiloNotInstalledError) return { grantedTb: null, paid: null };
+      throw err;
     }
+  }
+  usage(workspaceId: string) {
+    return this.deps.repo.usage(workspaceId);
+  }
+  list(workspaceId: string) {
+    return this.deps.repo.list(workspaceId);
+  }
+  overview() {
+    return this.deps.repo.overview();
+  }
+  /** AWS reported that this object has thawed: its job looks at it in the next run. */
+  wake(archiveKey: string) {
+    return this.deps.repo.wakeObject(archiveKey);
+  }
+  /** The latest archives, restores and deletions, and who asked for them. Empty before 20261213120000_silo_operations.sql. */
+  async activity(workspaceId: string): Promise<SiloActivity[]> {
+    try {
+      return await this.deps.repo.activity(workspaceId, 50);
+    } catch (err) {
+      if (err instanceof SiloNotInstalledError) return [];
+      throw err;
+    }
+  }
+  /** The daily comparison with the bucket. Null before 20261213120000_silo_operations.sql. */
+  async checkStatus(): Promise<SiloCheckStatus | null> {
+    try {
+      return await this.deps.repo.checkStatus();
+    } catch (err) {
+      if (err instanceof SiloNotInstalledError) return null;
+      throw err;
+    }
+  }
+  checkTold() {
+    return this.deps.repo.checkTold();
+  }
+  /** Jobs that need a person. Empty before 20261211120000_silo_scale.sql. */
+  async problems(): Promise<SiloProblem[]> {
+    try {
+      return await this.deps.repo.problems();
+    } catch (err) {
+      if (err instanceof SiloNotInstalledError) return [];
+      throw err;
+    }
+  }
 
-    const streamFailures = await this.deleteStreamCopy(version, delivery.workspaceId);
-
-    return {
-      kind: "archived",
-      bytes: expectedBytes,
-      storageClass: archived.storageClass,
-      streamDeletesFailed: streamFailures,
-    };
+  /** Deletes an archived delivery and its Glacier copies for good. False when it isn't archived. */
+  async deleteArchived(deliveryId: string, userId: string | null): Promise<boolean> {
+    this.assertAvailable();
+    return this.deps.repo.deleteDelivery(deliveryId, userId);
   }
 
   /**
-   * Deletes the Cloudflare Stream copy of an archived video, so it can no longer be played
-   * or downloaded by its UID, and clears the columns that pointed at it. Returns how many
-   * Stream copies are left behind; each is logged with its UID for cleanup.
-   *
-   * The UID comes from columns members can edit, so when the provider can look a video up
-   * (getStreamVideo), only a video created for this workspace is deleted.
+   * Works on what's due, on several jobs at once. Starts nothing new after `budgetMs`; a step that
+   * is running then goes on to its end. Two runs at once never hold the same job.
    */
-  private async deleteStreamCopy(version: AssetVersion, workspaceId: string): Promise<number> {
-    const hlsUid = streamUidOf(version.hlsManifestUrl);
-    const thumbnailUid = streamUidOf(version.thumbnailUrl);
-    const uids = Array.from(
-      new Set([hlsUid, thumbnailUid].filter((uid): uid is string => Boolean(uid)))
-    );
-    if (uids.length === 0) return 0;
+  async run(budgetMs = 120_000, now: () => number = Date.now): Promise<SiloRunResult> {
+    const result: SiloRunResult = { steps: 0, failed: 0, deleted: 0 };
+    if (!this.isAvailable()) return result;
+    const started = now();
+    const until = started + budgetMs;
+    const clock = { left: () => started + HARD_LIMIT_MS - now(), bytes: 0, ms: 0 };
+    const lane = async () => {
+      while (now() < until) {
+        const job = await this.deps.repo.claim();
+        if (!job) return;
+        result.steps += 1;
+        const outcome = await this.work(job, clock);
+        if (outcome === "failed") result.failed += 1;
+        // The next file is too big for what's left of this run.
+        if (outcome === "later") return;
+      }
+    };
+    try {
+      await settleAll(Array.from({ length: LANES }, lane));
+      if (now() < until) {
+        result.deleted = await this.sweep();
+        await this.clearLeftovers();
+      }
+    } catch (err) {
+      if (err instanceof SiloNotInstalledError) return result;
+      throw err;
+    }
+    return result;
+  }
 
-    const deleted = new Set<string>();
-    for (const uid of uids) {
+  /** One step of a job. */
+  private async work(job: SiloJob, clock: Clock): Promise<"done" | "failed" | "later"> {
+    try {
+      return await (job.kind === "archive" ? this.archiveStep(job, clock) : this.restoreStep(job, clock));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      // Another run has it now; it must not be touched any more.
+      if (message.includes("silo_lease_lost")) {
+        log.warn({ jobId: job.id }, "A Silo job was taken over by another run");
+        return "done";
+      }
+      log.error({ err, jobId: job.id, deliveryId: job.delivery_id, attempts: job.attempts }, "A Silo step failed");
+      const room = message.includes("room_limit_reached");
+      const failure =
+        err instanceof SiloJobFailure
+          ? err.studio
+          : message.includes("silo_capacity")
+            ? "There wasn't enough Silo storage left."
+            : job.attempts >= MAX_ATTEMPTS && !room
+              ? job.kind === "archive"
+                ? "The archive didn't work. Your files are where they were."
+                : "The restore didn't work. Your files are still safe in The Silo."
+              : null;
       try {
-        if (typeof this.activeStorage.getStreamVideo === "function") {
-          const video = await this.activeStorage.getStreamVideo(uid);
-          if (!video) {
-            deleted.add(uid); // already gone; only the dangling columns remain
-            continue;
-          }
-          const owner = video.creator ?? video.workspaceId;
-          if (!owner || owner.toLowerCase() !== workspaceId.toLowerCase()) {
-            log.error(
-              { versionId: version.id, streamUid: uid },
-              "Not deleting a Cloudflare Stream video that was not created for this workspace"
-            );
-            continue;
-          }
+        if (job.state === "cleanup" && job.kind === "restore" && job.attempts >= MAX_ATTEMPTS) {
+          // The files are back; only a streaming copy couldn't be made. Don't hold the delivery for it.
+          await this.deps.repo.release(job, { state: "done", error: message });
+          await this.tell("ready", job);
+        } else if (failure && job.state !== "cleanup") {
+          await this.deps.repo.fail(job, message, failure);
+          await this.tell("failed", job, failure);
+        } else {
+          await this.deps.repo.release(job, {
+            inSeconds: room ? 3600 : Math.min(3600, 30 * 2 ** Math.min(job.attempts, 10)),
+            error: message,
+            message: room ? "Your plan has no free room for this project. Free one up or upgrade; we keep trying." : null,
+            progress: room,
+          });
         }
-        await this.activeStorage.deleteAsset(uid);
-        deleted.add(uid);
+      } catch (releaseErr) {
+        // The lease runs out on its own, and the job is picked up again.
+        log.warn({ err: releaseErr, jobId: job.id }, "A Silo job couldn't be let go");
+      }
+      return "failed";
+    }
+  }
+
+  private async tell(event: SiloEvent, job: SiloJob, detail?: string) {
+    await this.deps.notify?.(event, job, detail).catch((err: unknown) => log.error({ err, jobId: job.id }, "A Silo email failed"));
+  }
+
+  // --- Archive -------------------------------------------------------------
+
+  private async archiveStep(job: SiloJob, clock: Clock): Promise<"done" | "later"> {
+    const { repo } = this.deps;
+
+    if (job.state === "cleanup") {
+      const originals = await repo.next(job, "clean", BATCH_FILES);
+      if (originals.length > 0) {
+        await pool(originals, (file) => this.deleteOriginal(job, file));
+        return this.next(job);
+      }
+      await repo.release(job, { state: "done" });
+      await this.tell("archived", job);
+      return "done";
+    }
+
+    const batch = takeBatch(await repo.next(job, "store", BATCH_FILES), (file) => file.file_size_bytes);
+    if (batch.length > 0) return this.move(job, clock, batch, (f) => f.file_size_bytes, (file) => this.storeFile(job, file));
+    await repo.commit(job);
+    return this.next(job);
+  }
+
+  /** Lets go of a job that has more to do, so it's claimed again straight away. */
+  private async next(job: SiloJob): Promise<"done"> {
+    await this.deps.repo.release(job, { progress: true });
+    return "done";
+  }
+
+  /** Moves a batch, unless it's a big file that wouldn't finish before the host stops this run. */
+  private async move(
+    job: SiloJob,
+    clock: Clock,
+    batch: SiloFile[],
+    size: (file: SiloFile) => number,
+    work: (file: SiloFile) => Promise<void>
+  ): Promise<"done" | "later"> {
+    const bytes = batch.reduce((sum, file) => sum + size(file), 0);
+    const fresh = clock.left() > HARD_LIMIT_MS - 30_000;
+    const expected = clock.bytes > 0 ? (bytes / clock.bytes) * clock.ms * 1.5 : (bytes / SLOW_BYTES_PER_SECOND) * 1000;
+    if (bytes > BATCH_BYTES && !fresh && expected > clock.left()) {
+      await this.deps.repo.release(job, { progress: true });
+      return "later";
+    }
+    const started = Date.now();
+    await pool(batch, work);
+    clock.bytes += bytes;
+    clock.ms += Date.now() - started;
+    return this.next(job);
+  }
+
+  /** The R2 key behind a stored location, only when it's a delivery file of the job's workspace. */
+  private ownKey(job: SiloJob, value: string | null): string {
+    const media = parseStoredMedia(value);
+    if (
+      media?.kind !== "r2" ||
+      media.visibility !== "private" ||
+      media.workspaceId !== job.workspace_id.toLowerCase() ||
+      !media.deliveryId
+    ) {
+      throw new SiloJobFailure("Not a delivery file of this workspace", "One of the files can't be moved. Contact us.");
+    }
+    return media.key;
+  }
+
+  private async storeFile(job: SiloJob, file: SiloFile): Promise<void> {
+    const { repo, glacier, storage } = this.deps;
+    if (!storage.getObjectStream || !storage.headObject) throw new Error("This storage can't be archived from");
+    const sourceKey = this.ownKey(job, file.raw_file_url);
+    const head = await storage.headObject(sourceKey);
+    if (!head) {
+      throw new SiloJobFailure(`Original missing: ${file.version_id}`, `"${file.title}" (version ${file.version_number}) can't be found. Upload it again or remove it.`);
+    }
+
+    // A copy kept from an earlier archive is used again only if it holds exactly this file.
+    if (file.object_id && file.object_state === "stored" && file.sha256 && file.object_bytes === head.sizeBytes) {
+      const kept = await glacier.getArchiveObjectInfo(file.archive_key!);
+      if (kept && kept.sizeBytes === head.sizeBytes && (await this.hashOf(sourceKey)) === file.sha256) {
+        await repo.reuse(job, file.object_id);
+        return;
+      }
+    }
+
+    const key = `silo/workspaces/${job.workspace_id}/deliveries/${job.delivery_id}/assets/${file.asset_id}/v${file.version_number}/${randomUUID()}-${safeFilename(sourceKey)}`;
+    const objectId = await repo.begin(job, file.version_id, key, head.sizeBytes, head.contentType);
+    const source = await storage.getObjectStream(sourceKey);
+    const passing = hashed(source.stream as AsyncIterable<Uint8Array>);
+    const uploaded = await glacier.archiveStream({
+      stream: passing.stream,
+      targetKey: key,
+      contentType: head.contentType ?? undefined,
+      contentLength: head.sizeBytes,
+      metadata: { workspaceId: job.workspace_id, deliveryId: job.delivery_id, versionId: file.version_id },
+    });
+    const info = await glacier.getArchiveObjectInfo(key);
+    if (passing.bytes() !== head.sizeBytes || uploaded.sizeBytes !== head.sizeBytes || info?.sizeBytes !== head.sizeBytes) {
+      throw new Error(`The Glacier copy of ${file.version_id} isn't the size of the original; the original was kept`);
+    }
+    await repo.stored(job, objectId, passing.digest(), uploaded.storageClass);
+  }
+
+  private async hashOf(key: string): Promise<string> {
+    const source = await this.deps.storage.getObjectStream!(key);
+    const passing = hashed(source.stream as AsyncIterable<Uint8Array>);
+    for await (const _ of passing.stream) void _;
+    return passing.digest();
+  }
+
+  /** After the commit: the original and its streaming copy go, once the Glacier copy is seen again. */
+  private async deleteOriginal(job: SiloJob, file: SiloFile): Promise<void> {
+    const { repo, glacier, storage } = this.deps;
+    const key = this.ownKey(job, file.source_url);
+    const info = await glacier.getArchiveObjectInfo(file.archive_key!);
+    if (!info || info.sizeBytes !== file.object_bytes) throw new Error(`The Glacier copy of ${file.version_id} isn't there; the original was kept`);
+    await repo.hold(job);
+    await storage.deleteAsset(key);
+    if (file.stream_uid && isStreamUid(file.stream_uid)) {
+      const video = await storage.getStreamVideo?.(file.stream_uid);
+      if (video && (video.creator ?? video.workspaceId)?.toLowerCase() === job.workspace_id.toLowerCase()) {
+        await storage.deleteAsset(file.stream_uid);
+      }
+    }
+    await repo.sourceDeleted(job, file.object_id!);
+  }
+
+  // --- Restore -------------------------------------------------------------
+
+  private async restoreStep(job: SiloJob, clock: Clock): Promise<"done" | "later"> {
+    const { repo, glacier } = this.deps;
+
+    if (job.state === "cleanup") {
+      const canStream = this.deps.storage.copyFromUrl && this.deps.storage.getSecurePlaybackUrl;
+      const films = canStream ? await repo.next(job, "stream", BATCH_FILES) : [];
+      if (films.length > 0) {
+        await pool(films, (file) => this.makeStream(job, file));
+        return this.next(job);
+      }
+      await repo.release(job, { state: "done" });
+      await this.tell("ready", job);
+      return "done";
+    }
+
+    // 1. Ask AWS for every file, once.
+    const unasked = await repo.next(job, "thaw", THAW_BATCH);
+    if (unasked.length > 0) {
+      if (unasked.some((f) => !f.object_id || f.object_job !== job.id || !isSiloKeyInWorkspace(f.archive_key, job.workspace_id))) {
+        throw new SiloJobFailure("A version has no Silo object", MISSING);
+      }
+      const ready: string[] = [];
+      const asked: string[] = [];
+      await pool(unasked, async (file) => {
+        const state = await this.askThaw(job, file);
+        (state === "already_restored" ? ready : asked).push(file.object_id!);
+      });
+      if (ready.length > 0) await repo.thawAsked(job, ready, 0);
+      if (asked.length > 0) await repo.thawAsked(job, asked, LOOK_AGAIN_SECONDS);
+      return this.next(job);
+    }
+
+    // 2. Copy back what has thawed. Each file is looked at when it's due, never all of them every time.
+    const due = takeBatch(await repo.next(job, "copy", BATCH_FILES), (file) => file.object_bytes ?? 0);
+    if (due.length > 0) {
+      return this.move(job, clock, due, (f) => f.object_bytes ?? 0, async (file) => {
+        const status = await glacier.checkRestoreStatus(file.archive_key!);
+        if (status.status === "not_found") throw this.missing(job, file);
+        if (status.isRestored) return this.copyBack(job, file);
+        // Never thawed, or thawed and gone cold again before it was its turn.
+        const state = status.inProgress ? "in_progress" : await this.askThaw(job, file);
+        await repo.thawAsked(job, [file.object_id!], state === "already_restored" ? 0 : LOOK_AGAIN_SECONDS);
+      });
+    }
+
+    const { left, seconds } = await repo.wait(job);
+    if (left > 0) {
+      await repo.release(job, { state: "waiting", inSeconds: seconds, progress: true });
+      return "done";
+    }
+    await repo.commit(job);
+    return this.next(job);
+  }
+
+  private async askThaw(job: SiloJob, file: SiloFile) {
+    try {
+      return (await this.deps.glacier.requestRestore({ key: file.archive_key!, tier: "Bulk", days: THAW_DAYS })).status;
+    } catch (err) {
+      const name = (err as { name?: string } | null)?.name;
+      if (name === "NoSuchKey" || name === "NotFound") throw this.missing(job, file);
+      throw err;
+    }
+  }
+
+  /** An object that isn't there. Asked a few times first: a wrong answer mustn't fail the job. */
+  private missing(job: SiloJob, file: SiloFile): Error {
+    const message = `Missing from Glacier: ${file.archive_key}`;
+    return job.attempts >= 3 ? new SiloJobFailure(message, MISSING) : new Error(message);
+  }
+
+  private async copyBack(job: SiloJob, file: SiloFile): Promise<void> {
+    const { repo, glacier, storage } = this.deps;
+    if (!storage.putObjectStream || !storage.headObject) throw new Error("This storage can't be restored to");
+    const key = this.ownKey(job, file.source_url);
+    const thawed = await glacier.getObjectStream(file.archive_key!);
+    const passing = hashed(thawed.stream as unknown as AsyncIterable<Uint8Array>);
+    await storage.putObjectStream(key, passing.stream, file.content_type ?? thawed.contentType, file.object_bytes!);
+    const head = await storage.headObject(key);
+    if (passing.bytes() !== file.object_bytes || passing.digest() !== file.sha256 || head?.sizeBytes !== file.object_bytes) {
+      await storage.deleteAsset(key).catch(() => undefined);
+      throw new Error(`The restored copy of ${file.version_id} isn't the file that was archived`);
+    }
+    await repo.copied(job, file.object_id!);
+  }
+
+  /** The streaming copy was deleted when the file was archived: without a new one it can't be played. */
+  private async makeStream(job: SiloJob, file: SiloFile): Promise<void> {
+    const { repo, storage } = this.deps;
+    const key = this.ownKey(job, file.raw_file_url);
+    const url = await storage.getSecurePlaybackUrl!(key, false, STREAM_INGEST_URL_SECONDS);
+    const copy = await storage.copyFromUrl!(url, {
+      name: file.title || "Video",
+      creator: job.workspace_id,
+      meta: { workspaceId: job.workspace_id, assetId: file.asset_id, assetVersionId: file.version_id, r2Key: key },
+    });
+    if (!isStreamUid(copy.uid)) throw new Error("Stream returned an unexpected video id");
+    const uid = copy.uid.toLowerCase();
+    const saved = await repo.streamMade(job, file.version_id, file.raw_file_url, streamManifestUrl(uid), streamThumbnailUrl(uid));
+    if (!saved) await storage.deleteAsset(uid).catch(() => undefined);
+  }
+
+  // --- Deleting ------------------------------------------------------------
+
+  /** Removes from Glacier what the database says may go. */
+  private async sweep(): Promise<number> {
+    let deleted = 0;
+    for (const object of await this.deps.repo.sweep(50)) {
+      try {
+        await this.erase(object.archive_key, object.workspace_id, object.id);
+        deleted += 1;
       } catch (err) {
-        log.error(
-          { err, versionId: version.id, streamUid: uid },
-          "Archived to The Silo, but its Cloudflare Stream copy could not be deleted"
-        );
+        log.error({ err, objectId: object.id }, "A Silo object couldn't be deleted; it will be tried again");
       }
     }
-
-    const cleared: Partial<AssetVersion> = {};
-    if (hlsUid && deleted.has(hlsUid)) cleared.hlsManifestUrl = null;
-    if (thumbnailUid && deleted.has(thumbnailUid)) cleared.thumbnailUrl = null;
-    if (Object.keys(cleared).length > 0) {
-      await this.assetVersionRepo.update(version.id, cleared).catch((err) => {
-        log.warn({ err, versionId: version.id }, "Could not clear the deleted Stream copy from the version");
-      });
-    }
-
-    return uids.length - deleted.size;
+    return deleted;
   }
 
-  /**
-   * This delivery's file versions whose master is in The Silo. Archiving moves files to
-   * Trash, so trashed files are included. Keys outside the workspace's Silo prefix are
-   * ignored.
-   */
-  private async listArchivedVersions(delivery: Delivery): Promise<ArchivedVersionEntry[]> {
-    const assets = (await this.assetRepo.listByWorkspaceId(delivery.workspaceId, true)).filter(
-      (asset) => asset.deliveryId === delivery.id
-    );
-
-    const entries: ArchivedVersionEntry[] = [];
-    for (const asset of assets) {
-      const versions = await this.assetVersionRepo.listByAssetId(asset.id);
-      for (const version of versions) {
-        if (!version.siloArchiveKey) continue;
-        const parsed = parseSiloArchiveKey(version.siloArchiveKey);
-        if (!parsed || !isSiloKeyInWorkspace(parsed.key, delivery.workspaceId)) {
-          log.warn(
-            { deliveryId: delivery.id, versionId: version.id },
-            "Ignoring a Silo archive key outside this workspace"
-          );
-          continue;
-        }
-        entries.push({ asset, version, archiveKey: parsed.key });
-      }
-    }
-    return entries;
-  }
-
-  /**
-   * Starts thawing an archived delivery in AWS S3 Glacier Deep Archive.
-   * Standard tier takes ~12 hours; Bulk tier takes up to 48 hours.
-   */
-  async requestRestoreDelivery(
-    deliveryId: string,
-    tier: GlacierTier = "Bulk",
-    days: number = 7
-  ): Promise<RestoreDeliveryResult> {
-    this.assertAvailable();
-
-    if (tier !== "Bulk" && tier !== "Standard") {
-      throw new Error("Deep Archive restores use the Bulk or Standard tier.");
-    }
-
-    const delivery = await this.deliveryRepo.findById(deliveryId);
-    if (!delivery) {
-      throw new Error(`Delivery with id "${deliveryId}" not found.`);
-    }
-    if (delivery.siloStatus !== "archived" && delivery.siloStatus !== "restoring") {
-      throw new Error("This delivery is not archived in The Silo.");
-    }
-
-    const entries = await this.listArchivedVersions(delivery);
-    if (entries.length === 0) {
-      throw new Error("No archived files were found for this delivery.");
-    }
-
-    for (const { archiveKey } of entries) {
-      await this.siloProvider.requestRestore({ key: archiveKey, tier, days });
-    }
-
-    await this.serverDeliveryRepo.update(deliveryId, {
-      siloStatus: "restoring",
-      siloRestoreRequestedAt: new Date().toISOString(),
-      siloRestoreTier: tier,
-    }, { workspaceId: delivery.workspaceId });
-
-    return {
-      success: true,
-      deliveryId,
-      status: "restoring",
-      tier,
-      estimatedHours: tier === "Bulk" ? 48 : 12,
-    };
-  }
-
-  /**
-   * Checks whether every archived file of a restoring delivery has thawed. Once they all
-   * have, copies them back into active storage (Cloudflare R2), takes the files out of
-   * Trash, marks the delivery restored and emails the workspace owners and admins.
-   * Writes files and rows: callers check access first and run this with the service role.
-   */
-  async checkAndFinalizeRestore(
-    deliveryId: string,
-    options?: { notifyEmails?: string[] }
-  ): Promise<CheckRestoreResult> {
-    this.assertAvailable();
-
-    const delivery = await this.deliveryRepo.findById(deliveryId);
-    if (!delivery) {
-      throw new Error(`Delivery with id "${deliveryId}" not found.`);
-    }
-
-    const empty = { thawedVersionsCount: 0, totalVersionsCount: 0 };
-    if (delivery.siloStatus === "restored") {
-      return { deliveryId, isReady: true, status: "ready", ...empty };
-    }
-    if (delivery.siloStatus !== "restoring") {
-      return {
-        deliveryId,
-        isReady: false,
-        status: delivery.siloStatus === "archived" ? "archived" : "not_found",
-        ...empty,
-      };
-    }
-
-    const entries = await this.listArchivedVersions(delivery);
-    if (entries.length === 0) {
-      return { deliveryId, isReady: false, status: "not_found", ...empty };
-    }
-
-    let thawedVersionsCount = 0;
-    let missingCount = 0;
-    let earliestExpiry: Date | undefined;
-    for (const { archiveKey } of entries) {
-      const status = await this.siloProvider.checkRestoreStatus(archiveKey);
-      if (status.status === "not_found") missingCount++;
-      if (status.isRestored) {
-        thawedVersionsCount++;
-        if (status.expiryDate && (!earliestExpiry || status.expiryDate < earliestExpiry)) {
-          earliestExpiry = status.expiryDate;
-        }
-      }
-    }
-
-    const counts = { thawedVersionsCount, totalVersionsCount: entries.length };
-    if (missingCount > 0) {
-      log.error({ deliveryId, missingCount }, "Archived Silo objects are missing from the archive bucket");
-    }
-    if (thawedVersionsCount < entries.length) {
-      return {
-        deliveryId,
-        isReady: false,
-        status: missingCount > 0 ? "not_found" : "restoring",
-        expiryDate: earliestExpiry,
-        ...counts,
-      };
-    }
-
-    if (typeof this.activeStorage.putObjectStream !== "function") {
-      throw new Error("Active storage provider cannot accept restored files.");
-    }
-
-    for (const { version, archiveKey } of entries) {
-      // Already copied back by an earlier run that stopped halfway.
-      if (!version.rawFileUrl?.startsWith(SILO_SCHEME)) continue;
-
-      const filename = safeFilename(archiveKey, "master.mp4");
-      const activeKey = `private/workspaces/${delivery.workspaceId}/deliveries/${delivery.id}/assets/${version.assetId}/v${version.versionNumber}/${filename}`;
-
-      const thawed = await this.siloProvider.getObjectStream(archiveKey);
-      await this.activeStorage.putObjectStream(
-        activeKey,
-        thawed.stream,
-        thawed.contentType,
-        thawed.contentLength ?? version.fileSizeBytes
-      );
-
-      await this.assetVersionRepo.update(version.id, { rawFileUrl: activeKey });
-    }
-
-    // Archiving moved these files to Trash; bring them back.
-    for (const assetId of new Set(entries.map((entry) => entry.asset.id))) {
-      await this.assetRepo.restore(assetId);
-    }
-
-    await this.serverDeliveryRepo.update(deliveryId, {
-      status: "approved",
-      siloStatus: "restored",
-      siloRestoredAt: new Date().toISOString(),
-    }, { workspaceId: delivery.workspaceId });
-
-    await this.notifyRestoreCompleted(delivery, options?.notifyEmails);
-
-    return { deliveryId, isReady: true, status: "ready", expiryDate: earliestExpiry, ...counts };
-  }
-
-  private async notifyRestoreCompleted(delivery: Delivery, notifyEmails?: string[]): Promise<void> {
-    if (!this.notificationService) return;
-
-    let emails = notifyEmails || [];
-    if (emails.length === 0 && this.memberService) {
+  /** The covers and thumbnails of projects that were deleted from The Silo. Never anything still named somewhere. */
+  private async clearLeftovers(): Promise<void> {
+    const { repo, storage } = this.deps;
+    if (!storage.listDeliveryObjects) return;
+    for (const item of await repo.leftovers(3)) {
       try {
-        const members = await this.memberService.listMembers(delivery.workspaceId);
-        emails = members
-          .filter((m: any) => (m.role === "owner" || m.role === "admin") && Boolean(m.email))
-          .map((m: any) => m.email as string);
-      } catch {
-        // fallback
+        const parts = [{ cover: true as const }, ...item.asset_ids.map((assetId) => ({ assetId }))];
+        await pool(parts, async (part) => {
+          const keys = await storage.listDeliveryObjects!(item.workspace_id, item.delivery_id, part);
+          for (let i = 0; i < keys.length; i += 100) {
+            for (const key of await repo.unusedKeys(item.workspace_id, keys.slice(i, i + 100))) {
+              const media = parseStoredMedia(key);
+              if (media?.kind !== "r2" || media.deliveryId !== item.delivery_id.toLowerCase() || media.workspaceId !== item.workspace_id.toLowerCase()) {
+                throw new Error("Not an object of this delivery");
+              }
+              await storage.deleteAsset(media.key);
+            }
+          }
+        });
+        await repo.leftoversDone(item.delivery_id);
+      } catch (err) {
+        log.error({ err, deliveryId: item.delivery_id }, "A deleted project's leftovers couldn't be removed; it will be tried again");
       }
     }
-    if (emails.length === 0) return;
+  }
 
-    await this.notificationService
-      .notifySiloRestoreCompleted({
-        deliveryId: delivery.id,
-        recipientEmails: emails,
-        origin: siloEmailOrigin(),
-        thawedDays: 7,
-      })
-      .catch((err) => {
-        log.error({ err, deliveryId: delivery.id }, "Failed to dispatch restore notification");
-      });
+  // --- Comparing with AWS ----------------------------------------------------
+
+  /**
+   * Once a day, compares the whole bucket with the database, a page at a time over as many runs as it
+   * takes. Reports and never deletes. Called after run(); stops starting pages after `budgetMs`.
+   */
+  async compare(budgetMs = 45_000, now: () => number = Date.now): Promise<void> {
+    if (!this.isAvailable()) return;
+    const { repo, glacier } = this.deps;
+    const until = now() + budgetMs;
+    for (let pages = 0; now() < until; pages += 1) {
+      let check;
+      try {
+        check = await repo.claimCheck();
+      } catch (err) {
+        if (err instanceof SiloNotInstalledError) return;
+        throw err;
+      }
+      if (!check) return;
+      try {
+        const { objects, more } = await glacier.listArchive(check.after);
+        const last = more ? (objects.at(-1)?.key ?? null) : null;
+        if (more && !last) throw new Error("The bucket's list stopped halfway");
+        const suspects = await repo.checkPage(check, last, objects);
+        // A list can be wrong about one object; asking for it can't.
+        const missing: string[] = [];
+        await pool(suspects, async (key) => {
+          if (!(await glacier.getArchiveObjectInfo(key))) missing.push(key);
+        });
+        await repo.checkNext(check, last, objects.length, missing, suspects.length >= 200);
+        if (!last) return;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        if (message.includes("silo_lease_lost")) return;
+        log.error({ err, pages }, "Comparing The Silo's bucket with the database failed");
+        await repo.checkFailed(check, message).catch(() => undefined);
+        return;
+      }
+    }
+  }
+
+  private async erase(key: string, workspaceId: string, objectId: string): Promise<void> {
+    if (!isSiloKeyInWorkspace(key, workspaceId)) throw new Error("Not a Silo key of this workspace");
+    await this.deps.glacier.deleteArchiveObject(key);
+    await this.deps.repo.objectDeleted(objectId);
+  }
+
+  /** A deleted workspace's Glacier copies. False when some are left for the next run. Throws when one can't go. */
+  async eraseWorkspace(workspaceId: string, limit = 100): Promise<boolean> {
+    let objects: { id: string; archive_key: string }[];
+    try {
+      objects = await this.deps.repo.eraseWorkspace(workspaceId, limit);
+    } catch (err) {
+      if (err instanceof SiloNotInstalledError) return true;
+      throw err;
+    }
+    if (objects.length > 0 && !this.deps.glacier.isConfigured()) {
+      throw new Error("The Silo isn't configured, so its copies can't be erased");
+    }
+    for (const object of objects) await this.erase(object.archive_key, workspaceId, object.id);
+    return objects.length < limit;
   }
 }

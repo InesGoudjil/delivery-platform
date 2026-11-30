@@ -11,8 +11,6 @@ import {
   Download,
   ArchiveRestore,
   Loader2,
-  RefreshCw,
-  CheckCircle2,
   Trash2,
   MoreHorizontal,
 } from "lucide-react";
@@ -43,16 +41,13 @@ interface DeliveryHeroBannerProps {
   sendLink: LinkKey;
   clientName: string;
   clientPhone?: string | null;
-  siloStatus?: "archived" | "restoring" | "restored" | null;
-  siloTier?: "Bulk" | "Standard" | null;
-  /** Show the Silo archive/restore controls (entitlements.can.useSiloArchive). Hidden by default. */
+  siloStatus?: "archiving" | "archived" | "restoring" | "restored" | null;
+  /** Show the Silo controls: the plan has it, or this project is in it. Hidden by default. */
   showSiloControls?: boolean;
   onOpenShareDialog: () => void;
   onOpenEditDialog: () => void;
   onArchive: () => void;
-  onRestoreFromSilo?: (tier: "Bulk" | "Standard") => void;
-  onCheckSiloStatus?: () => void;
-  isSiloActionPending?: boolean;
+  onRestoreFromSilo?: () => void;
   onOpenPublishDialog: () => void;
   onOpenDownloadDialog?: () => void;
   onDeleteDelivery?: () => void;
@@ -70,14 +65,11 @@ export function DeliveryHeroBanner({
   clientName,
   clientPhone,
   siloStatus,
-  siloTier,
   showSiloControls = false,
   onOpenShareDialog,
   onOpenEditDialog,
   onArchive,
   onRestoreFromSilo,
-  onCheckSiloStatus,
-  isSiloActionPending = false,
   onOpenPublishDialog,
   onOpenDownloadDialog,
   onDeleteDelivery,
@@ -230,23 +222,26 @@ export function DeliveryHeroBanner({
                 <DropdownMenuSeparator className="bg-border my-1" />
 
                 {showSiloControls &&
-                  (projectStatus === "archived" || siloStatus === "archived" ? (
+                  (siloStatus === "archiving" || siloStatus === "restoring" ? (
+                    <DropdownMenuItem disabled className="flex items-center gap-2.5 p-2.5 rounded-xl text-xs font-semibold">
+                      <Loader2 className="size-4 animate-spin shrink-0" />
+                      <span>{siloStatus === "archiving" ? "Moving to The Silo" : "Coming back from The Silo"}</span>
+                    </DropdownMenuItem>
+                  ) : siloStatus === "archived" ? (
                     <DropdownMenuItem
-                      onClick={() => onRestoreFromSilo?.("Bulk")}
-                      disabled={isSiloActionPending}
+                      onClick={onRestoreFromSilo}
                       className="flex items-center gap-2.5 p-2.5 rounded-xl text-xs font-semibold text-blue-400 cursor-pointer"
                     >
                       <ArchiveRestore className="size-4 text-blue-400 shrink-0" />
-                      <span>Restore from Silo</span>
+                      <span>Restore from The Silo</span>
                     </DropdownMenuItem>
                   ) : (
                     <DropdownMenuItem
                       onClick={onArchive}
-                      disabled={isSiloActionPending}
                       className="flex items-center gap-2.5 p-2.5 rounded-xl text-xs font-semibold cursor-pointer"
                     >
                       <Lock className="size-4 text-zinc-400 shrink-0" />
-                      <span>Archive to Silo</span>
+                      <span>Archive to The Silo</span>
                     </DropdownMenuItem>
                   ))}
 
@@ -297,37 +292,20 @@ export function DeliveryHeroBanner({
             <TypographySpan>EDIT DELIVERY</TypographySpan>
           </Button>
 
-          {/* THE SILO — AWS S3 Glacier Deep Archive Button & Status (only when The Silo is allowed) */}
-          {!showSiloControls ? null : siloStatus === "restoring" ? (
-            <div className="flex items-center gap-2">
-              <Button
-                disabled
-                className="rounded-full bg-blue-500/15 border border-blue-500/30 text-blue-400 font-extrabold text-xs px-5 py-2.5 flex items-center gap-2 cursor-wait"
-              >
-                <Loader2 className="size-3.5 animate-spin text-blue-400" />
-                <TypographySpan>THAWING IN SILO ({siloTier || "Bulk"} Tier · 12–48h)</TypographySpan>
-              </Button>
-              {onCheckSiloStatus && (
-                <Button
-                  onClick={onCheckSiloStatus}
-                  disabled={isSiloActionPending}
-                  variant="outline"
-                  className="rounded-full border-border/60 bg-background/50 hover:bg-muted text-xs px-3 py-2.5"
-                  title="Check AWS S3 Glacier Thaw Status"
-                >
-                  <RefreshCw className={cn("size-3.5", isSiloActionPending && "animate-spin")} />
-                </Button>
-              )}
-            </div>
-          ) : siloStatus === "restored" ? (
-            <Badge className="bg-emerald-500/15 text-emerald-400 border-emerald-500/30 text-xs px-3 py-1 font-semibold flex items-center gap-1.5 rounded-full">
-              <CheckCircle2 className="size-3.5 text-emerald-400" />
-              <TypographySpan>THAWED FROM SILO (ACTIVE)</TypographySpan>
+          {/* The Silo */}
+          {!showSiloControls ? null : siloStatus === "archiving" || siloStatus === "restoring" ? (
+            <Badge
+              role="status"
+              className="rounded-full bg-blue-500/15 border border-blue-500/30 text-blue-400 font-semibold text-xs px-4 py-2 flex items-center gap-2"
+            >
+              <Loader2 className="size-3.5 animate-spin" />
+              <TypographySpan>
+                {siloStatus === "archiving" ? "Moving to The Silo" : "Coming back from The Silo, within 48 hours"}
+              </TypographySpan>
             </Badge>
-          ) : projectStatus === "archived" || siloStatus === "archived" ? (
+          ) : siloStatus === "archived" ? (
             <Button
-              onClick={() => onRestoreFromSilo?.("Bulk")}
-              disabled={isSiloActionPending}
+              onClick={onRestoreFromSilo}
               variant="outline"
               className="rounded-full border-blue-500/40 bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 font-extrabold text-xs px-5 py-2.5 transition-all cursor-pointer flex items-center gap-2"
             >
@@ -337,7 +315,6 @@ export function DeliveryHeroBanner({
           ) : (
             <Button
               onClick={onArchive}
-              disabled={isSiloActionPending}
               variant="outline"
               className="rounded-full border-border/60 bg-background/50 backdrop-blur-md hover:bg-muted text-foreground font-extrabold text-xs px-5 py-2.5 transition-all cursor-pointer flex items-center gap-2"
             >

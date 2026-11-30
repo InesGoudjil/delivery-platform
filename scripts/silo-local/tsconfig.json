@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": { "baseUrl": "../..", "paths": { "@/*": ["./*"] }, "plugins": [{ "name": "next" }] },
+  "include": ["../../next-env.d.ts", "../../.silo-local/next/types/**/*.ts", "../../.silo-local/next/dev/types/**/*.ts", "../../**/*.ts", "../../**/*.tsx"],
+  "exclude": ["../../node_modules"]
+}

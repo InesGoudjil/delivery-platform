@@ -114,7 +114,7 @@ refuses to run without it. Any scheduler works:
 - **Vercel Cron** (sends the bearer header itself; schedules more often than daily need a
   Pro plan): add to `vercel.json`
   `{ "crons": [{ "path": "/api/cron/notifications", "schedule": "*/5 * * * *" }] }`.
-- **Supabase** `pg_cron` + `pg_net`, an external cron service, or Upstash QStash, calling:
+- **Supabase** `pg_cron` + `pg_net`: `scripts/scheduling/schedule-workers.sql` sets it up. Or an external cron service, or Upstash QStash, calling:
 
   ```bash
   curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://YOUR-APP/api/cron/notifications

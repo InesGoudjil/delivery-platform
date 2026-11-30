@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { IN_SILO_MESSAGE } from "@/core/entities/delivery";
 import { headers } from "next/headers";
 import { formatZodError, safeValidate } from "@/lib/validations";
 import { createScopedLogger } from "@/lib/logger";
@@ -18,6 +19,11 @@ import {
 
 const defaultLog = createScopedLogger({ actionGroup: "safe-action" });
 
+/** Errors the database raises by name, in words. */
+function plainMessage(message: string): string {
+  return message.includes("delivery_in_silo") ? IN_SILO_MESSAGE : message;
+}
+
 /**
  * Normalizes any thrown error into a clean user-facing string.
  */
@@ -26,10 +32,10 @@ export function normalizeActionError(
   fallback = "An unexpected error occurred. Please try again."
 ): string {
   if (error instanceof Error) {
-    return error.message;
+    return plainMessage(error.message);
   }
   if (typeof error === "string") {
-    return error;
+    return plainMessage(error);
   }
   return fallback;
 }

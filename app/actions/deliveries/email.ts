@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireDeliveryAccess } from "@/core/security/guards";
+import { IN_SILO_LINK_MESSAGE, isInSilo } from "@/core/entities/delivery";
 import { sendDeliveryEmailSchema, safeValidate } from "@/lib/validations";
 import { resolveRequestOrigin, sendableShareLink } from "./helpers";
 import { normalizeActionError } from "../safe-action";
@@ -23,7 +24,8 @@ export async function sendDeliveryEmailAction(
       return { success: false, error: validated.error };
     }
 
-    const { services, user } = await requireDeliveryAccess(validated.data.deliveryId, "editor");
+    const { services, user, delivery } = await requireDeliveryAccess(validated.data.deliveryId, "editor");
+    if (isInSilo(delivery)) return { success: false, error: IN_SILO_LINK_MESSAGE };
     const origin = await resolveRequestOrigin();
     const link = await sendableShareLink(services, validated.data.deliveryId, linkId);
 

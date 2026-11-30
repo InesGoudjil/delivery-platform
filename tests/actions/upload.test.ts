@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 import {
   requestAssetUploadAction,
   confirmUploadCompletedAction,
+  discardUploadAction,
   requestDeliveryCoverUploadAction,
   confirmDeliveryCoverUploadAction,
 } from "@/app/actions/upload";
@@ -33,6 +34,7 @@ describe("app/actions/upload", () => {
           assetVersion: { id: VERSION },
           directUpload: { uploadUrl: "https://r2.example/put", providerUid: "k", uploadType: "presigned_put" },
         })),
+        discardUpload: vi.fn(async () => true),
         confirmUploadCompleted: vi.fn(async () => ({ id: VERSION, isActiveVersion: true })),
       },
     };
@@ -68,6 +70,29 @@ describe("app/actions/upload", () => {
     expect(dto).toMatchObject({ workspaceId: WS, placement: "portfolio", contentType: "video/mp4", fileSizeBytes: 1024 });
     expect(dto).not.toHaveProperty("metadata");
     expect(dto).not.toHaveProperty("isPublic");
+  });
+
+  describe("discarding a failed upload", () => {
+    it("is for editors of the file's own workspace", async () => {
+      expect(await discardUploadAction({ assetVersionId: VERSION })).toEqual({ success: true, discarded: true });
+      expect(guards.requireWorkspaceMember).toHaveBeenCalledWith(WS, "editor");
+      expect(admin.upload.discardUpload).toHaveBeenCalledWith(VERSION);
+    });
+
+    it("does nothing for anyone else", async () => {
+      vi.mocked(guards.requireWorkspaceMember).mockRejectedValueOnce(new Error("Forbidden"));
+      expect((await discardUploadAction({ assetVersionId: VERSION })).success).toBe(false);
+      vi.mocked(guards.requireUser).mockRejectedValueOnce(new Error("Unauthorized"));
+      expect((await discardUploadAction({ assetVersionId: VERSION })).success).toBe(false);
+      expect((await discardUploadAction({ assetVersionId: "x" })).success).toBe(false);
+      expect(admin.upload.discardUpload).not.toHaveBeenCalled();
+    });
+
+    it("is done when there's nothing left, or nothing the caller may see", async () => {
+      userServices.asset.getVersionById.mockResolvedValueOnce(null);
+      expect(await discardUploadAction({ assetVersionId: VERSION })).toEqual({ success: true, discarded: false });
+      expect(admin.upload.discardUpload).not.toHaveBeenCalled();
+    });
   });
 
   it("does nothing for callers who aren't editors, or for invalid input", async () => {

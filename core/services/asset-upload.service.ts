@@ -1,3 +1,4 @@
+import { IN_SILO_MESSAGE, isInSilo } from "@/core/entities/delivery";
 import { randomUUID } from "crypto";
 import { IStorageProvider, DirectUploadResult, StorageAssetType } from "@/core/providers/storage";
 import { IWorkspaceRepository } from "@/core/repositories/workspace.repository";
@@ -147,11 +148,11 @@ function streamDomain(): string {
     .replace(/\/+$/, "");
 }
 
-function streamManifestUrl(uid: string): string {
+export function streamManifestUrl(uid: string): string {
   return `https://${streamDomain()}/${uid}/manifest/video.m3u8`;
 }
 
-function streamThumbnailUrl(uid: string): string {
+export function streamThumbnailUrl(uid: string): string {
   return `https://${streamDomain()}/${uid}/thumbnails/thumbnail.jpg?time=1s&height=720`;
 }
 
@@ -393,6 +394,9 @@ export class AssetUploadService {
       return version;
     }
 
+    const delivery = asset.deliveryId ? await this.deliveryRepo.findById(asset.deliveryId) : null;
+    if (isInSilo(delivery)) throw new UploadRejectedError(IN_SILO_MESSAGE);
+
     const assetType = normalizeAssetType(asset.type);
     const location = parseStoredMedia(version.rawFileUrl);
 
@@ -499,6 +503,33 @@ export class AssetUploadService {
       updated++;
     }
     return { updated };
+  }
+
+  /**
+   * Takes back an upload that failed or was cancelled: its version, whatever arrived in storage, and
+   * the file itself when it was created for this upload. Only one that was never confirmed: for
+   * anything else this does nothing and returns false, so a late call can't remove a file that arrived.
+   */
+  async discardUpload(assetVersionId: string): Promise<boolean> {
+    const version = isUuid(assetVersionId) ? await this.assetVersionRepo.findById(assetVersionId) : null;
+    if (!version || version.isActiveVersion) return false;
+    const state = version.transcodingStatus;
+    if (state !== "pending" && state !== "failed") return false;
+    // "failed" is also a video Stream couldn't process. An upload refused at confirm has no file left.
+    if (state === "failed") {
+      const location = parseStoredMedia(version.rawFileUrl);
+      if (location?.kind !== "r2" || version.hlsManifestUrl || typeof this.storageProvider.headObject !== "function") return false;
+      if (await this.storageProvider.headObject(location.key)) return false;
+    }
+    const asset = await this.assetRepo.findById(version.assetId);
+    if (!asset || asset.inSilo) return false;
+
+    if (!(await this.assetVersionRepo.deleteUnconfirmed(version.id, state))) return false;
+
+    const others = await this.assetVersionRepo.listByAssetId(asset.id);
+    if (others.length === 0) await this.assetRepo.delete(asset.id);
+    await this.deleteStoredFiles(asset, [version]);
+    return true;
   }
 
   /**
@@ -777,6 +808,7 @@ export class AssetUploadService {
     if (!delivery || delivery.workspaceId !== workspaceId) {
       throw new Error("Delivery not found in this workspace.");
     }
+    if (isInSilo(delivery)) throw new Error(IN_SILO_MESSAGE);
     return delivery.id;
   }
 

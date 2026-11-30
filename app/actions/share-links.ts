@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getServerServices } from "@/core/server";
+import { IN_SILO_LINK_MESSAGE, isInSilo } from "@/core/entities/delivery";
 import { hasMinRole, requireDeliveryAccess, requireWorkspaceMember } from "@/core/security/guards";
 import type { ShareLink, ShareLinkEvent } from "@/core/entities/share-link";
 import { toShareLinkView as toView, type ShareLinkView } from "@/lib/share-links/view";
@@ -148,6 +149,7 @@ export async function createShareLinkAction(
 
     const { services, delivery, user } = await requireDeliveryAccess(String(deliveryId ?? ""), "admin");
     if (!(await services.shareLink.isInstalled())) return { success: false, error: NOT_INSTALLED };
+    if (isInSilo(delivery)) return { success: false, error: IN_SILO_LINK_MESSAGE };
 
     const problem =
       (await checkLinkLimit(services, delivery.workspaceId, delivery.id)) ??
@@ -285,6 +287,7 @@ export async function duplicateShareLinkAction(
 ): Promise<{ success: true; link: ShareLinkView } | Failure> {
   try {
     const { services, delivery, link, user } = await adminLink(linkId);
+    if (isInSilo(delivery)) return { success: false, error: IN_SILO_LINK_MESSAGE };
     const problem = await checkLinkLimit(services, delivery.workspaceId, delivery.id);
     if (problem) return { success: false, error: problem };
 

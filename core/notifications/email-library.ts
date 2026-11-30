@@ -28,7 +28,17 @@ export type LibraryEmailId =
   | "payment-failed-final"
   | "plan-changed"
   | "plan-cancelled"
-  | "seats-over";
+  | "seats-over"
+  | "silo-archived"
+  | "silo-ready"
+  | "silo-failed"
+  | "silo-ended"
+  | "silo-locked"
+  | "silo-alert"
+  | "silo-ops"
+  | "silo-payment-failed"
+  | "silo-renewal"
+  | "silo-cancelled";
 
 export type EmailBlock =
   | { kind: "p"; text: string; when?: string }
@@ -446,6 +456,166 @@ export const LIBRARY_EMAILS: Record<LibraryEmailId, LibraryEmail> = {
       { kind: "p", text: "Pedro" },
     ],
     button: "Open your team",
+  },
+  // The Silo. Not in the library: the wording is ours. Confirm it with the client.
+  "silo-archived": {
+    number: 0,
+    title: "Project archived",
+    from: "pedro",
+    stream: "transactional",
+    subject: "{{project_title}} is in The Silo",
+    required: ["first_name", "project_title", "project_link"],
+    body: [
+      { kind: "p", text: "Hi {{first_name}}," },
+      { kind: "p", text: "{{project_title}} is archived. Its space is free again, and its client link is closed until you bring it back." },
+      { kind: "link", variable: "project_link" },
+      { kind: "p", text: "Pedro" },
+    ],
+    button: "Open The Silo",
+  },
+  "silo-ready": {
+    number: 0,
+    title: "Project restored",
+    from: "pedro",
+    stream: "transactional",
+    subject: "{{project_title}} is back",
+    required: ["first_name", "project_title", "project_link"],
+    body: [
+      { kind: "p", text: "Hi {{first_name}}," },
+      { kind: "p", text: "{{project_title}} is back in your workspace, with its client link. Videos can take a few minutes before they play." },
+      { kind: "link", variable: "project_link" },
+      { kind: "p", text: "Pedro" },
+    ],
+    button: "Open the project",
+  },
+  "silo-failed": {
+    number: 0,
+    title: "Silo problem",
+    from: "pedro",
+    stream: "transactional",
+    subject: "{{project_title}}: something went wrong",
+    required: ["first_name", "project_title", "reason", "project_link"],
+    body: [
+      { kind: "p", text: "Hi {{first_name}}," },
+      { kind: "p", text: "{{reason}}" },
+      { kind: "p", text: "Try again, or reply to this email and we will look at it." },
+      { kind: "link", variable: "project_link" },
+      { kind: "p", text: "Pedro" },
+    ],
+    button: "Open the project",
+  },
+  "silo-ops": {
+    number: 0,
+    title: "The Silo needs a look",
+    from: "pedro",
+    stream: "transactional",
+    subject: "The Silo: {{problem}}",
+    required: ["first_name", "problem", "details"],
+    body: [
+      { kind: "p", text: "Hi {{first_name}}," },
+      { kind: "p", text: "{{problem}}." },
+      { kind: "text", text: "{{details}}" },
+      { kind: "p", text: "It is listed under Admin, Plans and subscriptions. What to do is in docs/silo-operations.md." },
+    ],
+  },
+  "silo-payment-failed": {
+    number: 0,
+    title: "Silo payment failed",
+    from: "pedro",
+    stream: "transactional",
+    subject: "We couldn't process your Silo payment",
+    required: ["first_name", "silo_tb", "silo_link"],
+    optional: ["retry_date"],
+    body: [
+      { kind: "p", text: "Hi {{first_name}}," },
+      { kind: "p", text: "The payment for your {{silo_tb}} TB of Silo storage didn't go through. This usually means an expired card or a bank block." },
+      { kind: "p", text: "We'll try the card again on {{retry_date}}.", when: "retry_date" },
+      { kind: "p", text: "Your archived projects are safe. You can update your card, or cancel, from here:" },
+      { kind: "link", variable: "silo_link" },
+      { kind: "p", text: "Pedro" },
+    ],
+    button: "Open The Silo",
+  },
+  "silo-renewal": {
+    number: 0,
+    title: "Silo renewal reminder",
+    from: "pedro",
+    stream: "transactional",
+    subject: "Your Silo storage renews on {{renewal_date}}",
+    required: ["first_name", "silo_tb", "renewal_date", "amount", "silo_link"],
+    optional: ["card_last4"],
+    body: [
+      { kind: "p", text: "Hi {{first_name}}," },
+      { kind: "p", text: "Your {{silo_tb}} TB of Silo storage renews on {{renewal_date}} for {{amount}} a year, less any credit you have." },
+      { kind: "p", text: "It's charged to the card ending {{card_last4}}.", when: "card_last4" },
+      { kind: "p", text: "You don't need to do anything. To have less or to cancel, open The Silo before that date." },
+      { kind: "link", variable: "silo_link" },
+      { kind: "p", text: "Pedro" },
+    ],
+    button: "Open The Silo",
+  },
+  "silo-cancelled": {
+    number: 0,
+    title: "Silo storage cancelled",
+    from: "pedro",
+    stream: "transactional",
+    subject: "Your Silo storage ends on {{end_date}}",
+    required: ["first_name", "end_date", "lock_date", "silo_link"],
+    body: [
+      { kind: "p", text: "Hi {{first_name}}," },
+      { kind: "p", text: "Your Silo storage is cancelled. You keep it until {{end_date}}, and nothing more is charged." },
+      { kind: "p", text: "Projects still in The Silo can be restored until {{lock_date}}. After that they are locked until you renew. Nothing is deleted." },
+      { kind: "p", text: "Changed your mind? You can keep your storage from The Silo page." },
+      { kind: "link", variable: "silo_link" },
+      { kind: "p", text: "Pedro" },
+    ],
+    button: "Open The Silo",
+  },
+  "silo-ended": {
+    number: 0,
+    title: "Silo storage ended",
+    from: "pedro",
+    stream: "transactional",
+    subject: "Your Silo storage has ended",
+    required: ["first_name", "silo_size", "end_date", "silo_link"],
+    body: [
+      { kind: "p", text: "Hi {{first_name}}," },
+      { kind: "p", text: "Your Silo storage has ended, and {{silo_size}} of your projects are still in it. You can restore them until {{end_date}}, or renew to keep them there." },
+      { kind: "p", text: "After that date they are locked until you renew." },
+      { kind: "link", variable: "silo_link" },
+      { kind: "p", text: "Pedro" },
+    ],
+    button: "Open The Silo",
+  },
+  // To our own inbox, not to a customer.
+  "silo-alert": {
+    number: 0,
+    title: "A Silo job needs a look",
+    from: "pedro",
+    stream: "transactional",
+    subject: "Silo: {{job_kind}} of {{project_title}} ({{studio_name}}) needs a look",
+    required: ["first_name", "studio_name", "project_title", "job_kind", "problem", "details"],
+    body: [
+      { kind: "p", text: "Hi {{first_name}}," },
+      { kind: "p", text: "The {{job_kind}} of {{project_title}}, of {{studio_name}}: {{problem}}." },
+      { kind: "p", text: "Details: {{details}}" },
+      { kind: "p", text: "It is listed under Admin, Plans and subscriptions. The customer's files are kept." },
+    ],
+  },
+  "silo-locked": {
+    number: 0,
+    title: "Silo locked",
+    from: "pedro",
+    stream: "transactional",
+    subject: "Your archived projects are locked",
+    required: ["first_name", "silo_size", "silo_link"],
+    body: [
+      { kind: "p", text: "Hi {{first_name}}," },
+      { kind: "p", text: "{{silo_size}} of your projects are in The Silo, and they are locked now. Renew your Silo storage to open them again." },
+      { kind: "link", variable: "silo_link" },
+      { kind: "p", text: "Pedro" },
+    ],
+    button: "Open The Silo",
   },
 };
 

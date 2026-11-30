@@ -7,7 +7,6 @@ import {
   renderCutApprovedEmail,
   renderNewFeedbackEmail,
   renderConfirmSignupEmail,
-  renderSiloRestoreCompletedEmail,
   renderPortfolioLeadEmail,
   renderContactFormEmail,
   renderClientDownloadEmail,
@@ -71,11 +70,6 @@ const TEXT_CASES: { name: string; inSubject: boolean; render: (text: string) => 
     inSubject: true,
     render: (text) =>
       renderMemberInvitationEmail({ inviterName: text, workspaceName: text, role: text, inviteLink: LINK }),
-  },
-  {
-    name: "silo restore",
-    inSubject: true,
-    render: (text) => renderSiloRestoreCompletedEmail({ projectTitle: text, brandName: text, manageUrl: LINK }),
   },
   {
     name: "portfolio lead",
@@ -169,7 +163,6 @@ const URL_CASES: { name: string; render: (url: string) => Rendered }[] = [
       }),
   },
   { name: "confirm signup", render: (url) => renderConfirmSignupEmail({ confirmLink: url }) },
-  { name: "silo restore", render: (url) => renderSiloRestoreCompletedEmail({ projectTitle: "T", manageUrl: url }) },
   {
     name: "portfolio lead",
     render: (url) =>

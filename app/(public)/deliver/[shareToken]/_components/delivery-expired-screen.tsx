@@ -19,6 +19,8 @@ interface DeliveryExpiredScreenProps {
   portfolioUrl?: string | null;
   /** "unavailable": the studio archived the delivery. "revoked": the studio turned this link off. */
   reason?: "expired" | "unavailable" | "revoked";
+  /** The project is in The Silo: it can come back, unlike one that's gone. */
+  silo?: "archived" | "restoring" | null;
 }
 
 export function DeliveryExpiredScreen({
@@ -27,6 +29,7 @@ export function DeliveryExpiredScreen({
   workspace,
   portfolioUrl,
   reason = "expired",
+  silo = null,
 }: DeliveryExpiredScreenProps) {
   const isArchived = reason === "unavailable";
   const isRevoked = reason === "revoked";
@@ -75,7 +78,7 @@ export function DeliveryExpiredScreen({
         <div className="flex items-center gap-2">
           <TypographySpan className="text-[10px]  uppercase px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/20 flex items-center gap-1">
             <Clock className="size-3" />
-            {isArchived ? "Unavailable" : isRevoked ? "Link Turned Off" : "Expired Link"}
+            {silo ? (silo === "restoring" ? "Coming Back" : "Archived") : isArchived ? "Unavailable" : isRevoked ? "Link Turned Off" : "Expired Link"}
           </TypographySpan>
         </div>
       </header>
@@ -92,7 +95,7 @@ export function DeliveryExpiredScreen({
               CLIENT REVIEW ROOM
             </TypographySpan>
             <h1 className="text-2xl font-bold font-heading text-white tracking-tight">
-              {isArchived ? "Delivery No Longer Available" : isRevoked ? "Review Link Turned Off" : "Review Link Expired"}
+              {silo === "restoring" ? "Coming Back Soon" : silo ? "This Project Is Archived" : isArchived ? "Delivery No Longer Available" : isRevoked ? "Review Link Turned Off" : "Review Link Expired"}
             </h1>
             <p className="text-sm font-medium text-white/90 line-clamp-1">
               &ldquo;{title}&rdquo;
@@ -103,7 +106,11 @@ export function DeliveryExpiredScreen({
             <div className="flex items-start gap-2.5 text-xs text-neutral-400">
               <ShieldAlert className="size-4 text-amber-400 shrink-0 mt-0.5" />
               <TypographySpan>
-                {isArchived ? (
+                {silo === "restoring" ? (
+                  <>The studio is bringing this project back. It can take up to 48 hours; this same link will open then.</>
+                ) : silo ? (
+                  <>The studio has put this finished project away safely. Ask them to bring it back, and this same link will open again.</>
+                ) : isArchived ? (
                   // "unavailable" covers an archived delivery and a suspended studio alike.
                   <>This delivery isn&apos;t available any more. Contact the studio if you still need these files.</>
                 ) : isRevoked ? (
@@ -119,7 +126,14 @@ export function DeliveryExpiredScreen({
           </div>
 
           <p className="text-xs text-neutral-400 leading-relaxed">
-            If you need to review, approve, or download deliverables from this project, please reach out to <strong className="text-white">{workspace.brandName}</strong> to request an updated access link.
+            {silo ? (
+              <>Contact <strong className="text-white">{workspace.brandName}</strong> if you need the files.</>
+            ) : (
+              <>
+                If you need to review, approve, or download deliverables from this project, please reach out to{" "}
+                <strong className="text-white">{workspace.brandName}</strong> to request an updated access link.
+              </>
+            )}
           </p>
 
           <div className="flex flex-col gap-2.5 pt-2">

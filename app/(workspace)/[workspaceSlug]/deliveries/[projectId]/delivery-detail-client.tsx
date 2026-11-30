@@ -7,7 +7,6 @@ import { AssetMultiUploader } from "@/components/workspaces/asset-multi-uploader
 import {
   approveCutAction,
   unapproveAllAssetsAction,
-  archiveDeliveryAction,
   toggleAssetApprovalAction,
   deleteAssetAction,
   deleteDeliveryAction,
@@ -15,10 +14,9 @@ import {
   updateDeliveryAppearanceAction,
   loadMoreDeliveryAssetsAction,
 } from "@/app/actions/deliveries";
-import {
-  restoreDeliveryFromSiloAction,
-  checkDeliverySiloStatusAction,
-} from "@/app/actions/silo";
+import { SiloDialog, type SiloDialogMode } from "@/components/silo/silo-dialog";
+import { ArchivedProject } from "@/components/silo/archived-project";
+import { isInSilo } from "@/core/entities/delivery";
 import {
   toggleFeedbackResolvedAction,
   deleteFeedbackAction,
@@ -477,10 +475,9 @@ export function DeliveryDetailClient({
       project.description ||
       "A cinematic boxing project featuring films and stills captured across the event.",
     status: project.status || "draft",
-    siloStatus: (project as any).siloStatus || (project.status === "archived" ? "archived" : null),
-    siloTier: (project as any).siloRestoreTier || "Bulk",
+    siloStatus: (project as any).siloStatus ?? null,
   });
-  const [isSiloPending, setIsSiloPending] = useState(false);
+  const [siloDialog, setSiloDialog] = useState<SiloDialogMode | null>(null);
 
   // 7. Cover Thumbnail: the custom cover (signed by the page; uploaded and saved from the
   //    Edit delivery dialog), else the first file.
@@ -563,88 +560,6 @@ export function DeliveryDetailClient({
       });
     } else if (res?.error) {
       toast.error(res.error || "Failed to update appearance");
-    }
-  };
-
-  const handleArchive = async () => {
-    if (
-      confirm(
-        "Archive this project to The Silo (AWS S3 Glacier Deep Archive)?\n\n• Frees active workspace storage quota.\n• Master cut files are safely preserved in cold storage.\n• Restoring takes 12–48 hours."
-      )
-    ) {
-      setIsSiloPending(true);
-      try {
-        const res = await archiveDeliveryAction(project.id);
-        if (res.success) {
-          setProjectMeta((prev) => ({
-            ...prev,
-            status: "archived",
-            siloStatus: "archived",
-          }));
-          triggerToast("Project archived to The Silo (active storage freed)");
-        } else {
-          toast.error(res.error || "Failed to archive delivery to The Silo");
-        }
-      } finally {
-        setIsSiloPending(false);
-      }
-    }
-  };
-
-  const handleRestoreFromSilo = async (tier: "Bulk" | "Standard" = "Bulk") => {
-    const hoursText = tier === "Standard" ? "~12 hours (Standard Tier)" : "up to 48 hours (Bulk Tier)";
-    if (
-      confirm(
-        `Thaw this project from AWS S3 Glacier Deep Archive?\n\n• Retrieval SLA: ${hoursText}.\n• Master cut assets will be thawed and restored into your active workspace.\n• You will receive an email once files are ready.`
-      )
-    ) {
-      setIsSiloPending(true);
-      try {
-        const res = await restoreDeliveryFromSiloAction(project.id, tier);
-        if (res.success) {
-          setProjectMeta((prev) => ({
-            ...prev,
-            siloStatus: "restoring",
-            siloTier: tier,
-          }));
-          toast.success("AWS S3 Glacier Thaw Initiated", {
-            description: `Restoration in progress (${tier} Tier · ${hoursText}).`,
-          });
-        } else {
-          toast.error(res.error || "Failed to initiate Silo restore");
-        }
-      } finally {
-        setIsSiloPending(false);
-      }
-    }
-  };
-
-  const handleCheckSiloStatus = async () => {
-    setIsSiloPending(true);
-    try {
-      const res = await checkDeliverySiloStatusAction(project.id);
-      if (res.success) {
-        if (res.isReady) {
-          setProjectMeta((prev) => ({
-            ...prev,
-            status: "approved",
-            siloStatus: "restored",
-          }));
-          toast.success("Project Thawed & Restored!", {
-            description: "All master cut assets are back in active storage and ready.",
-          });
-          await mutate();
-          await mutatePrefix(`/api/workspaces/${workspace.slug}`);
-        } else {
-          toast.info("Glacier Thaw In Progress", {
-            description: `${res.thawedVersionsCount} of ${res.totalVersionsCount} assets ready. AWS Glacier retrieval takes 12–48h.`,
-          });
-        }
-      } else {
-        toast.error(res.error || "Failed to check Silo status");
-      }
-    } finally {
-      setIsSiloPending(false);
     }
   };
 
@@ -1261,10 +1176,49 @@ export function DeliveryDetailClient({
     }
   };
 
+  // Its files aren't here: the gallery would look empty, and nothing on this page could be used.
+  if (isInSilo(projectMeta)) {
+    const siloMetadata = (project as any).siloMetadata as { bytes?: number; files?: number } | null | undefined;
+    return (
+      <>
+        <SiloDialog
+          mode={siloDialog}
+          deliveryId={project.id}
+          title={projectMeta.title}
+          workspaceSlug={workspace.slug}
+          onClose={() => setSiloDialog(null)}
+          onStarted={() => setProjectMeta((prev) => ({ ...prev, siloStatus: "restoring" }))}
+        />
+        <ArchivedProject
+          deliveryId={project.id}
+          title={projectMeta.title}
+          clientName={projectMeta.clientName}
+          workspaceSlug={workspace.slug}
+          status={projectMeta.siloStatus}
+          archivedAt={(project as any).siloArchivedAt}
+          bytes={siloMetadata?.bytes}
+          files={siloMetadata?.files}
+          canManage={canManageLinks}
+          onRestore={() => setSiloDialog("restore")}
+        />
+      </>
+    );
+  }
+
   return (
     <TooltipProvider delay={150}>
       <div className="space-y-8">
         {/* 1. Main Hero Banner Container */}
+        <SiloDialog
+          mode={siloDialog}
+          deliveryId={project.id}
+          title={projectMeta.title}
+          workspaceSlug={workspace.slug}
+          onClose={() => setSiloDialog(null)}
+          onStarted={(mode) =>
+            setProjectMeta((prev) => ({ ...prev, siloStatus: mode === "archive" ? "archiving" : "restoring" }))
+          }
+        />
         <DeliveryHeroBanner
           coverThumbnailUrl={coverThumbnailUrl}
           projectTitle={projectMeta.title}
@@ -1276,14 +1230,11 @@ export function DeliveryDetailClient({
           clientName={projectMeta.clientName}
           clientPhone={projectMeta.clientPhone}
           siloStatus={projectMeta.siloStatus}
-          siloTier={projectMeta.siloTier}
           showSiloControls={canUseSilo}
           onOpenShareDialog={() => setActiveDialog("share")}
           onOpenEditDialog={() => setActiveDialog("edit-delivery")}
-          onArchive={handleArchive}
-          onRestoreFromSilo={handleRestoreFromSilo}
-          onCheckSiloStatus={handleCheckSiloStatus}
-          isSiloActionPending={isSiloPending}
+          onArchive={() => setSiloDialog("archive")}
+          onRestoreFromSilo={() => setSiloDialog("restore")}
           onOpenPublishDialog={() => setActiveDialog("publish")}
           onOpenDownloadDialog={() => setActiveDialog("download-package")}
           onDeleteDelivery={handleRequestDeleteDelivery}

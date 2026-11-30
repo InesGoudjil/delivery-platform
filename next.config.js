@@ -34,6 +34,10 @@ const CLIENT_ROOM_HEADERS = [
 const nextConfig = {
   allowedDevOrigins: ['192.168.100.130'],
   reactStrictMode: true,
+  // Only the local Silo setup sets it (scripts/silo-local), to run beside the normal dev server.
+  ...(process.env.NEXT_DIST_DIR
+    ? { distDir: process.env.NEXT_DIST_DIR, agentRules: false, typescript: { tsconfigPath: "scripts/silo-local/tsconfig.json" } }
+    : {}),
   async headers() {
     return [
       { source: "/deliver/:path*", headers: CLIENT_ROOM_HEADERS },

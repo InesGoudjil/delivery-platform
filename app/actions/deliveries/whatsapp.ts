@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { getServerAdminServices } from "@/core/server";
 import { requireDeliveryAccess } from "@/core/security/guards";
+import { IN_SILO_LINK_MESSAGE, isInSilo } from "@/core/entities/delivery";
 import { checkRateLimit, RATELIMIT_POLICIES } from "@/lib/upstash";
 import { maskPhone, normalizePhone } from "@/lib/phone";
 import { shortLinksEnabled } from "@/lib/share-links/urls";
@@ -26,6 +27,7 @@ export async function sendDeliveryWhatsAppAction(
 ): Promise<{ success: boolean; sentTo?: string; error?: string }> {
   try {
     const { delivery, workspace, user, services } = await requireDeliveryAccess(String(deliveryId || ""), "editor");
+    if (isInSilo(delivery)) return { success: false, error: IN_SILO_LINK_MESSAGE };
     const link = await sendableShareLink(services, delivery.id, input?.linkId);
 
     if (input?.clientConsent !== true) {

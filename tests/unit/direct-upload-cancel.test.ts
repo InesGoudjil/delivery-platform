@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const actions = vi.hoisted(() => ({
   requestAssetUploadAction: vi.fn(),
   confirmUploadCompletedAction: vi.fn(),
+  discardUploadAction: vi.fn(),
   requestDeliveryCoverUploadAction: vi.fn(),
   confirmDeliveryCoverUploadAction: vi.fn(),
 }));
@@ -78,6 +79,7 @@ beforeEach(() => {
   inspectMediaFile.mockReset().mockResolvedValue({ success: false });
   actions.requestAssetUploadAction.mockReset().mockResolvedValue(granted);
   actions.confirmUploadCompletedAction.mockReset().mockResolvedValue(confirmed);
+  actions.discardUploadAction.mockReset().mockResolvedValue({ success: true, discarded: true });
 });
 
 afterEach(() => {
@@ -181,5 +183,85 @@ describe("directUploadMediaFile cancel", () => {
     await settle();
     FakeXhr.made[0].finish();
     await expect(done).resolves.toMatchObject({ asset: { id: "asset-1" } });
+  });
+});
+
+describe("an upload that doesn't finish is taken back", () => {
+  const discarded = () => actions.discardUploadAction.mock.calls.map(([input]) => input.assetVersionId);
+  const failed = (promise: Promise<unknown>) => promise.then(() => null, (err: Error) => err);
+
+  it.each([
+    ["the network fails", (xhr: FakeXhr) => xhr.fail()],
+    ["storage refuses it", (xhr: FakeXhr) => xhr.finish(403)],
+  ])("when %s", async (_why, end) => {
+    const error = failed(upload());
+    await settle();
+    end(FakeXhr.made[0]);
+    expect(await error).toBeInstanceOf(Error);
+    expect(discarded()).toEqual(["version-1"]);
+    expect(actions.confirmUploadCompletedAction).not.toHaveBeenCalled();
+  });
+
+  it("when it's cancelled while the bytes are sent", async () => {
+    const controller = new AbortController();
+    const error = failed(upload(controller.signal));
+    await settle();
+    controller.abort();
+    expect(isUploadCancelled(await error)).toBe(true);
+    expect(discarded()).toEqual(["version-1"]);
+  });
+
+  it("when it's cancelled before the server has answered: once it does", async () => {
+    const answer = deferred<typeof granted>();
+    actions.requestAssetUploadAction.mockReturnValue(answer.promise);
+    const controller = new AbortController();
+    const error = failed(upload(controller.signal));
+    await settle();
+    controller.abort();
+    expect(isUploadCancelled(await error)).toBe(true);
+    expect(discarded()).toEqual([]);
+    answer.resolve(granted);
+    await settle();
+    expect(discarded()).toEqual(["version-1"]);
+  });
+
+  it("when the server refuses the file", async () => {
+    actions.confirmUploadCompletedAction.mockResolvedValue({ success: false, error: "This file isn't a valid video." });
+    const error = failed(upload());
+    await settle();
+    FakeXhr.made[0].finish(200);
+    expect((await error)?.message).toBe("This file isn't a valid video.");
+    expect(discarded()).toEqual(["version-1"]);
+  });
+
+  it("again later, when the connection that broke it is still down", async () => {
+    vi.useFakeTimers();
+    try {
+      actions.discardUploadAction
+        .mockRejectedValueOnce(new Error("offline"))
+        .mockResolvedValueOnce({ success: false })
+        .mockResolvedValue({ success: true });
+      const error = failed(upload());
+      await vi.advanceTimersByTimeAsync(0);
+      FakeXhr.made[0].fail();
+      expect(await error).toBeInstanceOf(Error);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(discarded()).toEqual(["version-1", "version-1", "version-1"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("but not one that worked, or whose outcome isn't known", async () => {
+    const done = upload();
+    await settle();
+    FakeXhr.made[0].finish(200);
+    await done;
+    actions.confirmUploadCompletedAction.mockRejectedValue(new Error("connection lost"));
+    const error = failed(upload());
+    await settle();
+    FakeXhr.made[1].finish(200);
+    expect(await error).toBeInstanceOf(Error);
+    expect(discarded()).toEqual([]);
   });
 });

@@ -393,13 +393,13 @@ async function StorageContent({
                       </Badge>
                     </div>
                     <TypographyMuted className="text-xs text-muted-foreground max-w-xl leading-relaxed">
-                      Move delivered, completed commercial projects to long-term cold storage. Keep your active workspace uncluttered while preserving immutable master backups.
+                      Move delivered, completed commercial projects to long-term cold storage. Keep your active workspace uncluttered with your originals kept safe.
                     </TypographyMuted>
                   </div>
                 </div>
 
                 <div className="w-full sm:w-auto shrink-0 self-stretch sm:self-start">
-                  <ArchiveManagerButton canSiloArchive={canSiloArchive} workspaceSlug={workspaceSlug} />
+                  <ArchiveManagerButton workspaceSlug={workspaceSlug} />
                 </div>
               </CardHeader>
 
@@ -408,12 +408,12 @@ async function StorageContent({
                   <Card className="flex flex-row items-center gap-2.5 p-3 rounded-xl bg-muted/40 border border-border hover:translate-y-0 shadow-none">
                     <CheckCircle2 className="size-4 text-emerald-500 shrink-0" />
                     <TypographySpan>
-                      {canSiloArchive ? "Cold storage archive available on your plan" : "The Silo is coming soon"}
+                      {canSiloArchive ? "Available on your plan" : "Available on the 16mm, 35mm and 70mm plans"}
                     </TypographySpan>
                   </Card>
                   <Card className="flex flex-row items-center gap-2.5 p-3 rounded-xl bg-muted/40 border border-border hover:translate-y-0 shadow-none">
                     <Shield className="size-4 text-blue-500 shrink-0" />
-                    <TypographySpan>Encrypted triple-redundancy storage</TypographySpan>
+                    <TypographySpan>Every file is checked after it moves</TypographySpan>
                   </Card>
                 </div>
               </CardContent>

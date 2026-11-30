@@ -61,6 +61,7 @@ export class SupabaseAssetRepository implements IAssetRepository {
       type: row.type as AssetType,
       sortOrder: row.sort_order ?? 0,
       isArchived: Boolean(row.is_archived),
+      inSilo: Boolean(row.in_silo),
       isApproved: Boolean(row.is_approved),
       isPortfolio: Boolean(row.is_portfolio),
       aspectRatio: row.aspect_ratio || "16:9",
@@ -308,7 +309,8 @@ export class SupabaseAssetRepository implements IAssetRepository {
       .order("updated_at", { ascending: false });
 
     if (error) throw new Error(`Error listing trash assets: ${error.message}`);
-    return (data || []).map(this.mapRowToEntity);
+    // Files in The Silo are archived too, but they aren't in Trash.
+    return (data || []).map(this.mapRowToEntity).filter((asset: Asset) => !asset.inSilo);
   }
 
   async archive(id: string): Promise<Asset> {
@@ -671,5 +673,19 @@ export class SupabaseAssetVersionRepository implements IAssetVersionRepository {
       .eq("id", id);
 
     if (error) throw new Error(`Error deleting asset version: ${error.message}`);
+  }
+
+  async deleteUnconfirmed(id: string, state: "pending" | "failed"): Promise<boolean> {
+    // One statement: a confirm that got there first has changed the state, and nothing is deleted.
+    const { data, error } = await (this.supabase as any)
+      .from("asset_versions")
+      .delete()
+      .eq("id", id)
+      .eq("transcoding_status", state)
+      .eq("is_active_version", false)
+      .select("id");
+
+    if (error) throw new Error(`Error discarding an upload: ${error.message}`);
+    return Boolean(data?.length);
   }
 }

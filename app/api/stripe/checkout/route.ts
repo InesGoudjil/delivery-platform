@@ -2,7 +2,10 @@ import { NextResponse } from 'next/server';
 import { getServerServices } from '@/core/server';
 import { stripeCheckoutSchema, safeValidate } from '@/lib/validations';
 import { configuredAppOrigin } from '@/lib/app-origin';
-import { STORAGE_ADDON_ON_SALE } from '@/lib/billing/plan-copy';
+import { env } from '@/lib/env';
+import { TB } from '@/lib/silo/copy';
+import { requireWorkspaceMember } from '@/core/security/guards';
+import { SILO_ON_SALE, STORAGE_ADDON_ON_SALE } from '@/lib/billing/plan-copy';
 import { createScopedLogger } from '@/lib/logger';
 
 const log = createScopedLogger({ route: 'api/stripe/checkout' });
@@ -22,7 +25,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: validated.error }, { status: 400 });
     }
 
-    const { workspaceId, workspaceSlug, planId, type, confirmed } = validated.data;
+    const { workspaceId, workspaceSlug, planId, type, tb, confirmed } = validated.data;
     // Stripe sends people back here after paying: our configured address, not a header's.
     const origin = configuredAppOrigin() ?? (process.env.NODE_ENV === 'production' ? null : req.headers.get('origin'));
     if (!origin) throw new Error("NEXT_PUBLIC_APP_URL isn't set to the app's public address.");
@@ -39,6 +42,39 @@ export async function POST(req: Request) {
         origin,
       });
       return NextResponse.json({ url: session.url });
+    }
+
+    if (type === 'silo') {
+      if (!env.isSiloEnabled) {
+        return NextResponse.json({ error: "The Silo isn't available right now." }, { status: 400 });
+      }
+      // Membership and the plan first; setSiloStorage checks that it's the owner.
+      await requireWorkspaceMember(workspaceId, 'owner');
+      const [allowed, usage, billing] = await Promise.all([
+        services.subscription.isSiloArchiveAllowed(workspaceId),
+        services.silo.usage(workspaceId),
+        services.silo.billing(workspaceId),
+      ]);
+      const given = billing.grantedTb !== null;
+      // Who pays already can always pay less, whatever the plan.
+      const refuseMore = !SILO_ON_SALE
+        ? "More Silo storage isn't available right now."
+        : !allowed
+          ? "More Silo storage isn't available on your plan."
+          : given
+            ? 'We gave you your Silo storage, so buying more would add nothing. Contact us to get more.'
+            : undefined;
+      return NextResponse.json(
+        await services.stripe.setSiloStorage({
+          workspaceId, workspaceSlug, userId: user.id, userEmail: user.email, origin,
+          tb: tb ?? 1,
+          // Storage we gave is the total: what's paid doesn't hold the projects.
+          minimumTb: given ? 0 : Math.ceil((usage.usedBytes + usage.reservedBytes) / TB),
+          restoredTb: given ? 0 : Math.ceil((usage.restoredBytes * 2) / TB),
+          refuseMore,
+          confirmed,
+        })
+      );
     }
 
     if (!planId) {

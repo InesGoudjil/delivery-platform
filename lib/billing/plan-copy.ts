@@ -16,8 +16,15 @@ const TAGLINES: Record<string, string> = {
 
 export const POPULAR_TIER = "pro";
 
-/** The Silo can't be bought yet. Turn on once its add-on is sold: removes every "coming soon". */
-export const SILO_ON_SALE: boolean = false;
+/**
+ * Whether The Silo can be bought. Exactly "true" removes every "coming soon" and opens the purchase
+ * (which also needs SILO_ENABLED). Read at build time: change it, then build again.
+ */
+export const SILO_ON_SALE: boolean = process.env.NEXT_PUBLIC_SILO_ON_SALE === "true";
+
+/** $89 per TB a year. The Founding discount doesn't apply: restores would cost more than it brings in. */
+export const SILO_PRICE_CENTS = 8900;
+export const SILO_MAX_TB = 50;
 
 /**
  * The +1 TB storage add-on ($15/mo). It follows its Stripe subscription now, but it isn't in the

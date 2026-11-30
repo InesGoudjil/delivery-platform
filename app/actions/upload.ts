@@ -1,5 +1,6 @@
 "use server";
 
+import { normalizeActionError } from "./safe-action";
 import { revalidatePath } from "next/cache";
 import { runAfterResponse } from "@/lib/after-response";
 import { resolveRequestOrigin } from "@/app/actions/deliveries/helpers";
@@ -62,7 +63,7 @@ export async function requestAssetUploadAction(input: RequestUploadInput) {
   } catch (error: any) {
     return {
       success: false,
-      error: error.message || "Failed to initiate direct upload.",
+      error: normalizeActionError(error, "Failed to initiate direct upload."),
     };
   }
 }
@@ -141,8 +142,39 @@ export async function confirmUploadCompletedAction(input: ConfirmUploadInput) {
   } catch (error: any) {
     return {
       success: false,
-      error: error.message || "Failed to confirm upload completion.",
+      error: normalizeActionError(error, "Failed to confirm upload completion."),
     };
+  }
+}
+
+/**
+ * Called by the browser when its upload failed or was cancelled, so no empty file is left behind.
+ * Does nothing to an upload that was confirmed (see AssetUploadService.discardUpload).
+ */
+export async function discardUploadAction(input: ConfirmUploadInput) {
+  try {
+    const validated = safeValidate(confirmUploadSchema, input);
+    if (!validated.success) {
+      return { success: false, error: validated.error };
+    }
+
+    const { services } = await requireUser();
+    const version = await services.asset.getVersionById(validated.data.assetVersionId);
+    const asset = version ? await services.asset.getAssetById(version.assetId) : null;
+    // Gone already: nothing left to do.
+    if (!version || !asset) return { success: true, discarded: false };
+
+    await requireWorkspaceMember(asset.workspaceId, "editor");
+
+    const admin = await getServerAdminServices();
+    const discarded = await admin.upload.discardUpload(version.id);
+    if (discarded) {
+      revalidatePath("/[workspaceSlug]/deliveries/[projectId]", "page");
+      revalidatePath("/[workspaceSlug]/deliveries", "page");
+    }
+    return { success: true, discarded };
+  } catch (error: unknown) {
+    return { success: false, error: (error instanceof Error && error.message) || "Couldn't discard the upload." };
   }
 }
 
