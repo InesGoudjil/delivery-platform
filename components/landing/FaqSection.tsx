@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { joinPlanNames } from "@/lib/billing/plan-copy";
 import {
   Accordion,
   AccordionItem,
@@ -8,14 +9,14 @@ import {
   AccordionContent,
 } from "@/components/ui/accordion";
 
-export const FAQS = [
+const faqs = (brandingPlanNames: string[]) => [
   {
     q: "How does delivery work?",
-    a: "Upload your video export (MP4 or ProRes). CineSpace generates a private, branded screening room link. You can send it directly to your client via WhatsApp or email for instant playback and frame-accurate feedback.",
+    a: "Upload your video export (MP4 or ProRes). CineSpace generates a private, branded screening room link. You can send it directly to your client via WhatsApp or email for instant playback and timecoded feedback.",
   },
   {
     q: "Can I cancel anytime?",
-    a: "Yes. All CineSpace plans are pay-as-you-go with no long-term contracts. You can upgrade, downgrade, or cancel your subscription at any time with a single click from your account settings.",
+    a: "Yes. There are no long-term contracts. You can upgrade, downgrade, or cancel at any time from your subscription page.",
   },
   {
     q: "Do my clients need an account to review?",
@@ -23,11 +24,18 @@ export const FAQS = [
   },
   {
     q: "Can I use my own studio branding?",
-    a: "Yes. Set your logo, custom studio name, brand colors, and custom URL so every client review page and portfolio looks 100% like your studio.",
+    a: `Yes${
+      brandingPlanNames.length > 0 ? `, on ${joinPlanNames(brandingPlanNames)}` : ""
+    }. Add your logo, studio name and brand colors, and CineSpace branding comes off your client review pages and portfolio.`,
   },
 ];
 
-export function FaqSection() {
+interface FaqSectionProps {
+  /** The plans with the studio's own branding and none of ours, from their features. */
+  brandingPlanNames: string[];
+}
+
+export function FaqSection({ brandingPlanNames }: FaqSectionProps) {
   return (
     <section id="faq" className="max-w-4xl mx-auto text-center">
       {/* Section Header */}
@@ -48,7 +56,7 @@ export function FaqSection() {
       {/* Small spacing from header block to accordion */}
       <div className="mt-10 sm:mt-12 text-left">
         <Accordion className="w-full">
-          {FAQS.map((faq, idx) => (
+          {faqs(brandingPlanNames).map((faq, idx) => (
             <AccordionItem key={idx} value={`faq-${idx}`}>
               <AccordionTrigger className="text-lg sm:text-xl font-bold text-white hover:text-primary transition-colors py-6 font-display">
                 {faq.q}

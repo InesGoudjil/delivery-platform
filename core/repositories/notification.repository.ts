@@ -31,7 +31,14 @@ export interface INotificationLogRepository {
 }
 
 export class SupabaseNotificationLogRepository implements INotificationLogRepository {
-  constructor(private readonly supabase: SupabaseClient<Database>) {}
+  /**
+   * `writer`: members read the history but only the server writes it
+   * (20261215120000_team_security.sql). Authorize before anything that logs.
+   */
+  constructor(
+    private readonly supabase: SupabaseClient<Database>,
+    private readonly writer: SupabaseClient<Database> = supabase
+  ) {}
 
   private mapRowToEntity(row: any): NotificationLog {
     return {
@@ -98,7 +105,7 @@ export class SupabaseNotificationLogRepository implements INotificationLogReposi
   }
 
   async create(dto: CreateNotificationLogDTO): Promise<NotificationLog> {
-    const { data, error } = await (this.supabase as any)
+    const { data, error } = await (this.writer as any)
       .from('notification_logs')
       .insert({
         workspace_id: dto.workspaceId,
@@ -129,7 +136,7 @@ export class SupabaseNotificationLogRepository implements INotificationLogReposi
     if (providerMessageId !== undefined) payload.provider_message_id = providerMessageId;
     if (errorMessage !== undefined) payload.error_message = errorMessage;
 
-    const { data: updated, error } = await (this.supabase as any)
+    const { data: updated, error } = await (this.writer as any)
       .from('notification_logs')
       .update(payload)
       .eq('id', id)

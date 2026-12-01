@@ -7,6 +7,8 @@ export const ROOM_LIMIT_MESSAGE =
   "Your plan's limit of active delivery rooms is reached. Archive a room or upgrade your plan.";
 export const SEAT_LIMIT_MESSAGE = "This workspace has no free seat. Ask its owner to add one.";
 
+export const WORKSPACE_CLOSED_MESSAGE = "This workspace is closed, so nobody can join it right now.";
+
 export const WORKSPACE_LIMIT_MESSAGE = "You have reached the maximum number of workspaces.";
 
 /** The message for a limit the database refused, or null for any other error. */
@@ -15,5 +17,6 @@ export function planLimitMessage(error: unknown): string | null {
   if (text.includes("room_limit_reached")) return ROOM_LIMIT_MESSAGE;
   if (text.includes("seat_limit_reached")) return SEAT_LIMIT_MESSAGE;
   if (text.includes("workspace_limit_reached")) return WORKSPACE_LIMIT_MESSAGE;
+  if (text.includes("workspace_closed")) return WORKSPACE_CLOSED_MESSAGE;
   return null;
 }

@@ -613,8 +613,8 @@ describe("accounts, workspaces and members", () => {
     expect(wasBlocked(await as(U.editorA, `update public.workspace_members set role = 'admin' where ${member(U.editorA)}`))).toBe(true);
   });
 
-  it("let the owner add a co-owner, but not remove or demote themselves", async () => {
-    expect(await as(U.ownerA, `update public.workspace_members set role = 'owner' where ${member(U.adminA)}`)).toMatchObject({ affected: 1 });
+  it("not let the owner make a co-owner through the API, nor remove or demote themselves", async () => {
+    expect((await as(U.ownerA, `update public.workspace_members set role = 'owner' where ${member(U.adminA)}`)).error).toMatch(/Nobody can be made owner/);
     expect(wasBlocked(await as(U.ownerA, `update public.workspace_members set role = 'admin' where ${member(U.ownerA)}`))).toBe(true);
     expect(wasBlocked(await as(U.ownerA, `delete from public.workspace_members where ${member(U.ownerA)}`))).toBe(true);
   });

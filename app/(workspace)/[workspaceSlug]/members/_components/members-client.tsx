@@ -18,6 +18,7 @@ import {
   ArrowUpRight,
   Loader2,
   XCircle,
+  RefreshCw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { UniversalDialog, UniversalDialogAction } from "@/components/ui/universal-dialog";
@@ -42,10 +43,12 @@ import {
   updateWorkspaceMemberRoleAction,
   removeWorkspaceMemberAction,
   revokeWorkspaceInvitationAction,
+  resendWorkspaceInvitationAction,
   WorkspaceSeatStats,
 } from "@/app/actions/members";
 import { WorkspaceRole, WorkspaceInvitation, EnrichedWorkspaceMember } from "@/core/entities/workspace-member";
 import type { AssignableWorkspaceRole } from "@/lib/validations/members";
+import { DeleteConfirmDialog } from "@/components/workspaces/delete-confirm-dialog";
 import { copyToClipboard } from "@/lib/clipboard";
 import {
   useWorkspaceMembers,
@@ -76,6 +79,9 @@ interface MembersClientProps {
   pendingInvitations: WorkspaceInvitation[];
 }
 
+const EMAIL_NOT_SENT =
+  "The invitation is ready, but its email couldn't be sent. Copy its link under Pending Invitations and share it yourself.";
+
 export function MembersClient({
   workspace,
   currentUser,
@@ -102,6 +108,9 @@ export function MembersClient({
   const [inviteRole, setInviteRole] = useState<"admin" | "editor" | "viewer">("editor");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
+  /** Who the confirmation dialog is about: someone else to remove, or themselves leaving. */
+  const [removal, setRemoval] = useState<EnrichedWorkspaceMember | null>(null);
+  const isLeaving = removal?.userId === currentUser.id;
   const [loadingActionId, setLoadingActionId] = useState<string | null>(null);
 
   const handleSendInvite = async (e: React.FormEvent) => {
@@ -118,7 +127,11 @@ export function MembersClient({
         return;
       }
 
-      toast.success(`Invitation sent to ${trimmedEmail}`);
+      if (res.data?.emailSent) {
+        toast.success(`Invitation sent to ${trimmedEmail}`);
+      } else {
+        toast.warning(EMAIL_NOT_SENT);
+      }
       setInviteEmail("");
       setShowInviteModal(false);
 
@@ -170,10 +183,6 @@ export function MembersClient({
   };
 
   const handleRemoveMember = async (memberUserId: string, memberName: string) => {
-    if (!confirm(`Are you sure you want to remove ${memberName} from this workspace?`)) {
-      return;
-    }
-
     setLoadingActionId(`remove_${memberUserId}`);
 
     const optimisticNext = membersData
@@ -199,6 +208,23 @@ export function MembersClient({
       );
     } catch (err: any) {
       toast.error(err.message || "Failed to remove member.");
+    } finally {
+      setLoadingActionId(null);
+    }
+  };
+
+  const handleLeave = async () => {
+    setLoadingActionId("leave");
+    try {
+      const res = await removeWorkspaceMemberAction(workspace.slug, currentUser.id);
+      if (!res.success) {
+        toast.error(res.error || "Failed to leave the workspace.");
+        return;
+      }
+      // A full load: everything cached here belongs to a workspace they can't see any more.
+      window.location.assign(res.data?.redirectTo ?? "/");
+    } catch (err: any) {
+      toast.error(err.message || "Failed to leave the workspace.");
     } finally {
       setLoadingActionId(null);
     }
@@ -235,6 +261,25 @@ export function MembersClient({
     }
   };
 
+  const handleResendInvite = async (invitationId: string, email: string) => {
+    setLoadingActionId(`resend_${invitationId}`);
+    try {
+      const res = await resendWorkspaceInvitationAction(workspace.slug, invitationId);
+      if (!res.success) {
+        toast.error(res.error || "Failed to send the invitation again.");
+      } else if (res.data?.emailSent) {
+        toast.success(`Invitation sent again to ${email}`);
+      } else {
+        toast.warning(EMAIL_NOT_SENT);
+      }
+      await mutate();
+    } catch (err: any) {
+      toast.error(err.message || "Failed to send the invitation again.");
+    } finally {
+      setLoadingActionId(null);
+    }
+  };
+
   const handleCopyLink = async (token: string) => {
     const origin = typeof window !== "undefined" ? window.location.origin : "";
     const inviteUrl = `${origin}/invite/${token}`;
@@ -244,6 +289,8 @@ export function MembersClient({
     setTimeout(() => setCopiedToken(null), 2500);
   };
 
+  const isOverLimit = seatStats.activeCount > seatStats.maxSeats;
+  const hasReadOnly = members.some((m) => m.readOnlyAt);
   const isSolo = seatStats.maxSeats <= 1;
 
   return (
@@ -287,7 +334,7 @@ export function MembersClient({
       </div>
 
       {/* One seat: how to get more */}
-      {isSolo && (
+      {isSolo && currentUserRole === "owner" && (
         <Card className="border border-border bg-gradient-to-r from-card via-card to-primary/5">
           <CardContent className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1">
@@ -380,6 +427,45 @@ export function MembersClient({
         </form>
       </UniversalDialog>
 
+      {isOverLimit && (
+        <div role="status" className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-foreground">
+          This workspace has {seatStats.activeCount} members and its plan covers {seatStats.maxSeats}.{" "}
+          {hasReadOnly
+            ? "The newest members are read-only until there are enough seats."
+            : "The newest members become read-only 14 days after the plan stopped covering them."}
+          {currentUserRole === "owner" && (
+            <>
+              {" "}Remove someone, or{" "}
+              <Link href={`/${workspace.slug}/subscription`} className="font-semibold underline">
+                change the plan
+              </Link>
+              .
+            </>
+          )}
+        </div>
+      )}
+
+      <DeleteConfirmDialog
+        isOpen={removal !== null}
+        onOpenChange={(open) => !open && setRemoval(null)}
+        title={isLeaving ? "Leave this workspace" : "Remove from the team"}
+        itemName={isLeaving ? workspace.brandName : removal?.email ?? removal?.name}
+        description={
+          isLeaving
+            ? "You lose access to its rooms, files and clients at once. You need a new invitation to come back. Your own workspace and what you made here stay."
+            : "They lose access at once, and invitations they sent stop working. What they made here stays."
+        }
+        isPermanent
+        isDeleting={removal !== null && (loadingActionId === "leave" || loadingActionId === `remove_${removal.userId}`)}
+        confirmText={isLeaving ? "Leave workspace" : "Remove"}
+        onConfirm={async () => {
+          if (!removal) return;
+          if (isLeaving) await handleLeave();
+          else await handleRemoveMember(removal.userId, removal.name);
+          setRemoval(null);
+        }}
+      />
+
       {/* Active Members Section */}
       <div className="space-y-3">
         <div className="flex items-center justify-between">
@@ -402,7 +488,7 @@ export function MembersClient({
             const isWorkspaceOwner = mem.isOwner || mem.role === "owner" || isPrimaryOwner;
             // Admins manage everyone but owners, owners also manage co-owners; the workspace owner is fixed.
             const canChangeMember =
-              canManage && !isPrimaryOwner && (!isWorkspaceOwner || currentUserRole === "owner");
+              canManage && !isPrimaryOwner && !isCurrentCaller && (!isWorkspaceOwner || currentUserRole === "owner");
             const isActionLoading = loadingActionId === `role_${mem.userId}` || loadingActionId === `remove_${mem.userId}`;
 
             return (
@@ -419,7 +505,7 @@ export function MembersClient({
                   </Avatar>
 
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <TypographySpan className="font-bold text-sm text-card-foreground">
                         {mem.name}
                       </TypographySpan>
@@ -428,12 +514,23 @@ export function MembersClient({
                           You
                         </TypographySpan>
                       )}
+                      {mem.readOnlyAt && (
+                        <TypographySpan
+                          title="The plan has no seat for this person: they can look but not make changes"
+                          className="text-[10px] font-semibold px-2 py-0.2 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30"
+                        >
+                          Read-only
+                        </TypographySpan>
+                      )}
                       {isWorkspaceOwner && (
                         <TypographySpan className="text-[10px]  font-semibold px-2 py-0.2 rounded-full bg-primary/15 text-primary border border-primary/30">
                           Workspace Owner
                         </TypographySpan>
                       )}
                     </div>
+                    {mem.email && (
+                      <div className="text-xs text-muted-foreground break-all">{mem.email}</div>
+                    )}
                     <div className="text-xs text-muted-foreground ">
                       Joined {new Date(mem.joinedAt).toLocaleDateString()}
                     </div>
@@ -465,13 +562,25 @@ export function MembersClient({
                     </TypographySpan>
                   )}
 
+                  {isCurrentCaller && !isPrimaryOwner && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={loadingActionId === "leave"}
+                      onClick={() => setRemoval(mem)}
+                      className="rounded-xl text-xs h-8 px-2.5 cursor-pointer"
+                    >
+                      Leave workspace
+                    </Button>
+                  )}
+
                   {/* Remove Member Button */}
                   {canChangeMember && (
                     <Button
                       variant="ghost"
                       size="sm"
                       disabled={isActionLoading}
-                      onClick={() => handleRemoveMember(mem.userId, mem.name)}
+                      onClick={() => setRemoval(mem)}
                       className="size-8 p-0 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-xl cursor-pointer"
                       title="Remove collaborator"
                     >
@@ -500,7 +609,8 @@ export function MembersClient({
 
           <div className="rounded-2xl bg-card border border-border divide-y divide-border shadow-sm overflow-hidden">
             {pendingInvitations.map((invite) => {
-              const isActionLoading = loadingActionId === `revoke_${invite.id}`;
+              const isResending = loadingActionId === `resend_${invite.id}`;
+              const isActionLoading = isResending || loadingActionId === `revoke_${invite.id}`;
 
               return (
                 <div
@@ -527,7 +637,7 @@ export function MembersClient({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2.5 self-end sm:self-auto">
+                  <div className="flex flex-wrap items-center justify-end gap-2.5 self-end sm:self-auto">
                     <TypographySpan className="px-2.5 py-1 rounded-full text-xs  font-semibold bg-muted text-muted-foreground capitalize border border-border">
                       {invite.role}
                     </TypographySpan>
@@ -552,6 +662,20 @@ export function MembersClient({
                             <TypographySpan>Copy Link</TypographySpan>
                           </>
                         )}
+                      </Button>
+                    )}
+
+                    {canManage && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={isActionLoading}
+                        onClick={() => handleResendInvite(invite.id, invite.email)}
+                        className="rounded-xl text-xs gap-1.5 cursor-pointer h-8 px-2.5"
+                        title="Email the invitation again"
+                      >
+                        {isResending ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
+                        <TypographySpan>Resend</TypographySpan>
                       </Button>
                     )}
 

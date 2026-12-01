@@ -50,6 +50,11 @@ export interface IFeedbackRepository {
   updateReply(replyId: string, commentText: string): Promise<FeedbackReply>;
   deleteReply(replyId: string): Promise<void>;
   listRepliesByFeedbackId(feedbackId: string): Promise<FeedbackReply[]>;
+  /** How far the signed-in member has seen each version's notes. null when it can't be read (before the migration). */
+  listSeenThrough(assetVersionIds: string[]): Promise<Map<string, string> | null>;
+  markSeen(userId: string, assetVersionId: string, through: string): Promise<void>;
+  /** The newest unresolved client note on the delivery's files that aren't in Trash. */
+  findNewestOpenClientNote(deliveryId: string): Promise<{ id: string; assetId: string } | null>;
 }
 
 export class SupabaseFeedbackRepository implements IFeedbackRepository {
@@ -256,5 +261,48 @@ export class SupabaseFeedbackRepository implements IFeedbackRepository {
 
     if (error) throw new Error(`Failed to list feedback replies: ${error.message}`);
     return data ? data.map((r: any) => this.mapReplyRowToEntity(r)) : [];
+  }
+
+  async listSeenThrough(assetVersionIds: string[]): Promise<Map<string, string> | null> {
+    try {
+      const rows = await inChunks<{ asset_version_id: string; seen_through: string }>(assetVersionIds, async (chunk) => {
+        const { data, error } = await (this.supabase as any)
+          .from('feedback_seen')
+          .select('asset_version_id, seen_through')
+          .in('asset_version_id', chunk);
+        if (error) throw new Error(error.message);
+        return data ?? [];
+      });
+      return new Map(rows.map((row) => [row.asset_version_id, row.seen_through]));
+    } catch {
+      return null;
+    }
+  }
+
+  async markSeen(userId: string, assetVersionId: string, through: string): Promise<void> {
+    // A database trigger keeps the later time, so an older tab can't move it back.
+    const { error } = await (this.supabase as any)
+      .from('feedback_seen')
+      .upsert(
+        { user_id: userId, asset_version_id: assetVersionId, seen_through: through },
+        { onConflict: 'user_id,asset_version_id' }
+      );
+    if (error) throw new Error(`Failed to mark notes as seen: ${error.message}`);
+  }
+
+  async findNewestOpenClientNote(deliveryId: string): Promise<{ id: string; assetId: string } | null> {
+    const { data, error } = await (this.supabase as any)
+      .from('feedback')
+      .select('id, asset_versions!inner(asset_id, assets!inner(delivery_id, is_archived))')
+      .eq('asset_versions.assets.delivery_id', deliveryId)
+      .eq('asset_versions.assets.is_archived', false)
+      .is('author_user_id', null)
+      .not('is_resolved', 'is', true)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (error) throw new Error(`Error finding the newest open note: ${error.message}`);
+    return data ? { id: data.id, assetId: data.asset_versions.asset_id } : null;
   }
 }

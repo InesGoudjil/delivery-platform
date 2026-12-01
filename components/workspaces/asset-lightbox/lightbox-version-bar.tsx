@@ -2,6 +2,7 @@
 
 import React from "react";
 import { Star, Plus, Pencil } from "lucide-react";
+import { unseenIds } from "@/lib/feedback/new-notes";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { AssetVersionItem, FeedbackItem } from "./types";
@@ -11,6 +12,7 @@ export interface LightboxVersionBarProps {
   selectedVersionId: string | null;
   onSelectVersion: (versionId: string) => void;
   allFeedback: FeedbackItem[];
+  seenNoteIds?: ReadonlySet<string>;
   canMakeActive?: boolean;
   onMakeVersionActive?: (versionId: string, versionNumber: number) => void;
   canUploadVersion?: boolean;
@@ -26,6 +28,7 @@ export function LightboxVersionBar({
   selectedVersionId,
   onSelectVersion,
   allFeedback,
+  seenNoteIds,
   canMakeActive = false,
   onMakeVersionActive,
   canUploadVersion = false,
@@ -59,6 +62,9 @@ export function LightboxVersionBar({
             const verFeedbackCount = allFeedback.filter(
               (f) => f.assetVersionId === ver.id || (!f.assetVersionId && ver.versionNumber === 1)
             ).length;
+            const verUnseen = seenNoteIds
+              ? unseenIds(allFeedback.filter((f) => f.assetVersionId === ver.id), seenNoteIds).length
+              : 0;
 
             return (
               <Button
@@ -74,6 +80,9 @@ export function LightboxVersionBar({
                 }`}
               >
                 <span>V{ver.versionNumber}</span>
+                {verUnseen > 0 && (
+                  <span className="rounded-full bg-white px-1.5 text-[11px] font-bold text-zinc-950">{verUnseen} new</span>
+                )}
                 {canManage && ver.isActiveVersion && (
                   <span className="text-amber-400 text-[11px]" title="Active client version">
                     ★

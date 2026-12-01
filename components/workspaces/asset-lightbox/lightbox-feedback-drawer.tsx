@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   MessageCircle,
   CornerDownRight,
@@ -24,6 +24,7 @@ import {
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
 import { DeleteConfirmDialog } from "@/components/workspaces/delete-confirm-dialog";
+import { seenThroughOf, unseenIds } from "@/lib/feedback/new-notes";
 import { formatTimecode } from "@/lib/timecode";
 import { FeedbackItem, FeedbackReplyItem } from "./types";
 
@@ -42,6 +43,35 @@ export interface LightboxFeedbackDrawerProps {
   onEditFeedback?: (feedbackId: string, newText: string) => Promise<void> | void;
   onEditReply?: (feedbackId: string, replyId: string, newText: string) => Promise<void> | void;
   assetTitle?: string;
+  /** The note to bring into view. */
+  focusFeedbackId?: string | null;
+  seenNoteIds?: ReadonlySet<string>;
+  /** The list has been on screen long enough to be read. */
+  onNotesSeen?: (newIds: string[], through: string) => void;
+}
+
+/** How long the notes stay on screen before they count as seen: scrolling past isn't reading. */
+const SEEN_AFTER_MS = 1000;
+const NONE: ReadonlySet<string> = new Set();
+
+/**
+ * Centers the element in each scrolling box around it. Not scrollIntoView: that also scrolls the
+ * dialog's own frame, which clips its overflow and can't be scrolled back by hand.
+ */
+function centerInScrollers(element: HTMLElement, behavior: ScrollBehavior) {
+  for (let box = element.parentElement; box && box !== document.body; box = box.parentElement) {
+    const { overflowY } = getComputedStyle(box);
+    if ((overflowY !== "auto" && overflowY !== "scroll") || box.scrollHeight <= box.clientHeight) continue;
+    const target = element.getBoundingClientRect();
+    const frame = box.getBoundingClientRect();
+    box.scrollBy({ top: target.top + target.height / 2 - (frame.top + frame.height / 2), behavior });
+    // Further out, it's this box that has to come into view.
+    element = box;
+  }
+}
+
+function NewMark() {
+  return <span className="shrink-0 rounded-full bg-white px-1.5 text-[11px] font-bold text-zinc-950">New</span>;
 }
 
 export function LightboxFeedbackDrawer({
@@ -59,7 +89,65 @@ export function LightboxFeedbackDrawer({
   onEditFeedback,
   onEditReply,
   assetTitle,
+  focusFeedbackId = null,
+  seenNoteIds = NONE,
+  onNotesSeen,
 }: LightboxFeedbackDrawerProps) {
+  const listRef = useRef<HTMLDivElement>(null);
+  // Fixed while these notes are shown, so a mark doesn't vanish while it's being read.
+  const [newIds] = useState(() => new Set(unseenIds(feedbackList, seenNoteIds)));
+
+  // Counts as seen once the list is really on screen, in the focused tab.
+  const seenRef = useRef({ feedbackList, onNotesSeen });
+  useEffect(() => {
+    seenRef.current = { feedbackList, onNotesSeen };
+  });
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list || newIds.size === 0) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let onScreen = false;
+    const update = () => {
+      clearTimeout(timer);
+      if (!onScreen || document.visibilityState !== "visible") return;
+      timer = setTimeout(() => {
+        const { feedbackList: notes, onNotesSeen: report } = seenRef.current;
+        const through = seenThroughOf(notes, newIds);
+        if (through) report?.([...newIds], through);
+        observer.disconnect();
+        document.removeEventListener("visibilitychange", update);
+      }, SEEN_AFTER_MS);
+    };
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        onScreen = entry.isIntersecting;
+        update();
+      },
+      { threshold: 0.5 }
+    );
+    observer.observe(list);
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      clearTimeout(timer);
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", update);
+    };
+  }, [newIds]);
+
+  // Bring the linked note into view, once it's in this version's list.
+  const focusShown = Boolean(focusFeedbackId && feedbackList.some((f) => f.id === focusFeedbackId));
+  useEffect(() => {
+    if (!focusShown || !focusFeedbackId) return;
+    const note = listRef.current?.querySelector<HTMLElement>(`[data-note-id="${CSS.escape(focusFeedbackId)}"]`);
+    if (!note) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const frame = requestAnimationFrame(() => {
+      centerInScrollers(note, reduced ? "auto" : "smooth");
+      note.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusShown, focusFeedbackId]);
+
   const [inputText, setInputText] = useState("");
   const [attachTime, setAttachTime] = useState(true);
   const [replyingToId, setReplyingToId] = useState<string | null>(null);
@@ -175,7 +263,7 @@ export function LightboxFeedbackDrawer({
           No comments yet — leave the first note.
         </p>
       ) : (
-        <div className="space-y-2.5 max-h-[320px] sm:max-h-[220px] overflow-y-auto custom-scrollbar pr-1">
+        <div ref={listRef} className="space-y-2.5 max-h-[320px] sm:max-h-[220px] overflow-y-auto custom-scrollbar pr-1">
           {Array.from(new Map(feedbackList.map((f) => [f.id, f])).values()).map((f) => {
             const isTimecoded =
               !isStill &&
@@ -189,8 +277,10 @@ export function LightboxFeedbackDrawer({
             return (
               <div
                 key={f.id}
+                data-note-id={f.id}
+                tabIndex={-1}
                 onClick={() => onSelectComment(f.id, f.timestampSeconds)}
-                className={`p-3 rounded-xl text-xs space-y-2 border transition-all cursor-pointer ${
+                className={`p-3 rounded-xl text-xs space-y-2 border transition-all cursor-pointer outline-none ${
                   isSelected
                     ? "bg-primary/15 border-primary text-white ring-1 ring-primary/40 shadow-md"
                     : f.isResolved
@@ -209,6 +299,7 @@ export function LightboxFeedbackDrawer({
                     <span className="font-semibold text-white truncate max-w-[120px]">
                       {f.authorName}
                     </span>
+                    {newIds.has(f.id) && <NewMark />}
                     {f.isResolved && (
                       <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9px] font-medium bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
                         <Check className="size-2" />
@@ -400,6 +491,7 @@ export function LightboxFeedbackDrawer({
                               <span className="font-semibold text-white/90 text-[10px] block truncate">
                                 {r.authorName}
                               </span>
+                              {newIds.has(r.id) && <NewMark />}
                               {isEdited(r) && (
                                 <span className="text-[8px] text-zinc-500 italic">(edited)</span>
                               )}

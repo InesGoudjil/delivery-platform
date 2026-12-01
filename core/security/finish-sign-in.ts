@@ -6,6 +6,7 @@ import type { SessionIdentity } from "@/core/services/session.service";
 import { trackUserSession } from "@/lib/session-manager";
 import { clientIpFromHeaders } from "@/lib/security/client-ip";
 import { hasVerifiedFactor, twoFactorUrl } from "@/lib/security/two-factor";
+import { chooseHomeWorkspace, lastWorkspaceSlug } from "@/lib/workspaces/home-workspace";
 import { TERMS_VERSION } from "@/lib/legal/terms";
 import { createScopedLogger } from "@/lib/logger";
 
@@ -83,7 +84,7 @@ export async function finishSignIn(input: FinishSignInInput): Promise<FinishSign
   let workspace: Workspace | null = null;
   try {
     const workspaces = await lookup.workspace.getUserWorkspaces(user.id);
-    workspace = workspaces[0] ?? null;
+    workspace = chooseHomeWorkspace(workspaces, user.id, lastWorkspaceSlug(input.headers.get("cookie")));
     if (!workspace && !needsTwoFactor) {
       workspace = await services.workspace.getOrCreateWorkspace(user.id, studioNameFor(user));
     }

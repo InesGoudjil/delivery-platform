@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, useOptimistic, useTransition, useMemo, useEffect } from "react";
+import { useWorkspaceRole } from "@/components/providers/workspace-role-provider";
+import { useState,
+  useCallback, useOptimistic, useTransition, useMemo, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { AssetMultiUploader } from "@/components/workspaces/asset-multi-uploader";
@@ -23,6 +25,7 @@ import {
   deleteFeedbackReplyAction,
   updateFeedbackAction,
   updateFeedbackReplyAction,
+  markFeedbackSeenAction,
 } from "@/app/actions/feedback";
 import { resolveThumbnailUrl, resolveMediaUrl } from "@/lib/media";
 import {
@@ -51,6 +54,8 @@ import { ShareLinksDialog } from "./_components/share-links/share-links-dialog";
 import { EditDeliveryDialog } from "./_components/edit-delivery-dialog";
 import { PublishPortfolioDialog } from "./_components/publish-portfolio-dialog";
 import { FloatingUploadProgress } from "./_components/floating-upload-progress";
+import { newestUnseenNote, unseenIds } from "@/lib/feedback/new-notes";
+import { addSeenNotes, useSeenNotes } from "@/lib/feedback/seen-store";
 import { AssetLightboxModal } from "@/components/workspaces/asset-lightbox-modal";
 import { DownloadPackageModal } from "@/components/workspaces/download-package-modal";
 
@@ -151,6 +156,7 @@ export function DeliveryDetailClient({
   initialApprovedCount,
   initialHasMore = false,
   initialFeedback,
+  openNote = null,
   features,
   whatsappAvailable = false,
   canManageLinks = true,
@@ -166,6 +172,7 @@ export function DeliveryDetailClient({
   const canUseSilo = entitlements?.can.useSiloArchive ?? false;
 
   const { setShowTrashModal } = useModals();
+  const { canEdit, canAdmin, memberName } = useWorkspaceRole();
 
   // 1. Consolidated Dialog Discriminator (Replaces 4 boolean useStates)
   const [activeDialog, setActiveDialog] = useState<ActiveDialog>(null);
@@ -242,14 +249,21 @@ export function DeliveryDetailClient({
     hasMore: initialHasMore,
   });
 
+  const linkedAssetId = openNote?.assetId ?? null;
+
   // Master loaded items state that persists across chunk loads
   const [loadedItems, setLoadedItems] = useState<GalleryItem[]>(initialItems);
 
   useEffect(() => {
     if (swrItems && swrItems.length > 0) {
-      setLoadedItems(swrItems);
+      // A file opened by a link can be past the first page, and missing from a list cached earlier.
+      const linkedId = new URLSearchParams(window.location.search).get("asset") ?? linkedAssetId;
+      setLoadedItems((prev) => {
+        const linked = swrItems.some((i) => i.id === linkedId) ? undefined : prev.find((i) => i.id === linkedId);
+        return linked ? [...swrItems, linked] : swrItems;
+      });
     }
-  }, [swrItems]);
+  }, [swrItems, linkedAssetId]);
 
   // Pagination states
   const [page, setPage] = useState(1);
@@ -497,32 +511,64 @@ export function DeliveryDetailClient({
 
   // 9. Lightbox ID with Browser History Sync (Supports Back button and Deep Linking)
   const [activeAssetId, setActiveAssetId] = useState<string | null>(null);
+  // ?note=: the note the lightbox opens on.
+  const [focusNoteId, setFocusNoteId] = useState<string | null>(null);
+  const seenNoteIds = useSeenNotes();
 
   useEffect(() => {
     const syncWithUrl = () => {
       if (typeof window === "undefined") return;
       const params = new URLSearchParams(window.location.search);
       setActiveAssetId(params.get("asset"));
+      setFocusNoteId(params.get("note"));
     };
+    // ?notes=open becomes the note it stands for, so a reload or a copied link opens that same one.
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("notes")) {
+      url.searchParams.delete("notes");
+      if (openNote) {
+        url.searchParams.set("asset", openNote.assetId);
+        url.searchParams.set("note", openNote.noteId);
+      }
+      window.history.replaceState(null, "", url.toString());
+    }
     syncWithUrl();
     window.addEventListener("popstate", syncWithUrl);
     return () => window.removeEventListener("popstate", syncWithUrl);
-  }, []);
+  }, [openNote?.assetId, openNote?.noteId]);
 
-  const handleOpenLightbox = (item: GalleryItem) => {
+  const handleOpenLightbox = (item: GalleryItem, noteId: string | null = null) => {
     setActiveAssetId(item.id);
+    setFocusNoteId(noteId);
     if (typeof window !== "undefined") {
       const url = new URL(window.location.href);
       url.searchParams.set("asset", item.id);
+      if (noteId) url.searchParams.set("note", noteId);
+      else url.searchParams.delete("note");
       window.history.pushState(null, "", url.toString());
     }
   };
 
+  const handleOpenUnseen = (item: GalleryItem) => {
+    handleOpenLightbox(item, newestUnseenNote(item.feedback ?? [], seenNoteIds)?.id ?? null);
+  };
+
+  const handleNotesSeen = useCallback(
+    (assetVersionId: string, newIds: string[], through: string) => {
+      addSeenNotes(newIds);
+      // If it isn't saved, the notes show as new again next time: nothing to tell the user.
+      markFeedbackSeenAction({ deliveryId: project.id, assetVersionId, through }).catch(() => {});
+    },
+    [project.id]
+  );
+
   const handleCloseLightbox = () => {
     setActiveAssetId(null);
+    setFocusNoteId(null);
     if (typeof window !== "undefined") {
       const url = new URL(window.location.href);
       url.searchParams.delete("asset");
+      url.searchParams.delete("note");
       window.history.pushState(null, "", url.pathname + (url.search ? url.search : ""));
     }
   };
@@ -1230,14 +1276,16 @@ export function DeliveryDetailClient({
           clientName={projectMeta.clientName}
           clientPhone={projectMeta.clientPhone}
           siloStatus={projectMeta.siloStatus}
-          showSiloControls={canUseSilo}
+          showSiloControls={
+            canUseSilo && (canAdmin || projectMeta.siloStatus === "archiving" || projectMeta.siloStatus === "restoring")
+          }
           onOpenShareDialog={() => setActiveDialog("share")}
-          onOpenEditDialog={() => setActiveDialog("edit-delivery")}
+          onOpenEditDialog={canEdit ? () => setActiveDialog("edit-delivery") : undefined}
           onArchive={() => setSiloDialog("archive")}
           onRestoreFromSilo={() => setSiloDialog("restore")}
-          onOpenPublishDialog={() => setActiveDialog("publish")}
+          onOpenPublishDialog={canEdit ? () => setActiveDialog("publish") : undefined}
           onOpenDownloadDialog={() => setActiveDialog("download-package")}
-          onDeleteDelivery={handleRequestDeleteDelivery}
+          onDeleteDelivery={canAdmin ? handleRequestDeleteDelivery : undefined}
           isDeletingDelivery={isDeletingDelivery}
         />
 
@@ -1246,13 +1294,14 @@ export function DeliveryDetailClient({
           approvedCount={approvedCount}
           totalAssetsCount={totalAssetsCount}
           projectStatus={projectMeta.status}
+          canEdit={canEdit}
           onApproveCut={handleApproveCut}
           onUnapproveCut={handleUnapproveCut}
           onToggleUploader={() => setShowUploader(!showUploader)}
         />
 
         {/* 3. Direct Cloudflare Media Uploader Area */}
-        {showUploader && (
+        {canEdit && showUploader && (
           <div className="animate-in fade-in slide-in-from-top-3 duration-200">
             <AssetMultiUploader
               workspaceId={workspace.id}
@@ -1277,12 +1326,14 @@ export function DeliveryDetailClient({
         )}
 
         {/* 4. Appearance Settings Card */}
-        <DeliveryAppearanceCard
-          settings={appearance}
-          onChangeSettings={handleAppearanceChange}
-          canWatermark={canWatermark}
-          workspaceSlug={workspace.slug}
-        />
+        {canEdit && (
+          <DeliveryAppearanceCard
+            settings={appearance}
+            onChangeSettings={handleAppearanceChange}
+            canWatermark={canWatermark}
+            workspaceSlug={workspace.slug}
+          />
+        )}
 
         {/* 5. Deliverables & PROJECT ASSETS Gallery */}
         <DeliveryAssetsGallery
@@ -1293,10 +1344,12 @@ export function DeliveryDetailClient({
           hasMore={hasMore}
           isLoadingMore={isLoadingMore}
           onLoadMore={handleLoadMore}
-          onSelectItem={handleOpenLightbox}
-          onToggleApproval={handleToggleAssetApproval}
-          onDeleteAsset={handleDeleteAsset}
-          onEditAsset={handleOpenEditAsset}
+          onSelectItem={(item) => handleOpenLightbox(item)}
+          unseenCount={(item) => unseenIds(item.feedback ?? [], seenNoteIds).length}
+          onOpenUnseen={handleOpenUnseen}
+          onToggleApproval={canEdit ? handleToggleAssetApproval : undefined}
+          onDeleteAsset={canEdit ? handleDeleteAsset : undefined}
+          onEditAsset={canEdit ? handleOpenEditAsset : undefined}
           onOpenTrash={() => setShowTrashModal(true)}
         />
 
@@ -1388,7 +1441,7 @@ export function DeliveryDetailClient({
             setActiveDialog(null);
             triggerToast("Delivery cover and details saved");
           }}
-          onDeleteDelivery={handleRequestDeleteDelivery}
+          onDeleteDelivery={canAdmin ? handleRequestDeleteDelivery : undefined}
         />
 
         {/* 8b. Conditional Delete Delivery Confirmation Dialog (only when totalAssetsCount > 0) */}
@@ -1424,6 +1477,9 @@ export function DeliveryDetailClient({
           activeItem={activeItem}
           onClose={handleCloseLightbox}
           feedbackList={activeItem?.feedback || []}
+          focusFeedbackId={focusNoteId}
+          seenNoteIds={seenNoteIds}
+          onNotesSeen={handleNotesSeen}
           onAddFeedback={(fb) => {
             setFeedbackList((prev) => {
               if (prev.some((f) => f.id === fb.id)) return prev;
@@ -1488,14 +1544,15 @@ export function DeliveryDetailClient({
           onDeleteReply={handleDeleteReply}
           onEditFeedback={handleEditFeedback}
           onEditReply={handleEditReply}
-          onToggleApproval={handleToggleAssetApproval}
-          onDeleteAsset={handleDeleteAsset}
-          onEditAsset={handleOpenEditAsset}
-          authorName={workspace.brandName || "Filmmaker"}
+          onToggleApproval={canEdit ? handleToggleAssetApproval : undefined}
+          showApproval={canEdit ? undefined : false}
+          onDeleteAsset={canEdit ? handleDeleteAsset : undefined}
+          onEditAsset={canEdit ? handleOpenEditAsset : undefined}
+          authorName={memberName || workspace.brandName || "Filmmaker"}
           triggerToast={triggerToast}
           watermarkMedia={canWatermark && appearance.watermarkMedia}
           watermarkText={workspace.brandName || "STUDIO PREVIEW"}
-          workspaceId={workspace.id}
+          workspaceId={canEdit ? workspace.id : undefined}
           projectId={project.id}
           workspaceSlug={workspace.slug}
           deliveryId={project.id}

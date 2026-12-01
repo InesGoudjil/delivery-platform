@@ -1,5 +1,6 @@
 "use client";
 
+import { useWorkspaceRole } from "@/components/providers/workspace-role-provider";
 import React, { useState, useTransition, useCallback } from "react";
 import { Star, Play, Film, Image as ImageIcon, FolderKanban, Maximize2, Trash2, Pencil, Loader2, CheckCircle2, Sparkles } from "lucide-react";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
@@ -63,6 +64,7 @@ export function ShowcaseGrid({
   heroAssetId,
   onSetAsHero,
 }: ShowcaseGridProps) {
+  const { canEdit } = useWorkspaceRole();
   const [isPending, startTransition] = useTransition();
 
   // Filter tabs matching Screenshot 4: "Films", "Stills", "Projects"
@@ -381,6 +383,8 @@ export function ShowcaseGrid({
               <p className="text-zinc-500 text-xs max-w-sm mx-auto">
                 {activeTab === "projects"
                   ? "Publish an approved delivery to your portfolio or create a new showcase project above."
+                  : !canEdit
+                  ? "Nothing here yet."
                   : `Upload standalone ${activeTab} using the upload button above to feature your work.`}
               </p>
             </div>

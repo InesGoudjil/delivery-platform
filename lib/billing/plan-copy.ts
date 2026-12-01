@@ -36,6 +36,11 @@ export const SILO_HINT =
   "Archive finished projects for $89 per TB a year. Restores in 12–48 hours, free within fair use." +
   (SILO_ON_SALE ? "" : " Coming soon.");
 
+/** "35mm", "35mm & 70mm", "16mm, 35mm & 70mm". */
+export function joinPlanNames(names: string[]): string {
+  return names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`;
+}
+
 type Features = Record<string, any>;
 type CopyPlan = PricedPlan & { name: string; features?: Features };
 
@@ -91,7 +96,7 @@ export function planBullets<P extends CopyPlan>(tier: PlanTierGroup<P>, previous
   if (!previous) {
     const films = Number(f.portfolio_videos ?? -1);
     add(`Public portfolio with booking button${films === -1 ? "" : ` (up to ${films} films)`}`);
-    add("Frame-accurate comments, mark as fixed, versions, approve and lock");
+    add("Timecoded comments, mark as fixed, versions, approve and lock");
     add(f.whatsapp_delivery ? "WhatsApp and email alerts" : "Email alerts");
   } else {
     add(Number(f.portfolio_videos ?? -1) === -1 && Number(before.portfolio_videos ?? -1) !== -1 && "Unlimited portfolio films");

@@ -29,7 +29,7 @@ interface EditDeliveryDialogProps {
   onEditItem?: (item: GalleryItem) => void;
   onAddAssetClick: () => void;
   onSaveChanges: () => void;
-  onDeleteDelivery: () => void;
+  onDeleteDelivery?: () => void;
 }
 
 const DEFAULT_COVER_FILE_NAME = "delivery-cover.jpg";
@@ -168,6 +168,7 @@ export function EditDeliveryDialog({
         bodyClassName="space-y-6"
         footer={
           <>
+            {onDeleteDelivery && (
             <button
               type="button"
               onClick={onDeleteDelivery}
@@ -177,6 +178,7 @@ export function EditDeliveryDialog({
             >
               <Trash2 className="size-4" />
             </button>
+            )}
             <UniversalDialogAction
               intent="secondary"
               onClick={() => onOpenChange(false)}

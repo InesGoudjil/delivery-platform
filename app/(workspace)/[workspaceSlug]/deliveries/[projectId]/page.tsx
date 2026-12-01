@@ -10,14 +10,19 @@ import {
   FeedbackItem,
 } from "./delivery-detail-client";
 import { DeliveryNavHeader } from "./_components/delivery-nav-header";
+import { flagNewNotes, newNoteIds } from "@/lib/feedback/new-notes";
+import { isUuid } from "@/lib/storage/keys";
 import DeliveryDetailLoading from "./loading";
 
 export default async function DeliveryDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ workspaceSlug: string; projectId: string }>;
+  searchParams: Promise<{ asset?: string | string[]; notes?: string | string[] }>;
 }) {
   const { workspaceSlug, projectId } = await params;
+  const { asset: assetParam, notes: notesParam } = await searchParams;
   const services = await getServerServices();
   const [user, workspace] = await Promise.all([
     services.auth.getCurrentUser(),
@@ -38,6 +43,8 @@ export default async function DeliveryDetailPage({
         workspace={workspace}
         projectId={projectId}
         userId={user.id}
+        assetParam={typeof assetParam === "string" ? assetParam : null}
+        openNewestNote={notesParam === "open"}
       />
     </Suspense>
   );
@@ -47,10 +54,16 @@ async function DeliveryDetailContent({
   workspace,
   projectId,
   userId,
+  assetParam,
+  openNewestNote,
 }: {
   workspace: any;
   projectId: string;
   userId: string;
+  /** ?asset=: the file the link opens. */
+  assetParam: string | null;
+  /** ?notes=open: open the newest client note that isn't resolved. */
+  openNewestNote: boolean;
 }) {
   const services = await getServerServices();
   const INITIAL_PAGE_SIZE = 12;
@@ -59,7 +72,7 @@ async function DeliveryDetailContent({
   //    time what doesn't depend on it: the portfolio for 1-click publishing, the plan's features,
   //    and whether the viewer may change the client link's settings (admins and owners; the
   //    server and the database enforce the same rule).
-  const [fullDetails, portfolio, workspaceFeatures, membership, linksEnabled, primaryShortCode] = await Promise.all([
+  const [fullDetails, portfolio, workspaceFeatures, membership, linksEnabled, primaryShortCode, newestOpenNote] = await Promise.all([
     services.delivery.getDeliveryWithFullDetails(projectId, {
       page: 1,
       limit: INITIAL_PAGE_SIZE,
@@ -74,8 +87,25 @@ async function DeliveryDetailContent({
     services.shareLink.isInstalled(),
     // The primary link's short code, for sending. None on failure (or before the migration).
     shortLinksEnabled() ? services.shareLink.primaryShortCode(projectId).catch(() => null) : null,
+    // On failure the project just opens, without its note.
+    openNewestNote ? services.feedback.findNewestOpenClientNote(projectId).catch(() => null) : null,
   ]);
   const shortCode = fullDetails && linksEnabled ? primaryShortCode : null;
+
+  // A link can open a file that isn't on the first page: it comes along, so there is something to
+  // open ("load more" skips files already listed).
+  const linkedAssetId = newestOpenNote?.assetId ?? assetParam;
+  if (fullDetails && linkedAssetId && isUuid(linkedAssetId) && !fullDetails.assets.some((a) => a.id === linkedAssetId)) {
+    const linked = await services.delivery.getDeliveryAsset(fullDetails, linkedAssetId).catch(() => null);
+    if (linked) fullDetails.assets.push(linked);
+  }
+
+  // What's new to this member: client notes and replies since they last looked.
+  const notes = fullDetails?.assets.flatMap((a) => a.feedback ?? []) ?? [];
+  const newIds = newNoteIds(
+    notes,
+    notes.length > 0 ? await services.feedback.listSeenThrough(notes.map((n) => n.assetVersionId)) : null
+  );
 
   let project = fullDetails ? fullDetails : null;
 
@@ -168,15 +198,27 @@ async function DeliveryDetailContent({
       const activeVersion =
         mappedVersions.find((v) => v.isActiveVersion) || mappedVersions[0] || null;
 
-      const mappedFeedback: FeedbackItem[] = (a.feedback || []).map((f) => ({
+      const mappedFeedback: FeedbackItem[] = flagNewNotes(
+        (a.feedback || []).map((f) => ({
         id: f.id,
         assetVersionId: f.assetVersionId,
         authorName: f.authorName,
         commentText: f.commentText,
         timestampSeconds: f.timestampSeconds ? Number(f.timestampSeconds) : null,
         createdAt: f.createdAt,
+        updatedAt: f.updatedAt,
         isResolved: f.isResolved,
-      }));
+        replies: (f.replies || []).map((r) => ({
+          id: r.id,
+          feedbackId: r.feedbackId,
+          authorName: r.authorName,
+          commentText: r.commentText,
+          createdAt: r.createdAt,
+          updatedAt: r.updatedAt,
+        })),
+        })),
+        newIds
+      );
 
       return {
         id: a.id,
@@ -315,6 +357,7 @@ async function DeliveryDetailContent({
         initialApprovedCount={fullDetails?.approvedAssetsCount ?? mappedAssets.filter((a) => a.isApproved).length}
         initialHasMore={fullDetails?.hasMore ?? false}
         initialFeedback={initialFeedback}
+        openNote={newestOpenNote ? { assetId: newestOpenNote.assetId, noteId: newestOpenNote.id } : null}
         features={workspaceFeatures}
         whatsappAvailable={services.whatsapp.isConfigured()}
         canManageLinks={canManageLinks}

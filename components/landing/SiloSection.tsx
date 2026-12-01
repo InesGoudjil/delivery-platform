@@ -1,5 +1,5 @@
 import React from "react";
-import { SILO_ON_SALE } from "@/lib/billing/plan-copy";
+import { SILO_ON_SALE, joinPlanNames } from "@/lib/billing/plan-copy";
 import { Lock, Film, Clock } from "lucide-react";
 import {
   motion,
@@ -7,11 +7,6 @@ import {
   StaggerContainer,
   StaggerItem,
 } from "@/components/ui/motion";
-
-/** "35mm", "35mm & 70mm", "16mm, 35mm & 70mm". */
-function joinPlanNames(names: string[]): string {
-  return names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`;
-}
 
 interface SiloSectionProps {
   /** The plans that include The Silo, from their features. */
@@ -42,7 +37,7 @@ export function SiloSection({ planNames }: SiloSectionProps) {
           </h2>
 
           <p className="text-sm sm:text-base text-[#aeaeb4] max-w-2xl mx-auto leading-relaxed">
-            Delivered a project? Move it to The Silo: secure cold storage that frees up your active space and brings your work back the moment a client returns.
+            Delivered a project? Move it to The Silo: secure cold storage that frees up your active space and brings your work back in 12–48 hours when a client returns.
           </p>
 
           <div className="pt-1">

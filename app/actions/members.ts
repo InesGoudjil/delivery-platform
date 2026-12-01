@@ -7,6 +7,7 @@ import {
   WorkspaceMember,
   WorkspaceInvitation,
   EnrichedWorkspaceMember,
+  SentInvitation,
 } from "@/core/entities/workspace-member";
 import {
   inviteWorkspaceMemberSchema,
@@ -17,6 +18,9 @@ import {
   safeValidate,
   type AssignableWorkspaceRole,
 } from "@/lib/validations";
+import { chooseHomeWorkspace } from "@/lib/workspaces/home-workspace";
+import { rateLimitRefusal } from "@/lib/auth/form-helpers";
+import { RATELIMIT_POLICIES } from "@/lib/upstash";
 
 export interface MemberActionResult<T = any> {
   success: boolean;
@@ -40,6 +44,14 @@ export interface WorkspaceMembersData {
   pendingInvitations: WorkspaceInvitation[];
 }
 
+/** Why this person may not send another invitation email now, or null. */
+async function inviteRefusal(userId: string, email: string): Promise<string | null> {
+  return (
+    (await rateLimitRefusal(RATELIMIT_POLICIES.teamInvite, [userId])) ??
+    (await rateLimitRefusal(RATELIMIT_POLICIES.teamInviteAddress, [userId, email.trim().toLowerCase()]))
+  );
+}
+
 /**
  * Invites a collaborator by email to join the workspace with a given role.
  * Validates caller permissions (owner/admin) and verifies that seat capacity is not exceeded.
@@ -48,7 +60,7 @@ export async function inviteWorkspaceMemberAction(
   workspaceSlug: string,
   email: string,
   role: AssignableWorkspaceRole = "editor"
-): Promise<MemberActionResult<WorkspaceInvitation>> {
+): Promise<MemberActionResult<SentInvitation>> {
   try {
     const validated = safeValidate(inviteWorkspaceMemberSchema, {
       workspaceSlug,
@@ -78,6 +90,9 @@ export async function inviteWorkspaceMemberAction(
     if (workspace.suspendedAt) {
       return { success: false, error: WORKSPACE_SUSPENDED_MESSAGE };
     }
+
+    const refusal = await inviteRefusal(currentUser.id, validated.data.email);
+    if (refusal) return { success: false, error: refusal };
 
     const invitation = await services.member.inviteMember(
       workspace.id,
@@ -155,7 +170,7 @@ export async function updateWorkspaceMemberRoleAction(
 export async function removeWorkspaceMemberAction(
   workspaceSlug: string,
   memberUserId: string
-): Promise<MemberActionResult> {
+): Promise<MemberActionResult<{ redirectTo?: string }>> {
   try {
     const validated = safeValidate(removeWorkspaceMemberSchema, {
       workspaceSlug,
@@ -183,11 +198,28 @@ export async function removeWorkspaceMemberAction(
       return { success: false, error: "Permission denied: You do not have access to remove collaborators." };
     }
 
+    // People may still leave a suspended workspace.
+    if (workspace.suspendedAt && !isLeaving) {
+      return { success: false, error: WORKSPACE_SUSPENDED_MESSAGE };
+    }
+
     await services.member.removeMember(workspace.id, currentUser.id, validated.data.memberUserId);
 
     revalidatePath(`/${validated.data.workspaceSlug}/members`);
     revalidatePath(`/${validated.data.workspaceSlug}`);
-    return { success: true };
+    if (!isLeaving) return { success: true };
+
+    // They can't see this workspace any more: where to send them instead.
+    // They have left by now, so failing to find out isn't a failure to leave.
+    let redirectTo = "/";
+    try {
+      const others = (await services.workspace.getUserWorkspaces(currentUser.id)).filter((w) => w.id !== workspace.id);
+      const home = chooseHomeWorkspace(others, currentUser.id, null);
+      if (home) redirectTo = `/${home.slug}`;
+    } catch {
+      // "/" it is.
+    }
+    return { success: true, data: { redirectTo } };
   } catch (err: any) {
     return { success: false, error: err.message || "Failed to remove member." };
   }
@@ -231,6 +263,48 @@ export async function revokeWorkspaceInvitationAction(
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err.message || "Failed to revoke invitation." };
+  }
+}
+
+/** Emails a pending invitation again and makes it good for another 7 days. */
+export async function resendWorkspaceInvitationAction(
+  workspaceSlug: string,
+  invitationId: string
+): Promise<MemberActionResult<SentInvitation>> {
+  try {
+    const validated = safeValidate(revokeWorkspaceInvitationSchema, { workspaceSlug, invitationId });
+    if (!validated.success) {
+      return { success: false, error: validated.error };
+    }
+
+    const services = await getServerServices();
+    const currentUser = await services.auth.getCurrentUser();
+    if (!currentUser) {
+      return { success: false, error: "Unauthorized: Please log in." };
+    }
+
+    const workspace = await services.workspace.getWorkspaceBySlug(validated.data.workspaceSlug);
+    if (!workspace) {
+      return { success: false, error: "Workspace not found." };
+    }
+
+    const callerMember = await services.member.getMember(workspace.id, currentUser.id);
+    if (!hasMinRole(callerMember?.role, "admin")) {
+      return { success: false, error: "Permission denied: Only workspace owners and admins can invite team members." };
+    }
+    if (workspace.suspendedAt) {
+      return { success: false, error: WORKSPACE_SUSPENDED_MESSAGE };
+    }
+
+    const { email } = await services.member.findInvitation(validated.data.invitationId, workspace.id);
+    const refusal = await inviteRefusal(currentUser.id, email);
+    if (refusal) return { success: false, error: refusal };
+
+    const invitation = await services.member.resendInvitation(validated.data.invitationId, workspace.id, currentUser.id);
+    revalidatePath(`/${validated.data.workspaceSlug}/members`);
+    return { success: true, data: invitation };
+  } catch (err: any) {
+    return { success: false, error: err.message || "Failed to send the invitation again." };
   }
 }
 
@@ -303,7 +377,7 @@ export async function getWorkspaceMembersDataAction(
 
     const [seatStats, members, pendingInvitations] = await Promise.all([
       services.member.getWorkspaceSeatStats(workspace.id),
-      services.member.listMembers(workspace.id),
+      services.member.listMembers(workspace.id, { withEmails: true }),
       services.member.listPendingInvitations(workspace.id, currentUser.id),
     ]);
 

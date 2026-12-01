@@ -1,5 +1,6 @@
 "use client";
 
+import { useWorkspaceRole } from "@/components/providers/workspace-role-provider";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import {
@@ -125,6 +126,7 @@ export function ShareLinksDialog({
 
   const [links, setLinks] = useState<ShareLinkView[] | null>(null);
   const [limit, setLimit] = useState(-1);
+  const { canEdit } = useWorkspaceRole();
   const [canManage, setCanManage] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [view, setView] = useState<View>({ kind: "list" });
@@ -464,6 +466,7 @@ export function ShareLinksDialog({
                       >
                         {copiedId === link.id ? <Check className="size-3.5 text-emerald-400" /> : <Copy className="size-3.5" />}
                       </Button>
+                      {canEdit && (
                       <Button
                         type="button"
                         variant="ghost"
@@ -475,6 +478,7 @@ export function ShareLinksDialog({
                       >
                         <Mail className="size-3.5" />
                       </Button>
+                      )}
                       {canManage && (
                         <Button
                           type="button"

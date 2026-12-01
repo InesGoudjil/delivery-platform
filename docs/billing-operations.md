@@ -19,6 +19,7 @@ The app works without these migrations, so **deploy first, then apply them in or
 | 20261208120000_workspace_addons | Add-ons follow Stripe | Preflight 5 |
 | 20261209120000_workspace_deletion | Delete workspace | – |
 | 20261210120000_silo, 20261211120000_silo_scale, 20261212120000_silo_billing, 20261213120000_silo_operations | The Silo: see [silo-operations.md](silo-operations.md) | Off until SILO_ENABLED and AWS are set |
+| 20261215120000_team_security | Team invitations, suspension, notification history | App **live** |
 
 Don't re-run older migrations after the locks: several re-grant rights. Triggers still refuse, but run the REVOKEs of
 20261204120000 again if you had to. Each file's header says how to undo it.

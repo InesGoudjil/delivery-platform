@@ -68,6 +68,7 @@ function clientFor(db: TestDatabase, role: ApiRole, userId: string | null, write
       delete: () => ((op = "delete"), query),
       eq: (c: string, v: unknown) => (where.push(`${c} = ${literal(v)}`), query),
       gt: (c: string, v: unknown) => (where.push(`${c} > ${literal(v)}`), query),
+      lte: (c: string, v: unknown) => (where.push(`${c} <= ${literal(v)}`), query),
       is: (c: string, v: unknown) => (where.push(`${c} is ${literal(v)}`), query),
       in: (c: string, v: unknown[]) => (where.push(`${c} in (${v.map(literal).join(", ")})`), query),
       order: (c: string, o?: { ascending?: boolean }) => (
@@ -85,7 +86,7 @@ function clientFor(db: TestDatabase, role: ApiRole, userId: string | null, write
 
 describe.each([
   ["with the recovery room migration", [] as string[]],
-  ["before the newest migrations", ["202612031", "20261204", "20261205", "20261206", "20261207", "20261208", "20261209", "20261210", "20261211", "20261212", "20261213"]],
+  ["before the newest migrations", ["202612031", "20261204", "20261205", "20261206", "20261207", "20261208", "20261209", "20261210", "20261211", "20261212", "20261213", "20261215"]],
 ])("server writes, %s", (_label, skip) => {
   let db: TestDatabase;
   const writes: Write[] = [];

@@ -16,6 +16,8 @@ export interface AssetVersionItem {
 }
 
 export interface FeedbackReplyItem {
+  /** Written by the client, and new to this member when the page loaded. */
+  isNew?: boolean;
   id: string;
   feedbackId: string;
   authorName: string;
@@ -27,6 +29,8 @@ export interface FeedbackReplyItem {
 }
 
 export interface FeedbackItem {
+  /** Written by the client, and new to this member when the page loaded. */
+  isNew?: boolean;
   id: string;
   assetVersionId?: string;
   authorName: string;
@@ -95,6 +99,12 @@ export interface AssetLightboxModalProps {
   onDeleteReply?: (feedbackId: string, replyId: string) => Promise<void> | void;
   onEditFeedback?: (feedbackId: string, newText: string) => Promise<void> | void;
   onEditReply?: (feedbackId: string, replyId: string, newText: string) => Promise<void> | void;
+  /** Opens on this note: its version, its moment in the video, and its place in the list. */
+  focusFeedbackId?: string | null;
+  /** Notes and replies already seen; those flagged `isNew` and not in here are marked. */
+  seenNoteIds?: ReadonlySet<string>;
+  /** The notes of a version came into view, with the new ones among them. */
+  onNotesSeen?: (assetVersionId: string, newIds: string[], through: string) => void;
   /** New notes and replies are only shown, never saved (a visitor in the demo room). */
   keepFeedbackLocal?: boolean;
 

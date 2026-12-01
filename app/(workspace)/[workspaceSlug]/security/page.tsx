@@ -1,5 +1,6 @@
 "use client";
 
+import { useWorkspaceRole } from "@/components/providers/workspace-role-provider";
 import { useState, useEffect } from "react";
 import { useParams } from "next/navigation";
 import {
@@ -68,6 +69,7 @@ const EXPIRATION_OPTIONS = [
 ];
 
 export default function SecurityPage() {
+  const { canAdmin } = useWorkspaceRole();
   const params = useParams();
   const workspaceSlug = (params?.workspaceSlug as string) || "studio";
   const supabase = createClient();
@@ -409,7 +411,7 @@ export default function SecurityPage() {
                 <button
                   key={opt.label}
                   type="button"
-                  disabled={isSavingExpiration}
+                  disabled={isSavingExpiration || !canAdmin}
                   onClick={() => handleSelectExpiration(opt.value)}
                   title={isLocked ? "Needs a higher plan" : undefined}
                   className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer inline-flex items-center gap-1.5 ${
@@ -430,7 +432,9 @@ export default function SecurityPage() {
             </TypographyMuted>
           )}
           <TypographyMuted className="text-[11px] text-muted-foreground mt-2.5 block">
-            You can change a link&apos;s expiry in its Share dialog.
+            {canAdmin
+              ? "You can change a link's expiry in its Share dialog."
+              : "Only workspace owners and admins can change this."}
             {!canExtendExpiry && (
               <>
                 {" "}Links longer than 30 days, or that never expire, need a higher plan.{" "}

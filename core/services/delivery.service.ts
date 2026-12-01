@@ -265,6 +265,19 @@ export class DeliveryService {
     };
   }
 
+  /** One file of the delivery with its versions and comments. null when it isn't in it, or is in Trash. */
+  async getDeliveryAsset(
+    delivery: Pick<Delivery, "id" | "workspaceId">,
+    assetId: string
+  ): Promise<DeliveryWithDetails["assets"][number] | null> {
+    const asset = await this.assetRepo.findById(assetId);
+    if (!asset || asset.deliveryId !== delivery.id || asset.workspaceId !== delivery.workspaceId || asset.isArchived) {
+      return null;
+    }
+    const [enriched] = await this.withVersionsAndFeedback([asset]);
+    return enriched ?? null;
+  }
+
   /**
    * The files with their versions (newest first), active version and comments, in two round trips
    * however many files there are: every version of the files, then every comment on those versions.

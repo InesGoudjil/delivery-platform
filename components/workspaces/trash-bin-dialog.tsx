@@ -1,5 +1,6 @@
 "use client";
 
+import { useWorkspaceRole } from "@/components/providers/workspace-role-provider";
 import React, { useState, useEffect, useCallback } from "react";
 import Image from "next/image";
 import {
@@ -64,6 +65,7 @@ export function TrashBinDialog({
   onItemRestored,
   onItemPermanentlyDeleted,
 }: TrashBinDialogProps) {
+  const { canEdit, canAdmin } = useWorkspaceRole();
   const [assets, setAssets] = useState<TrashedAsset[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [restoringId, setRestoringId] = useState<string | null>(null);
@@ -180,7 +182,7 @@ export function TrashBinDialog({
         }
         description="Items in trash are automatically purged after 30 days."
         headerExtra={
-          assets.length > 0 ? (
+          canAdmin && assets.length > 0 ? (
             <UniversalDialogAction
               intent="danger"
               size="sm"
@@ -291,6 +293,7 @@ export function TrashBinDialog({
 
                     {/* Actions */}
                     <div className="flex items-center gap-2 shrink-0">
+                      {canEdit && (
                       <Button
                         type="button"
                         variant="ghost"
@@ -307,7 +310,9 @@ export function TrashBinDialog({
                         )}
                         <TypographySpan className="hidden sm:inline">Restore</TypographySpan>
                       </Button>
+                      )}
 
+                      {canAdmin && (
                       <Button
                         type="button"
                         variant="ghost"
@@ -319,6 +324,7 @@ export function TrashBinDialog({
                         <Trash2 className="size-3.5" />
                         <TypographySpan className="hidden sm:inline">Purge</TypographySpan>
                       </Button>
+                      )}
                     </div>
                   </div>
                 );

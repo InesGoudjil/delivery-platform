@@ -12,6 +12,7 @@ import {
   resolvePricingPlans,
   type PricingPlanItem,
 } from "@/components/landing/PricingSection";
+import { TestimonialSection } from "@/components/landing/TestimonialSection";
 import { SiloSection } from "@/components/landing/SiloSection";
 import { PartnershipSection } from "@/components/landing/PartnershipSection";
 import { FaqSection } from "@/components/landing/FaqSection";
@@ -48,9 +49,11 @@ export default function LandingPage({
   const [showWaitlistModal, setShowWaitlistModal] = useState(Boolean(referralCode));
   const [loadingPlanSlug, setLoadingPlanSlug] = useState<string | null>(null);
   const pricingPlans = resolvePricingPlans(plans);
-  const siloPlanNames = groupPlanTiers(pricingPlans)
-    .filter((tier) => tier.monthly.features?.silo_archive)
-    .map((tier) => tier.monthly.name);
+  const planNamesWith = (...flags: string[]) =>
+    groupPlanTiers(pricingPlans)
+      .filter((tier) => flags.every((flag) => tier.monthly.features?.[flag]))
+      .map((tier) => tier.monthly.name);
+  const brandingPlanNames = planNamesWith("branding", "white_label");
 
   // Signed-in visitors go to their workspace: /signup would only send them back here.
   const startHref = user
@@ -140,18 +143,13 @@ export default function LandingPage({
       <AmbientBackground variant="subtle" showNoise={false} />
 
       {/* 1. Header Navigation Bar */}
-      <div className="relative z-10">
-        <HeaderSection
-          user={user}
-          workspace={workspace}
-          demoHref={demoHref}
-        />
-      </div>
+      {/* A direct child of the page: a wrapper of its own height would stop it from sticking. */}
+      <HeaderSection user={user} workspace={workspace} demoHref={demoHref} />
 
       {/* Main Landing Page Content Container. --section-gap is the one space between any two
           blocks: between sections, between the blocks inside Features, Pricing and Partnership,
           and above the footer. Sections add no vertical padding of their own. */}
-      <main className="w-full px-4 sm:px-6 lg:px-8 relative z-10 [--section-gap:5rem] sm:[--section-gap:6rem] lg:[--section-gap:7rem] space-y-(--section-gap) pb-(--section-gap)">
+      <main className="mx-auto w-full max-w-[84rem] px-4 sm:px-6 lg:px-8 relative z-10 [--section-gap:5rem] sm:[--section-gap:6rem] lg:[--section-gap:7rem] space-y-(--section-gap) pb-(--section-gap)">
         {/* 2. Hero Section */}
         <HeroSection
           demoHref={demoHref}
@@ -159,12 +157,19 @@ export default function LandingPage({
         />
 
         {/* 3. Features Section (6-Card Grid & Feature Spotlights 01, 02, 03, Client Experience) */}
-        <FeaturesSection demoHref={demoHref} />
+        <FeaturesSection
+          demoHref={demoHref}
+          brandingPlanNames={brandingPlanNames}
+          passwordPlanNames={planNamesWith("password_protected")}
+        />
 
         {/* 4. How It Works Section */}
         {/* <WorkflowSection /> */}
 
-        {/* 5. Pricing Section (Testimonial Quote + Dynamic Plan Grid + Compare Packages Matrix) */}
+        {/* Its own section, so the #pricing link lands on the pricing */}
+        <TestimonialSection />
+
+        {/* 5. Pricing Section (Dynamic Plan Grid + Compare Packages Matrix) */}
         <PricingSection
           plans={pricingPlans}
           onSelectPlan={handleSelectPlan}
@@ -172,13 +177,13 @@ export default function LandingPage({
         />
 
         {/* 6. The Silo Secure Archive Section */}
-        <SiloSection planNames={siloPlanNames} />
+        <SiloSection planNames={planNamesWith("silo_archive")} />
 
         {/* 7. Partnership Section & Application Form */}
         <PartnershipSection />
 
         {/* 8. FAQ Section */}
-        <FaqSection />
+        <FaqSection brandingPlanNames={brandingPlanNames} />
 
         {/* 9. Call To Action Banner */}
         <CtaSection startHref={startHref} />

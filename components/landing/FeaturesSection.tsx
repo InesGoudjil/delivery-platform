@@ -10,11 +10,11 @@ import {
   Lock,
   Pencil,
   Check,
-  Play,
   Film,
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
+import { joinPlanNames } from "@/lib/billing/plan-copy";
 import { WorkflowSection } from "./WorkflowSection";
 import { AppImage } from "@/components/ui/app-image";
 import { AspectRatio } from "@/components/ui/aspect-ratio";
@@ -25,7 +25,6 @@ import {
   CardContent,
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Switch } from "@/components/ui/switch";
 import { Avatar, AvatarFallback, AvatarImage, AvatarGroup, AvatarBadge } from "@/components/ui/avatar";
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "@/components/ui/tooltip";
 import {
@@ -54,7 +53,10 @@ const IMG_CAR = "/images/img-car.webp";
 const IMG_HERO = "/images/posts/IG-Posts-16.webp";
 const IMG_MEETING = "/images/img-meeting.webp";
 
-const GRID_FEATURES = [
+/** " On 35mm & 70mm." after a feature that only some plans have. */
+const onPlans = (names: string[]) => (names.length > 0 ? ` On ${joinPlanNames(names)}.` : "");
+
+const gridFeatures = (brandingPlanNames: string[], passwordPlanNames: string[]) => [
   {
     icon: ImageIcon,
     title: "A portfolio that sells",
@@ -77,12 +79,12 @@ const GRID_FEATURES = [
     icon: Lock,
     title: "Password-protected links",
     description:
-      "Lock any delivery behind a password — only the people you choose can open it.",
+      `Lock any delivery behind a password — only the people you choose can open it.${onPlans(passwordPlanNames)}`,
   },
   {
     icon: Pencil,
     title: "Custom branding",
-    description: "Your logo, your colours. Clients see your studio — not ours.",
+    description: `Your logo, your colours. Clients see your studio — not ours.${onPlans(brandingPlanNames)}`,
   },
   {
     icon: Check,
@@ -94,9 +96,13 @@ const GRID_FEATURES = [
 interface FeaturesSectionProps {
   /** The demo room (/demo) while it's on: the client experience block links to it. */
   demoHref?: string;
+  /** The plans with the studio's own branding and none of ours, from their features. */
+  brandingPlanNames?: string[];
+  /** The plans with password-protected links, from their features. */
+  passwordPlanNames?: string[];
 }
 
-export function FeaturesSection({ demoHref }: FeaturesSectionProps) {
+export function FeaturesSection({ demoHref, brandingPlanNames = [], passwordPlanNames = [] }: FeaturesSectionProps) {
   return (
     <TooltipProvider delay={150}>
       <section id="features" className="space-y-(--section-gap)">
@@ -122,7 +128,7 @@ export function FeaturesSection({ demoHref }: FeaturesSectionProps) {
           {/* Small spacing from header block to content */}
           <div className="mt-10 sm:mt-12">
             <StaggerContainer className="grid grid-cols-1 md:grid-cols-3 gap-6 text-left" staggerDelay={0.08}>
-              {GRID_FEATURES.map((item, index) => {
+              {gridFeatures(brandingPlanNames, passwordPlanNames).map((item, index) => {
                 const Icon = item.icon;
                 return (
                   <StaggerItem key={index}>
@@ -176,34 +182,23 @@ export function FeaturesSection({ demoHref }: FeaturesSectionProps) {
                   { img: IMG_CAR, title: "Supercar Commercial" },
                   { img: IMG_FASHION, title: "Fashion Campaign" },
                 ].map((item, idx) => (
-                  <TiltCard key={idx} tiltIntensity={4} glareIntensity={0.12}>
-                    <div className="group relative rounded-xl overflow-hidden bg-black border border-white/10 cursor-pointer">
-                      <AspectRatio ratio={16 / 9} className="w-full">
-                        <AppImage
-                          src={item.img}
-                          alt={item.title}
-                          // Local file: resized and converted by /_next/image. Two per row in a 7/12 column.
-                          unoptimized={false}
-                          sizes="(max-width: 1024px) 50vw, 30vw"
-                          fallbackIcon="film"
-                          containerClassName="size-full"
-                          className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105 opacity-85"
-                        />
-                      </AspectRatio>
-                      <div className="absolute inset-0 bg-black/20 flex items-center justify-center pointer-events-none">
-                        <Tooltip>
-                          <TooltipTrigger
-                            render={
-                              <div className="size-10 rounded-full bg-black/60 border border-white/30 backdrop-blur-md flex items-center justify-center group-hover:scale-110 group-hover:bg-primary transition-all pointer-events-auto">
-                                <Play className="size-4 fill-current text-white ml-0.5" />
-                              </div>
-                            }
-                          />
-                          <TooltipContent>Play {item.title}</TooltipContent>
-                        </Tooltip>
-                      </div>
-                    </div>
-                  </TiltCard>
+                  <div key={idx} className="relative rounded-xl overflow-hidden bg-black border border-white/10">
+                    <AspectRatio ratio={16 / 9} className="w-full">
+                      <AppImage
+                        src={item.img}
+                        alt=""
+                        // Local file: resized and converted by /_next/image. Two per row in a 7/12 column.
+                        unoptimized={false}
+                        sizes="(max-width: 1024px) 50vw, 30vw"
+                        fallbackIcon="film"
+                        containerClassName="size-full"
+                        className="w-full h-full object-cover"
+                      />
+                    </AspectRatio>
+                    <p className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 to-transparent px-3 pt-8 pb-2 text-xs sm:text-sm font-semibold text-white">
+                      {item.title}
+                    </p>
+                  </div>
                 ))}
               </div>
             </Card>
@@ -226,12 +221,6 @@ export function FeaturesSection({ demoHref }: FeaturesSectionProps) {
                     className="w-full h-full object-cover opacity-80"
                   />
                 </AspectRatio>
-
-                <div className="absolute inset-0 bg-black/30 flex items-center justify-center pointer-events-none">
-                  <div className="size-14 rounded-full bg-black/60 border border-white/30 backdrop-blur-md flex items-center justify-center">
-                    <Play className="size-6 fill-current text-white ml-0.5" />
-                  </div>
-                </div>
 
                 <div className="absolute bottom-4 right-4">
                   <Badge variant="sage" className="backdrop-blur-md px-3.5 py-1 text-xs font-bold gap-1.5 shadow-lg">
@@ -325,13 +314,7 @@ export function FeaturesSection({ demoHref }: FeaturesSectionProps) {
                   <p className="text-sm font-medium text-zinc-200">
                     Your final cut is ready 🎬
                   </p>
-                  <a
-                    href="#"
-                    onClick={(e) => e.preventDefault()}
-                    className="text-xs  text-primary hover:underline block"
-                  >
-                    cinespace.pro/aisha-omar
-                  </a>
+                  <p className="text-xs text-[#ff8a45]">cinespace.pro/aisha-omar</p>
                 </div>
 
                 {/* Password Protection Toggle Mockup */}
@@ -340,7 +323,7 @@ export function FeaturesSection({ demoHref }: FeaturesSectionProps) {
                     <ShieldCheck className="size-4 text-[#86b98f]" />
                     <span>PIN / Password Protected</span>
                   </div>
-                  <Switch checked disabled className="data-[state=checked]:bg-[#86b98f]" />
+                  <span className="text-xs font-semibold text-[#86b98f]">On</span>
                 </div>
 
                 <div className="flex items-center gap-1.5 text-xs text-[#86b98f] pl-1 font-medium">
@@ -363,7 +346,7 @@ export function FeaturesSection({ demoHref }: FeaturesSectionProps) {
                 A SCREENING ROOM WITH YOUR NAME ON IT.
               </TypographyH2>
               <TypographyLead className="text-base sm:text-lg text-[#aeaeb4] leading-relaxed">
-                Clients get a clean, branded page — versions side by side,
+                Clients get a clean, branded page — every version,
                 comments in one place, and a single tap to approve. No clutter, no
                 confusion.
               </TypographyLead>

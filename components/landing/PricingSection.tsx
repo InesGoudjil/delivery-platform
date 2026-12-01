@@ -104,14 +104,6 @@ export function PricingSection({
 
   return (
     <section id="pricing" className="space-y-(--section-gap) text-center">
-      {/* 1. Testimonial Quote Banner */}
-      <ScrollReveal className="max-w-4xl mx-auto space-y-3">
-        <h2 className="text-2xl sm:text-4xl font-extrabold text-white leading-tight uppercase font-display">
-          &ldquo;CINESPACE REPLACED THREE TOOLS. MY CLIENTS APPROVE FASTER, AND EVERY PAGE LOOKS LIKE IT CAME FROM A REAL STUDIO.&rdquo;
-        </h2>
-        <p className="text-sm text-[#aeaeb4] font-medium">— A filmmaker in Dubai</p>
-      </ScrollReveal>
-
       {/* 2. Pricing Header */}
       <ScrollReveal className="text-center">
         <div className="space-y-3 max-w-2xl mx-auto">
@@ -121,7 +113,7 @@ export function PricingSection({
             </span>
           </div>
           <h2 className="text-3xl sm:text-5xl lg:text-6xl font-black text-white tracking-tight font-display uppercase">
-            PAY AS YOU GO
+            SIMPLE PRICING
           </h2>
           <p className="text-sm sm:text-base text-[#aeaeb4] max-w-xl mx-auto leading-relaxed">
             Priced in USD · free to start · cancel anytime.
@@ -205,16 +197,17 @@ export function PricingSection({
           return (
             <StaggerItem key={tier.tier}>
               <motion.div
-                className={`card relative rounded-[28px] border p-8 flex flex-col justify-between h-full transition-all duration-300 ${
+                className={`relative rounded-[28px] border p-8 flex flex-col justify-between h-full transition-all duration-300 ${
                   isPopular
-                    ? "border-primary bg-gradient-to-b from-primary/20 via-[#121217] to-[#121217] shadow-2xl ring-1 ring-primary/40"
-                    : "border-white/10 bg-[#121217] shadow-xl hover:border-white/20"
+                    ? // Not .card: its glass background and border would cover these.
+                      "border-primary bg-gradient-to-b from-primary/20 via-[#121217] to-[#121217] shadow-2xl ring-1 ring-primary/40"
+                    : "card border-white/10 bg-[#121217] shadow-xl hover:border-white/20"
                 }`}
                 whileHover={{ y: -6, transition: { duration: 0.2 } }}
               >
                 {isPopular && (
                   <span className="absolute -top-3.5 left-1/2 -translate-x-1/2 rounded-full bg-primary px-4 py-1 text-[10px] font-extrabold uppercase tracking-widest text-primary-foreground shadow-md">
-                    MOST POPULAR
+                    RECOMMENDED
                   </span>
                 )}
 
@@ -304,15 +297,24 @@ export function PricingSection({
 
         {/* Small spacing from header block to table */}
         <div className="mt-10 sm:mt-12">
-          <div className="overflow-x-auto rounded-[24px] border border-white/10 bg-[#121217]">
-          <table className="w-full text-left text-xs">
+          <p className="mb-3 text-sm text-[#aeaeb4] md:hidden">Swipe sideways to see every plan.</p>
+          <div
+            role="region"
+            aria-label="Plan comparison"
+            tabIndex={0}
+            className="overflow-x-auto rounded-[24px] border border-white/10 bg-[#121217]"
+          >
+          <table className="w-full min-w-[40rem] text-left text-xs">
             <thead>
               <tr className="border-b border-white/10 text-white font-bold">
-                <th className="p-4 sm:p-6 w-1/3"></th>
+                <th scope="col" className="sticky left-0 z-10 w-32 bg-[#121217] p-4 sm:w-1/3 sm:p-6">
+                  <span className="sr-only">Feature</span>
+                </th>
                 {tiers.map((tier) => (
                   <th
                     key={tier.tier}
-                    className={`p-4 sm:p-6 ${tier.tier === POPULAR_TIER ? "bg-primary/20 text-primary" : ""}`}
+                    scope="col"
+                    className={`p-4 sm:p-6 ${tier.tier === POPULAR_TIER ? "bg-primary/20 text-white" : ""}`}
                   >
                     {tier.monthly.name}
                   </th>
@@ -322,10 +324,10 @@ export function PricingSection({
             <tbody className="divide-y divide-white/5 text-[#aeaeb4]">
               {matrixRows.map((row) => (
                 <tr key={row.name} className="hover:bg-white/[0.02]">
-                  <td className="p-4 sm:p-6 font-medium text-white">
+                  <th scope="row" className="sticky left-0 z-10 w-32 bg-[#121217] p-4 font-medium text-white shadow-[1px_0_0_rgba(255,255,255,0.1)] sm:w-1/3 sm:p-6 sm:shadow-none">
                     {row.name}
                     {row.hint && <Hint label={row.name} text={row.hint} />}
-                  </td>
+                  </th>
                   {row.values.map((value, i) => {
                     const popular = tiers[i].tier === POPULAR_TIER;
                     return (

@@ -1,5 +1,6 @@
 "use client";
 
+import { useWorkspaceRole } from "@/components/providers/workspace-role-provider";
 import React from "react";
 import { Plus } from "lucide-react";
 import { useOptionalEntitlements } from "@/components/providers/entitlements-provider";
@@ -28,6 +29,7 @@ export function DeliveriesHeader({
   activeCount = 0,
 }: DeliveriesHeaderProps) {
   const { setShowNewDeliveryModal } = useModals();
+  const { canEdit } = useWorkspaceRole();
 
   const entitlements = useOptionalEntitlements();
   const clientLinksLimit = entitlements?.limits.clientLinksMax ?? features?.client_links ?? 1;
@@ -53,12 +55,14 @@ export function DeliveriesHeader({
             {activeCount} / {clientLinksLimit} active rooms
           </TypographySpan>
         )}
+        {canEdit && (
         <Button
           onClick={() => setShowNewDeliveryModal(true)}
           className="bg-primary hover:bg-primary/90 text-black font-bold text-xs px-5 py-2.5 h-auto rounded-full shadow-md flex items-center gap-2 cursor-pointer"
         >
           <Plus className="size-4" /> New Delivery Room
         </Button>
+        )}
       </div>
     </div>
   );

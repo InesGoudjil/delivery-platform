@@ -24,6 +24,11 @@ export interface WorkspaceInvitation {
   updatedAt: string;
 }
 
+/** An invitation just created or sent again, and whether its email went out. */
+export interface SentInvitation extends WorkspaceInvitation {
+  emailSent: boolean;
+}
+
 export interface EnrichedWorkspaceMember extends WorkspaceMember {
   name: string;
   email?: string | null;

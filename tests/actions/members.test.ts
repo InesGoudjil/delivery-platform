@@ -1,10 +1,12 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import * as upstashModule from "@/lib/upstash";
 import * as serverModule from "@/core/server";
 import {
   acceptWorkspaceInvitationAction,
   getWorkspaceMembersDataAction,
   inviteWorkspaceMemberAction,
   removeWorkspaceMemberAction,
+  resendWorkspaceInvitationAction,
   revokeWorkspaceInvitationAction,
   updateWorkspaceMemberRoleAction,
 } from "@/app/actions/members";
@@ -107,6 +109,7 @@ describe("app/actions/members", () => {
     invitationRepo = {
       create: vi.fn(),
       delete: vi.fn(),
+      expireOverdue: vi.fn(async () => undefined),
       findById: vi.fn(async (id: string) => invitations.find((i) => i.id === id) ?? null),
       findByToken: vi.fn(async (token: string) => {
         const found = invitations.find((i) => i.token === token);
@@ -141,6 +144,7 @@ describe("app/actions/members", () => {
       workspace: {
         getWorkspaceBySlug: vi.fn(async (slug: string) => (slug === workspace.slug ? workspace : null)),
         getWorkspaceById: vi.fn(async (id: string) => (id === workspace.id ? workspace : null)),
+        getUserWorkspaces: vi.fn(async () => [workspace, { id: "ws_own", ownerId: "user_viewer", slug: "own", storageUsedBytes: 0 }]),
       },
       member,
     } as any);
@@ -302,7 +306,7 @@ describe("app/actions/members", () => {
     it("lets a member leave", async () => {
       signIn("user_viewer");
 
-      await expect(removeWorkspaceMemberAction("acme", "user_viewer")).resolves.toEqual({ success: true });
+      await expect(removeWorkspaceMemberAction("acme", "user_viewer")).resolves.toEqual({ success: true, data: { redirectTo: "/own" } });
       expect(rows.some((r) => r.userId === "user_viewer")).toBe(false);
     });
 
@@ -352,5 +356,38 @@ describe("app/actions/members", () => {
       expect(res.success).toBe(false);
       expect(invitations[0].status).toBe("pending");
     });
+  });
+
+  describe("a suspended workspace", () => {
+    const suspend = () => void ((workspace as any).suspendedAt = "2026-01-01T00:00:00.000Z");
+    afterEach(() => void delete (workspace as any).suspendedAt);
+
+    it("keeps its team: nobody is removed or emailed again", async () => {
+      suspend();
+      signIn("user_admin");
+      expect((await removeWorkspaceMemberAction("acme", "user_editor")).error).toMatch(/suspended/);
+      expect((await resendWorkspaceInvitationAction("acme", "inv_1")).error).toMatch(/suspended/);
+      expect(memberRepo.removeMember).not.toHaveBeenCalled();
+    });
+
+    it("lets people leave", async () => {
+      suspend();
+      signIn("user_editor");
+      expect((await removeWorkspaceMemberAction("acme", "user_editor")).success).toBe(true);
+    });
+  });
+
+  it("stops someone emailing the same address over and over", async () => {
+    signIn("user_owner");
+    const limit = vi.spyOn(upstashModule, "checkRateLimit").mockResolvedValue({ success: false, error: "Too many" } as any);
+    expect(await inviteWorkspaceMemberAction("acme", "x@studio.com", "editor")).toEqual({ success: false, error: "Too many" });
+    expect(await resendWorkspaceInvitationAction("acme", "inv_1")).toEqual({ success: false, error: "Too many" });
+    expect(invitationRepo.create).not.toHaveBeenCalled();
+    limit.mockRestore();
+  });
+
+  it("doesn't let editors send invitations again", async () => {
+    signIn("user_editor");
+    expect((await resendWorkspaceInvitationAction("acme", "inv_1")).error).toMatch(/Permission denied/);
   });
 });

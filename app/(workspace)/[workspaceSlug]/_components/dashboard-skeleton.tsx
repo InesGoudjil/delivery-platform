@@ -16,10 +16,10 @@ export function DashboardBodySkeleton() {
         ))}
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="lg:col-span-2 glass-card rounded-2xl p-5 space-y-4">
-          <Skeleton className="h-5 w-44 rounded-lg" />
+        <div className="lg:col-span-2 glass-card rounded-2xl p-5">
+          <Skeleton className="h-5 w-44 rounded-lg mb-4" />
           {[1, 2, 3].map((i) => (
-            <div key={i} className="flex items-center gap-3">
+            <div key={i} className="flex min-h-16 items-center gap-3 py-3">
               <Skeleton className="size-8 rounded-lg" />
               <div className="flex-1 space-y-1.5">
                 <Skeleton className="h-3.5 w-1/2 rounded" />

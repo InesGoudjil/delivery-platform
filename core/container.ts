@@ -190,7 +190,7 @@ export function createCoreServices(
   const assetRepo = timed("asset", new SupabaseAssetRepository(supabase));
   const assetVersionRepo = timed("assetVersion", new SupabaseAssetVersionRepository(supabase));
   const feedbackRepo = timed("feedback", new SupabaseFeedbackRepository(supabase));
-  const notificationRepo = timed("notification", new SupabaseNotificationLogRepository(supabase));
+  const notificationRepo = timed("notification", new SupabaseNotificationLogRepository(supabase, systemClient));
   const invoiceRepo = timed("invoice", new SupabaseInvoiceRepository(systemClient));
   const waitlistRepo = timed("waitlist", new SupabaseWaitlistRepository(systemClient));
   const inquiryRepo = timed("inquiry", new SupabaseInquiryRepository(systemClient));
@@ -250,7 +250,9 @@ export function createCoreServices(
     notificationService,
     systemWorkspaceMemberRepo,
     subscriptionService,
-    authEmailLookup
+    authEmailLookup,
+    timed("workspace", new SupabaseWorkspaceRepository(systemClient)),
+    timed("userProfile", new SupabaseUserProfileRepository(systemClient))
   );
   const clientService = new ClientService(clientRepo);
   const portfolioService = new PortfolioService(
