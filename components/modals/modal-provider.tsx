@@ -1,5 +1,6 @@
 "use client";
 
+import { useWorkspaceRole } from "@/components/providers/workspace-role-provider";
 import React, {
   createContext,
   useContext,
@@ -83,6 +84,7 @@ export function ModalProvider({
   workspace?: ModalWorkspace;
 }) {
   const router = useRouter();
+  const { canEdit } = useWorkspaceRole();
 
   const [showTrashModal, setShowTrashModal] = useState(false);
   const [showNewDeliveryModal, setShowNewDeliveryModal] = useState(false);
@@ -161,7 +163,7 @@ export function ModalProvider({
 
       {/* Global New Delivery Modal */}
       <NewDeliveryModal
-        isOpen={showNewDeliveryModal}
+        isOpen={canEdit && showNewDeliveryModal}
         onOpenChange={handleNewDeliveryOpenChange}
         workspace={workspace}
       />

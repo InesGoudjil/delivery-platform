@@ -20,6 +20,7 @@ import {
 } from '@/lib/validations/auth';
 import { signOutCurrentSession, trackUserSession } from '@/lib/session-manager';
 import { safeReturnPath } from '@/lib/security/return-path';
+import { chooseHomeWorkspace, lastWorkspaceSlug } from '@/lib/workspaces/home-workspace';
 import { TERMS_VERSION } from '@/lib/legal/terms';
 import { getClientIp, RATELIMIT_POLICIES } from '@/lib/upstash';
 import {
@@ -117,9 +118,8 @@ export async function resetPasswordAction(
     let workspaceSlug = 'studio';
     if (user) {
       const userWorkspaces = await services.workspace.getUserWorkspaces(user.id);
-      if (userWorkspaces.length > 0) {
-        workspaceSlug = userWorkspaces[0].slug;
-      }
+      const cookie = (await headers()).get('cookie');
+      workspaceSlug = chooseHomeWorkspace(userWorkspaces, user.id, lastWorkspaceSlug(cookie))?.slug ?? workspaceSlug;
     }
 
     revalidatePath('/', 'layout');

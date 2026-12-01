@@ -73,6 +73,8 @@ function inMemoryInvitations(rows: WorkspaceInvitation[]) {
       return { ...row };
     }),
     delete: vi.fn(),
+    expireOverdue: vi.fn(async () => undefined),
+    extend: vi.fn(),
   };
   return { repo, table };
 }
@@ -146,6 +148,7 @@ describe("core/services/MemberService", () => {
       findByToken: vi.fn().mockResolvedValue(null),
       updateStatus: vi.fn().mockResolvedValue(undefined),
       claimPendingByToken: vi.fn().mockResolvedValue(null),
+      expireOverdue: vi.fn().mockResolvedValue(undefined),
     };
 
     featuresRepo = {

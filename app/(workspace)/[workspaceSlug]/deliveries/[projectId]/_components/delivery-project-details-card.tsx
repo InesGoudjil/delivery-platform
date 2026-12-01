@@ -1,5 +1,6 @@
 "use client";
 
+import { useWorkspaceRole } from "@/components/providers/workspace-role-provider";
 import { useState } from "react";
 import { Mail, Phone, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -44,6 +45,7 @@ export function DeliveryProjectDetailsCard({
   onSaved,
   triggerToast,
 }: DeliveryProjectDetailsCardProps) {
+  const { canEdit } = useWorkspaceRole();
   const [title, setTitle] = useState(initialTitle);
   const [clientName, setClientName] = useState(initialClientName);
   const [clientEmail, setClientEmail] = useState(initialClientEmail || "");
@@ -85,6 +87,7 @@ export function DeliveryProjectDetailsCard({
             Configure key information for this client review room
           </TypographyMuted>
         </div>
+        {canEdit && (
         <CardAction>
           <Button
             onClick={handleSave}
@@ -95,6 +98,7 @@ export function DeliveryProjectDetailsCard({
             {isSaving ? "Saving..." : "Save Changes"}
           </Button>
         </CardAction>
+        )}
       </CardHeader>
 
       <CardContent className="space-y-5 pt-5">
@@ -103,6 +107,7 @@ export function DeliveryProjectDetailsCard({
             Title
           </FieldLabel>
           <Input
+            readOnly={!canEdit}
             id="project-title"
             type="text"
             value={title}
@@ -123,6 +128,7 @@ export function DeliveryProjectDetailsCard({
                 <TypographySpan>Client / Brand</TypographySpan>
               </FieldLabel>
               <Input
+            readOnly={!canEdit}
                 id="project-client"
                 type="text"
                 placeholder="e.g. Lost in Tokyo Group"
@@ -141,6 +147,7 @@ export function DeliveryProjectDetailsCard({
                 <TypographySpan className="text-[10px] text-muted-foreground/60">Optional</TypographySpan>
               </FieldLabel>
               <Input
+            readOnly={!canEdit}
                 id="project-client-email"
                 type="email"
                 placeholder="client@example.com"
@@ -159,6 +166,7 @@ export function DeliveryProjectDetailsCard({
                 <TypographySpan className="text-[10px] text-muted-foreground/60">Optional</TypographySpan>
               </FieldLabel>
               <Input
+            readOnly={!canEdit}
                 id="project-client-phone"
                 type="tel"
                 placeholder="+1 555 123 4567"
@@ -175,6 +183,7 @@ export function DeliveryProjectDetailsCard({
             Description (shows on your public page)
           </FieldLabel>
           <textarea
+            readOnly={!canEdit}
             id="project-desc"
             rows={3}
             value={description}

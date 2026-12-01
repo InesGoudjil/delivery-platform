@@ -31,7 +31,7 @@ export default async function MembersPage({
 
   const [seatStats, members, pendingInvitations] = await Promise.all([
     services.member.getWorkspaceSeatStats(workspace.id),
-    services.member.listMembers(workspace.id),
+    services.member.listMembers(workspace.id, { withEmails: true }),
     // Invitations carry their join tokens: owners and admins only, empty for everyone else.
     services.member.listPendingInvitations(workspace.id, user.id),
   ]);

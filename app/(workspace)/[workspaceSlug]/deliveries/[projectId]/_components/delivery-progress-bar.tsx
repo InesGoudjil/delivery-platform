@@ -12,6 +12,7 @@ interface DeliveryProgressBarProps {
   onApproveCut: () => void;
   onUnapproveCut?: () => void;
   onToggleUploader: () => void;
+  canEdit?: boolean;
 }
 
 export function DeliveryProgressBar({
@@ -21,6 +22,7 @@ export function DeliveryProgressBar({
   onApproveCut,
   onUnapproveCut,
   onToggleUploader,
+  canEdit = true,
 }: DeliveryProgressBarProps) {
   const percentage = totalAssetsCount > 0 ? Math.round((approvedCount / totalAssetsCount) * 100) : 0;
 
@@ -42,6 +44,7 @@ export function DeliveryProgressBar({
         </div>
       </CardContent>
 
+      {canEdit && (
       <CardAction className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0 w-full sm:w-auto self-auto">
         {/* MARK APPROVED / UNAPPROVE CUT Button */}
         {projectStatus !== "approved" ? (
@@ -77,6 +80,7 @@ export function DeliveryProgressBar({
           <TypographySpan variant="kicker" className="font-extrabold text-xs text-primary-foreground">UPLOAD ASSET</TypographySpan>
         </Button>
       </CardAction>
+      )}
     </Card>
   );
 }

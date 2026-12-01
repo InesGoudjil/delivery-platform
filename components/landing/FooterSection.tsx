@@ -34,10 +34,19 @@ const YoutubeIcon = () => (
   </svg>
 );
 
+/** An account without an address isn't shown. */
+const SOCIALS = [
+  { label: "Instagram", icon: InstagramIcon, href: "" },
+  { label: "TikTok", icon: TikTokIcon, href: "" },
+  { label: "Facebook", icon: FacebookIcon, href: "" },
+  { label: "X", icon: XIcon, href: "" },
+  { label: "YouTube", icon: YoutubeIcon, href: "" },
+].filter((social) => social.href);
+
 export function FooterSection() {
   return (
     <footer className="w-full border-t border-white/10 bg-[#070709] pt-16 pb-12 text-left">
-      <div className="w-full px-4 sm:px-6 lg:px-8 space-y-12">
+      <div className="mx-auto w-full max-w-[84rem] px-4 sm:px-6 lg:px-8 space-y-12">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12">
           {/* Left Column: Logo, Description & Social Icons */}
           <div className="lg:col-span-6 space-y-6">
@@ -48,26 +57,22 @@ export function FooterSection() {
             </p>
 
             {/* Social Buttons Grid */}
-            <div className="flex items-center gap-3 pt-2">
-              {[
-                { icon: InstagramIcon, href: "#" },
-                { icon: TikTokIcon, href: "#" },
-                { icon: FacebookIcon, href: "#" },
-                { icon: XIcon, href: "#" },
-                { icon: YoutubeIcon, href: "#" },
-              ].map((item, idx) => {
-                const IconComponent = item.icon;
-                return (
+            {SOCIALS.length > 0 && (
+              <div className="flex items-center gap-3 pt-2">
+                {SOCIALS.map(({ label, icon: IconComponent, href }) => (
                   <a
-                    key={idx}
-                    href={item.href}
-                    className="flex size-10 items-center justify-center rounded-xl bg-[#17171d] text-[#aeaeb4] border border-white/10 hover:border-white/30 hover:text-white hover:bg-[#202028] transition-all"
+                    key={label}
+                    href={href}
+                    aria-label={label}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex size-11 items-center justify-center rounded-xl bg-[#17171d] text-[#aeaeb4] border border-white/10 hover:border-white/30 hover:text-white hover:bg-[#202028] transition-all"
                   >
                     <IconComponent />
                   </a>
-                );
-              })}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Right Columns: Product & Company Links */}

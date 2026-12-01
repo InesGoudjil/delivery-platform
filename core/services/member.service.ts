@@ -1,4 +1,4 @@
-import { WorkspaceMember, WorkspaceInvitation, WorkspaceRole, InvitationStatus, EnrichedWorkspaceMember } from '@/core/entities/workspace-member';
+import { WorkspaceMember, WorkspaceInvitation, WorkspaceRole, InvitationStatus, EnrichedWorkspaceMember, SentInvitation } from '@/core/entities/workspace-member';
 import type { Workspace } from '@/core/entities/workspace';
 import { IWorkspaceMemberRepository, IWorkspaceInvitationRepository } from '@/core/repositories/workspace-member.repository';
 import { IWorkspaceFeaturesRepository, IWorkspaceRepository } from '@/core/repositories/workspace.repository';
@@ -6,11 +6,14 @@ import { IUserProfileRepository } from '@/core/repositories/user-profile.reposit
 import { ASSIGNABLE_WORKSPACE_ROLES, type AssignableWorkspaceRole } from '@/lib/validations/members';
 import { NotificationService, type NotificationRecipient } from './notification.service';
 import type { IAuthEmailLookup } from '@/core/repositories/auth-user-email.repository';
-import { SEAT_LIMIT_MESSAGE, planLimitMessage } from '@/lib/plan-limits';
+import { SEAT_LIMIT_MESSAGE, WORKSPACE_CLOSED_MESSAGE, planLimitMessage } from '@/lib/plan-limits';
 import type { SubscriptionService } from './subscription.service';
 import { createScopedLogger } from '@/lib/logger';
 
 const log = createScopedLogger({ service: 'MemberService' });
+
+/** What the invitation email promises ("The invite works for 7 days"), and the column's default. */
+const INVITATION_DAYS = 7;
 
 /** The signed-in user accepting an invitation, as Supabase Auth reports them. */
 export interface InvitationAcceptor {
@@ -108,10 +111,18 @@ export class MemberService {
     private readonly notificationService?: NotificationService,
     private readonly systemMemberRepo?: IWorkspaceMemberRepository,
     private readonly subscriptionService?: SubscriptionService,
-    private readonly authEmails?: IAuthEmailLookup
+    private readonly authEmails?: IAuthEmailLookup,
+    /** Service role: an invitee can't read the workspace they're about to join. */
+    private readonly systemWorkspaceRepo?: IWorkspaceRepository,
+    /** Service role: people can't read each other's profiles. Only for members of a workspace the caller can list. */
+    private readonly systemProfileRepo?: IUserProfileRepository
   ) {}
 
-  async listMembers(workspaceId: string): Promise<EnrichedWorkspaceMember[]> {
+  /**
+   * The team, the owner first and then the longest-standing. Who's listed goes through the caller's
+   * session; names and addresses are then read by the server. `withEmails` is for the Team page.
+   */
+  async listMembers(workspaceId: string, options: { withEmails?: boolean } = {}): Promise<EnrichedWorkspaceMember[]> {
     const rawMembers = await this.memberRepo.listByWorkspaceId(workspaceId);
     const workspace = this.workspaceRepo ? await this.workspaceRepo.findById(workspaceId) : null;
 
@@ -121,15 +132,20 @@ export class MemberService {
       memberList.unshift(ownerMembership(workspace));
     }
 
+    const profiles = this.systemProfileRepo ?? this.userProfileRepo;
+    const emails = options.withEmails
+      ? await this.authEmails?.emailsByUserId(memberList.map((m) => m.userId)).catch(() => undefined)
+      : undefined;
+
     const enriched: EnrichedWorkspaceMember[] = await Promise.all(
       memberList.map(async (m) => {
         let name = 'Team Collaborator';
         let avatarUrl: string | null = null;
-        let email: string | null = null;
+        const email: string | null = emails?.get(m.userId) ?? null;
 
-        if (this.userProfileRepo) {
+        if (profiles) {
           try {
-            const profile = await this.userProfileRepo.findById(m.userId);
+            const profile = await profiles.findById(m.userId);
             if (profile?.fullName) name = profile.fullName;
             if (profile?.avatarUrl) avatarUrl = profile.avatarUrl;
           } catch {
@@ -151,7 +167,11 @@ export class MemberService {
       })
     );
 
-    return enriched;
+    // Postgres returns rows in no particular order, so they'd move after a role change.
+    const rank = (m: EnrichedWorkspaceMember) => (workspace && m.userId === workspace.ownerId ? 0 : 1);
+    return enriched.sort(
+      (a, b) => rank(a) - rank(b) || Date.parse(a.joinedAt) - Date.parse(b.joinedAt) || String(a.id).localeCompare(String(b.id))
+    );
   }
 
   /**
@@ -177,7 +197,7 @@ export class MemberService {
 
   private async firstNameOf(userId: string): Promise<string | null> {
     try {
-      const profile = await this.userProfileRepo?.findById(userId);
+      const profile = await (this.systemProfileRepo ?? this.userProfileRepo)?.findById(userId);
       return profile?.fullName?.trim().split(/\s+/)[0] || null;
     } catch {
       return null;
@@ -265,7 +285,7 @@ export class MemberService {
     email: string,
     role: AssignableWorkspaceRole = 'editor',
     options?: { inviterName?: string; origin?: string }
-  ): Promise<WorkspaceInvitation> {
+  ): Promise<SentInvitation> {
     if (!isAssignableRole(role)) {
       throw new Error('Invitations can only give the admin, editor or viewer role.');
     }
@@ -277,11 +297,19 @@ export class MemberService {
     }
 
     const cleanEmail = normalizeEmail(email);
+    // Already here (the inviter included)? They'd use up a seat and change nothing.
+    const members = await this.listMembers(workspaceId);
+    const emails = await this.authEmails?.emailsByUserId(members.map((m) => m.userId));
+    if (emails && [...emails.values()].some((address) => normalizeEmail(address) === cleanEmail)) {
+      throw new Error(`${cleanEmail} is already a member of this workspace.`);
+    }
+
+    await this.invitationRepo.expireOverdue(workspaceId);
     const stats = await this.getWorkspaceSeatStats(workspaceId);
 
     if (!stats.canInvite) {
       throw new Error(
-        `Your plan allows up to ${stats.maxSeats} team seat(s). You currently have ${stats.activeCount} member(s) and ${stats.pendingCount} pending invite(s). Upgrade to Studio for more seats.`
+        `Your plan allows up to ${stats.maxSeats} team seat(s). You currently have ${stats.activeCount} member(s) and ${stats.pendingCount} pending invite(s). Remove someone, revoke an invitation, or upgrade your plan.`
       );
     }
 
@@ -297,7 +325,49 @@ export class MemberService {
       role,
     });
 
-    if (this.notificationService) {
+    return { ...invitation, emailSent: await this.emailInvitation(invitation, inviterId, options) };
+  }
+
+  /**
+   * Emails a pending invitation again, good for another 7 days. The link stays the same; the person
+   * who first sent it stays the inviter. Call it for owners and admins only.
+   */
+  async resendInvitation(
+    invitationId: string,
+    workspaceId: string,
+    actorId: string,
+    options?: { inviterName?: string; origin?: string }
+  ): Promise<SentInvitation> {
+    const actor = await this.getMember(workspaceId, actorId);
+    if (!managesMembers(actor?.role)) {
+      throw new Error('Permission denied: Only workspace owners and admins can invite team members.');
+    }
+    const invite = await this.findInvitation(invitationId, workspaceId);
+    const renewed = await this.invitationRepo.extend(
+      invite.id,
+      new Date(Date.now() + INVITATION_DAYS * 86_400_000).toISOString()
+    );
+    return { ...renewed, emailSent: await this.emailInvitation(renewed, actorId, options) };
+  }
+
+  /** The invitation, when it belongs to this workspace. */
+  async findInvitation(invitationId: string, workspaceId: string): Promise<WorkspaceInvitation> {
+    const invite = await this.invitationRepo.findById(invitationId);
+    if (!invite || invite.workspaceId !== workspaceId) {
+      throw new Error('Invitation not found in this workspace.');
+    }
+    return invite;
+  }
+
+  /** Whether the email went out. Never throws: the invitation exists, and its link can be copied. */
+  private async emailInvitation(
+    invitation: WorkspaceInvitation,
+    inviterId: string,
+    options?: { inviterName?: string; origin?: string }
+  ): Promise<boolean> {
+    if (!this.notificationService) return false;
+    const { workspaceId, email: recipientEmail, role } = invitation;
+    try {
       let inviterName = options?.inviterName;
       if (!inviterName && this.userProfileRepo) {
         try {
@@ -308,21 +378,20 @@ export class MemberService {
         }
       }
 
-      await this.notificationService
-        .sendMemberInvitationEmail({
-          workspaceId,
-          recipientEmail: cleanEmail,
-          inviterName: inviterName || "A team admin",
-          inviteToken: invitation.token,
-          role,
-          origin: options?.origin,
-        })
-        .catch((err) => {
-          log.error({ err, workspaceId, recipientEmail: cleanEmail }, "Failed to dispatch member invitation email");
-        });
+      const sent = await this.notificationService.sendMemberInvitationEmail({
+        workspaceId,
+        recipientEmail,
+        inviterName: inviterName || "A team admin",
+        inviteToken: invitation.token,
+        role,
+        origin: options?.origin,
+      });
+      if (!sent.success) log.error({ error: sent.error, workspaceId }, "Invitation email not sent");
+      return sent.success;
+    } catch (err) {
+      log.error({ err, workspaceId }, "Failed to dispatch member invitation email");
+      return false;
     }
-
-    return invitation;
   }
 
   /**
@@ -336,10 +405,7 @@ export class MemberService {
   }
 
   async revokeInvitation(invitationId: string, workspaceId: string): Promise<void> {
-    const invite = await this.invitationRepo.findById(invitationId);
-    if (!invite || invite.workspaceId !== workspaceId) {
-      throw new Error('Invitation not found in this workspace.');
-    }
+    const invite = await this.findInvitation(invitationId, workspaceId);
     if (invite.status !== 'pending') {
       throw new Error(`This invitation was already ${invite.status}.`);
     }
@@ -371,7 +437,19 @@ export class MemberService {
     // Already in the workspace? The membership row is read with the server's client, as the invitee
     // can't read the workspace's rows yet (the owner in owner_id can read their own workspace).
     const memberRepoToUse = this.systemMemberRepo || this.memberRepo;
-    const workspace = await this.loadWorkspace(invite.workspaceId);
+    const workspace = this.systemWorkspaceRepo
+      ? await this.systemWorkspaceRepo.findById(invite.workspaceId)
+      : await this.loadWorkspace(invite.workspaceId);
+    // A deleted workspace reads as suspended too (suspendedAt).
+    if ((this.systemWorkspaceRepo && !workspace) || workspace?.suspendedAt) throw new Error(WORKSPACE_CLOSED_MESSAGE);
+
+    // Only as good as the person who sent it: someone removed or demoted since can't bring people in.
+    const inviter = await this.memberIn(workspace, invite.workspaceId, invite.inviterId, memberRepoToUse);
+    if (!managesMembers(inviter?.role)) {
+      await this.invitationRepo.updateStatus(invite.id, 'revoked', 'pending').catch(() => {});
+      throw new Error(INVITATION_REVOKED);
+    }
+
     const existing = await this.memberIn(workspace, invite.workspaceId, acceptor.id, memberRepoToUse);
 
     if (!existing) await this.assertFreeSeat(invite.workspaceId, workspace?.ownerId, memberRepoToUse);

@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useTransition } from "react";
+import React, { useEffect, useState, useTransition } from "react";
+import { lastWorkspaceSlug } from "@/lib/workspaces/home-workspace";
 import Link from "next/link";
 import {
   LayoutDashboard,
@@ -65,7 +66,10 @@ export function UserNavMenu({ user, workspace }: UserNavMenuProps) {
     .substring(0, 2)
     .toUpperCase() || "CR";
 
-  const workspaceSlug = workspace?.slug || "dashboard";
+  // The last workspace opened here (an invited editor's own one is empty), once in the browser.
+  const [lastSlug, setLastSlug] = useState<string | null>(null);
+  useEffect(() => setLastSlug(lastWorkspaceSlug(document.cookie)), []);
+  const workspaceSlug = lastSlug || workspace?.slug || "dashboard";
   const workspaceDashboardUrl = `/${workspaceSlug}`;
   const deliveriesUrl = `/${workspaceSlug}/deliveries`;
   const portfolioUrl = `/${workspaceSlug}/portfolio`;

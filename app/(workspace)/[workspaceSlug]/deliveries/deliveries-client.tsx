@@ -1,5 +1,6 @@
 "use client";
 
+import { useWorkspaceRole } from "@/components/providers/workspace-role-provider";
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { toast } from "sonner";
 import { useOptionalEntitlements } from "@/components/providers/entitlements-provider";
@@ -120,6 +121,8 @@ export function DeliveriesClient({
     ? items.find((item) => item.clientId === clientParam)?.clientName
     : undefined;
   const clientId = clientName !== undefined ? clientParam : null;
+
+  const { canAdmin } = useWorkspaceRole();
 
   const visible = useMemo(
     () => selectDeliveries(items, { tab, search, sort, clientId }),
@@ -245,7 +248,7 @@ export function DeliveriesClient({
           onSortChange={handleSortChange}
           canSendWhatsApp={canSendWhatsApp}
           deletingId={deletingId}
-          onDeleteDelivery={handleRequestDelete}
+          onDeleteDelivery={canAdmin ? handleRequestDelete : undefined}
           empty={empty}
           activeClientId={clientId}
           onClientFilter={handleClientFilter}
@@ -257,7 +260,7 @@ export function DeliveriesClient({
           now={renderedAt}
           canSendWhatsApp={canSendWhatsApp}
           deletingId={deletingId}
-          onDeleteDelivery={handleRequestDelete}
+          onDeleteDelivery={canAdmin ? handleRequestDelete : undefined}
           empty={empty}
           activeClientId={clientId}
           onClientFilter={handleClientFilter}

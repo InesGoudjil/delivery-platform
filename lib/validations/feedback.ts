@@ -81,3 +81,10 @@ export const updateFeedbackReplySchema = z.object({
 
 export type UpdateFeedbackReplyInput = z.infer<typeof updateFeedbackReplySchema>;
 
+export const markFeedbackSeenSchema = z.object({
+  deliveryId: z.string().trim().min(1, "Delivery ID is required"),
+  assetVersionId: z.uuid(),
+  through: z.iso.datetime({ offset: true }),
+});
+
+export type MarkFeedbackSeenInput = z.infer<typeof markFeedbackSeenSchema>;

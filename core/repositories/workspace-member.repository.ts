@@ -17,7 +17,12 @@ export interface IWorkspaceInvitationRepository {
   create(dto: { workspaceId: string; inviterId: string; email: string; role?: 'admin' | 'editor' | 'viewer' }): Promise<WorkspaceInvitation>;
   findById(id: string): Promise<WorkspaceInvitation | null>;
   findByToken(token: string): Promise<WorkspaceInvitation | null>;
+  /** Pending and not past their expiry date. */
   listPendingByWorkspaceId(workspaceId: string): Promise<WorkspaceInvitation[]>;
+  /** Marks invitations past their expiry date as expired, which frees their address for a new one. */
+  expireOverdue(workspaceId: string): Promise<void>;
+  /** Moves a pending, unexpired invitation's expiry date. Throws when it's neither any more. */
+  extend(id: string, expiresAt: string): Promise<WorkspaceInvitation>;
   /**
    * Sets the status. With `fromStatus`, only changes an invitation that is still in that status.
    * Throws when no row changed.
@@ -167,6 +172,8 @@ export class SupabaseWorkspaceInvitationRepository implements IWorkspaceInvitati
       .select()
       .single();
 
+    // uq_workspace_invitations_pending_email: another request invited them at the same time.
+    if (error?.code === '23505') throw new Error(`An invitation has already been sent to ${dto.email}.`);
     if (error) throw new Error(`Error creating invitation: ${dbErrorMessage(error)}`);
     return this.mapRowToEntity(data);
   }
@@ -198,10 +205,37 @@ export class SupabaseWorkspaceInvitationRepository implements IWorkspaceInvitati
       .from('workspace_invitations')
       .select('*')
       .eq('workspace_id', workspaceId)
-      .eq('status', 'pending');
+      .eq('status', 'pending')
+      .gt('expires_at', new Date().toISOString());
 
     if (error) throw new Error(`Error listing invitations: ${error.message}`);
     return (data || []).map(this.mapRowToEntity);
+  }
+
+  async expireOverdue(workspaceId: string): Promise<void> {
+    const { error } = await (this.supabase as any)
+      .from('workspace_invitations')
+      .update({ status: 'expired' })
+      .eq('workspace_id', workspaceId)
+      .eq('status', 'pending')
+      .lte('expires_at', new Date().toISOString());
+
+    if (error) throw new Error(`Error expiring invitations: ${dbErrorMessage(error)}`);
+  }
+
+  async extend(id: string, expiresAt: string): Promise<WorkspaceInvitation> {
+    const { data, error } = await (this.supabase as any)
+      .from('workspace_invitations')
+      .update({ expires_at: expiresAt })
+      .eq('id', id)
+      .eq('status', 'pending')
+      .gt('expires_at', new Date().toISOString())
+      .select()
+      .maybeSingle();
+
+    if (error) throw new Error(`Error renewing invitation: ${dbErrorMessage(error)}`);
+    if (!data) throw new Error('This invitation is no longer pending. Send a new one.');
+    return this.mapRowToEntity(data);
   }
 
   async updateStatus(id: string, status: InvitationStatus, fromStatus?: InvitationStatus): Promise<WorkspaceInvitation> {

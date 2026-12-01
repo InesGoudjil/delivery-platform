@@ -1,5 +1,6 @@
 "use client";
 
+import { useWorkspaceRole } from "@/components/providers/workspace-role-provider";
 import React, { useState } from "react";
 import Link from "next/link";
 import {
@@ -44,6 +45,7 @@ export function PortfolioHero({
   features,
   projectsCount = 0,
 }: PortfolioHeroProps) {
+  const { canEdit } = useWorkspaceRole();
   const [showFilmModal, setShowFilmModal] = useState(false);
   const [showProjectModal, setShowProjectModal] = useState(false);
 
@@ -142,6 +144,7 @@ export function PortfolioHero({
         </div>
 
         {/* Action Buttons with Tooltips */}
+        {canEdit && (
         <div className="flex flex-wrap items-center gap-3 shrink-0">
           {/* Button 1: Standalone Asset Upload */}
           <Tooltip>
@@ -178,6 +181,7 @@ export function PortfolioHero({
             <TooltipContent>Create a multi-asset case study or campaign container</TooltipContent>
           </Tooltip>
         </div>
+        )}
       </div>
     </>
   );

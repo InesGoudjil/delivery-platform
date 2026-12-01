@@ -1,5 +1,6 @@
 "use client";
 
+import { useWorkspaceRole } from "@/components/providers/workspace-role-provider";
 import React from "react";
 import {
   Archive,
@@ -77,6 +78,7 @@ export interface DeliveriesEmptyState {
 
 /** No rooms to show: why (`empty`), or an invitation to make the first one. */
 export function DeliveriesEmpty({ empty }: { empty?: DeliveriesEmptyState }) {
+  const { canEdit } = useWorkspaceRole();
   const EmptyIcon = empty ? SearchX : Film;
   return (
     <Card className="rounded-3xl border border-dashed border-border bg-card/40 p-12 text-center shadow-none">
@@ -89,6 +91,8 @@ export function DeliveriesEmpty({ empty }: { empty?: DeliveriesEmptyState }) {
       <TypographyMuted className="text-xs text-muted-foreground max-w-sm mx-auto mt-1">
         {empty
           ? empty.description
+          : !canEdit
+          ? "Rooms appear here once someone on your team creates one."
           : "Get started by creating your first client delivery room using the 'New Delivery Room' button above."}
       </TypographyMuted>
       {empty?.action && (

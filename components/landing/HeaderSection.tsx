@@ -53,6 +53,15 @@ export function HeaderSection({
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
+  useEffect(() => {
+    if (!isMobileMenuOpen) return;
+    const close = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsMobileMenuOpen(false);
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [isMobileMenuOpen]);
+
   // Smooth scroll handler for anchor navigation
   const handleAnchorClick = (e: React.MouseEvent<HTMLAnchorElement>, targetId: string) => {
     if (typeof window !== "undefined") {
@@ -78,13 +87,13 @@ export function HeaderSection({
 
   return (
     <header
-      className={`sticky top-0 z-50 w-full transition-all duration-300 ${
+      className={`sticky top-0 z-50 w-full py-3 transition-colors duration-300 ${
         scrolled
-          ? "bg-[#070709]/90 backdrop-blur-md border-b border-white/10 shadow-2xl py-3"
-          : "bg-transparent py-5"
+          ? "bg-[#070709]/90 backdrop-blur-md border-b border-white/10 shadow-2xl"
+          : "bg-transparent"
       }`}
     >
-      <div className="w-full px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto w-full max-w-[84rem] px-4 sm:px-6 lg:px-8">
         <nav className="flex items-center justify-between">
           {/* Brand Logo */}
           <BrandLogo
@@ -145,7 +154,7 @@ export function HeaderSection({
           </div>
 
           {/* Desktop Action Buttons */}
-          <div className="hidden sm:flex items-center gap-3">
+          <div className="hidden md:flex items-center gap-3">
             {user ? (
               <UserNavMenu user={user} workspace={workspace} />
             ) : (
@@ -168,8 +177,10 @@ export function HeaderSection({
               variant="ghost"
               size="icon-sm"
               onClick={() => setIsMobileMenuOpen((prev) => !prev)}
-              aria-label="Toggle navigation menu"
-              className="size-9 rounded-full bg-white/5 border border-white/10 text-zinc-300 hover:text-white hover:bg-white/10 cursor-pointer"
+              aria-label="Navigation menu"
+              aria-expanded={isMobileMenuOpen}
+              aria-controls="mobile-menu"
+              className="size-11 rounded-full bg-white/5 border border-white/10 text-zinc-300 hover:text-white hover:bg-white/10 cursor-pointer"
             >
               {isMobileMenuOpen ? <X className="size-5" /> : <Menu className="size-5" />}
             </Button>
@@ -179,7 +190,7 @@ export function HeaderSection({
 
       {/* Mobile Animated Dropdown Drawer */}
       {isMobileMenuOpen && (
-        <div className="md:hidden border-b border-white/10 bg-[#070709]/95 backdrop-blur-xl px-4 py-6 shadow-2xl animate-in slide-in-from-top-3 duration-200">
+        <div id="mobile-menu" className="absolute inset-x-0 top-full max-h-[calc(100dvh-5rem)] overflow-y-auto md:hidden border-b border-white/10 bg-[#070709] px-4 py-6 shadow-2xl animate-in slide-in-from-top-3 duration-200">
           <div className="flex flex-col space-y-4 text-sm font-medium text-[#aeaeb4]">
             <Link
               href="/#features"

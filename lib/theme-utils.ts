@@ -53,6 +53,44 @@ export function getContrastForeground(hex: string): string {
   return luminance > 0.58 ? "#09090b" : "#ffffff";
 }
 
+/** WCAG relative luminance, from 0 (black) to 1 (white). */
+function relativeLuminance(hex: string): number {
+  const [r, g, b] = hexToRgb(hex).map((channel) => {
+    const c = channel / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** WCAG contrast ratio between two colors, from 1 to 21. */
+export function contrastRatio(a: string, b: string): number {
+  const [low, high] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => x - y);
+  return (high + 0.05) / (low + 0.05);
+}
+
+function mixHex(a: string, b: string, amount: number): string {
+  const from = hexToRgb(a);
+  const to = hexToRgb(b);
+  const mix = (i: number) => from[i] + (to[i] - from[i]) * amount;
+  return rgbToHex(mix(0), mix(1), mix(2));
+}
+
+/** What WCAG AA asks of normal-size text. */
+const MIN_TEXT_CONTRAST = 4.5;
+
+/** The color, moved toward black or white just far enough to reach AA on every surface. */
+function withTextContrast(hex: string, surfaces: string[], toward: "#000000" | "#ffffff"): string {
+  for (let amount = 0; amount < 1; amount += 0.02) {
+    const candidate = mixHex(hex, toward, amount);
+    if (surfaces.every((s) => contrastRatio(candidate, s) >= MIN_TEXT_CONTRAST)) return candidate;
+  }
+  return toward;
+}
+
+/** The surfaces accent text sits on: a card, or the 15% accent tint of an icon chip on that card. */
+const CARD_LIGHT = "#fafafa";
+const CARD_DARK = "#17171b";
+
 /**
  * Generates the full set of CSS custom properties needed to retint:
  * - shadcn primary, ring, sidebar tokens
@@ -67,7 +105,20 @@ export function generateAccentVariables(accentHex: string): Record<string, strin
   const darkRgb = darken(rgb, 0.28);
   const contrastForeground = getContrastForeground(base);
 
+  // Button fills move away from the label color until the label is readable on them.
+  const away = contrastForeground === "#ffffff" ? "#000000" : "#ffffff";
+  const buttonFrom = withTextContrast(base, [contrastForeground], away);
+  const buttonTo = withTextContrast(rgbToHex(...darkRgb), [contrastForeground], away);
+
   return {
+    // Accent as text: --primary itself is too light or too dark for small text in one of the themes.
+    "--primary-text-light": withTextContrast(base, [CARD_LIGHT, mixHex(CARD_LIGHT, base, 0.15)], "#000000"),
+    "--primary-text-dark": withTextContrast(base, [CARD_DARK, mixHex(CARD_DARK, base, 0.15)], "#ffffff"),
+    // The lighter accent on a tinted badge, in dark mode.
+    "--badge-text-dark": withTextContrast(lightHex, [CARD_DARK, mixHex(CARD_DARK, base, 0.15)], "#ffffff"),
+    "--btn-from": buttonFrom,
+    "--btn-to": buttonTo,
+    "--btn-hover": mixHex(buttonFrom, away, 0.14),
     "--primary": base,
     "--primary-foreground": contrastForeground,
     "--ring": base,

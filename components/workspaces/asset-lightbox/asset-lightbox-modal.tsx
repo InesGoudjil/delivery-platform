@@ -59,6 +59,9 @@ export function AssetLightboxModal({
   onEditFeedback,
   onEditReply,
   keepFeedbackLocal = false,
+  focusFeedbackId = null,
+  seenNoteIds,
+  onNotesSeen,
   onDeleteAsset,
   onEditAsset,
   authorName = "Filmmaker",
@@ -118,6 +121,32 @@ export function AssetLightboxModal({
       setActiveCommentId(null);
     }
   }, [activeItem?.id, activeItem?.versionId]);
+
+  // Open on a note: its version, then its moment in the video. Runs after the reset above.
+  const focusNote = focusFeedbackId
+    ? (feedbackList ?? activeItem?.feedback ?? []).find((f) => f.id === focusFeedbackId)
+    : undefined;
+  const focusNoteId = focusNote?.id;
+  const focusVersionId = focusNote?.assetVersionId;
+  const focusTime = focusNote?.timestampSeconds ?? null;
+  useEffect(() => {
+    if (!focusNoteId) return;
+    if (focusVersionId) setSelectedVersionId(focusVersionId);
+    setActiveCommentId(focusNoteId);
+    if (focusTime === null) return;
+
+    // The player can't seek until it knows the video's length.
+    let tries = 0;
+    const timer = setInterval(() => {
+      const player = cutPlayerRef.current;
+      const started = (player?.getCurrentTime() ?? 0) > 0.5;
+      const ready = (player?.getDuration() ?? 0) > 0;
+      // Already playing: the viewer has moved on, leave them where they are.
+      if (ready && !started) player?.seekTo(focusTime);
+      if (ready || ++tries >= 50) clearInterval(timer);
+    }, 200);
+    return () => clearInterval(timer);
+  }, [activeItem?.id, activeItem?.versionId, focusNoteId, focusVersionId, focusTime]);
 
   // Keyboard navigation for Next / Prev
   useEffect(() => {
@@ -716,6 +745,7 @@ export function AssetLightboxModal({
                 setCurrentCutTimecode("00:00:00");
               }}
               allFeedback={allAssetFeedback}
+              seenNoteIds={seenNoteIds}
               canMakeActive={Boolean(workspaceId && projectId)}
               onMakeVersionActive={handleMakeVersionActive}
               canUploadVersion={Boolean(workspaceId && projectId)}
@@ -822,6 +852,15 @@ export function AssetLightboxModal({
         {hasFeedbackMode && (
           <div className="w-full">
             <LightboxFeedbackDrawer
+              // Per version: what counts as new is fixed when its notes are first shown.
+              key={`${activeItem.id}-${targetVersionId ?? ""}`}
+              focusFeedbackId={focusFeedbackId}
+              seenNoteIds={seenNoteIds}
+              onNotesSeen={
+                onNotesSeen && targetVersionId
+                  ? (ids, through) => onNotesSeen(targetVersionId, ids, through)
+                  : undefined
+              }
               assetTitle={activeItem.title}
               isStill={isStill}
               activeVersionNumber={activeVersionNumber}

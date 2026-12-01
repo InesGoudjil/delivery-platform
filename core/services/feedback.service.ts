@@ -62,4 +62,17 @@ export class FeedbackService {
   async listFeedbackForVersions(assetVersionIds: string[]): Promise<Feedback[]> {
     return this.feedbackRepo.listByAssetVersionIds(assetVersionIds);
   }
+
+  /** How far the signed-in member has seen each version's notes. null when unknown. */
+  async listSeenThrough(assetVersionIds: string[]): Promise<Map<string, string> | null> {
+    return this.feedbackRepo.listSeenThrough(assetVersionIds);
+  }
+
+  async markSeen(userId: string, assetVersionId: string, through: string): Promise<void> {
+    return this.feedbackRepo.markSeen(userId, assetVersionId, through);
+  }
+
+  async findNewestOpenClientNote(deliveryId: string): Promise<{ id: string; assetId: string } | null> {
+    return this.feedbackRepo.findNewestOpenClientNote(deliveryId);
+  }
 }

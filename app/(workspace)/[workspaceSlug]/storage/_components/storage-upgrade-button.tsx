@@ -1,5 +1,6 @@
 "use client";
 
+import { useWorkspaceRole } from "@/components/providers/workspace-role-provider";
 import React, { useState } from "react";
 import { Zap, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,7 @@ export function StorageUpgradeButton({
   workspaceId,
   workspaceSlug,
 }: StorageUpgradeButtonProps) {
+  const { isOwner } = useWorkspaceRole();
   const [isUpgrading, setIsUpgrading] = useState(false);
 
   const handleUpgrade = async () => {
@@ -54,6 +56,9 @@ export function StorageUpgradeButton({
       setIsUpgrading(false);
     }
   };
+
+  // Only owners pay.
+  if (!isOwner) return null;
 
   return (
     <Tooltip>

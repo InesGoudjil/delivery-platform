@@ -2,7 +2,6 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import {
-  Plus,
   Film,
   ArrowRight,
   Clock,
@@ -30,6 +29,8 @@ import {
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { CopyReviewLinkButton } from "./_components/dashboard-client-actions";
+import { DashboardLoadError } from "./_components/dashboard-load-error";
+import { NewDeliveryButton } from "./_components/new-delivery-button";
 import { DashboardBodySkeleton } from "./_components/dashboard-skeleton";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -62,11 +63,11 @@ export default async function WorkspaceDashboardPage({
 
         <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
           <div className="flex items-center gap-3">
-            <div className="size-11 sm:size-12 rounded-2xl glass-card flex items-center justify-center font-heading font-black text-lg text-primary shadow-inner ring-1 ring-primary/30 shrink-0">
+            <div className="size-11 sm:size-12 rounded-2xl glass-card flex items-center justify-center font-heading font-black text-lg text-primary-text shadow-inner ring-1 ring-primary/30 shrink-0">
               {workspace.brandName ? workspace.brandName.slice(0, 2).toUpperCase() : "CS"}
             </div>
             <div className="space-y-0.5">
-              <TypographyKicker className="text-[11px] text-primary uppercase tracking-widest font-bold">
+              <TypographyKicker className="text-[11px] text-primary-text uppercase tracking-widest font-bold">
                 {planName} plan
                 {entitlements?.isTrial ? " · Trial" : ""}
               </TypographyKicker>
@@ -76,13 +77,10 @@ export default async function WorkspaceDashboardPage({
             </div>
           </div>
 
-          <Link
-            href={`/${workspaceSlug}/deliveries`}
-            className={cn(buttonVariants(), "glass-btn text-xs font-bold cursor-pointer self-start sm:self-center gap-2")}
-          >
-            <Plus className="size-4" />
-            <span>New delivery</span>
-          </Link>
+          <NewDeliveryButton
+            label="New delivery"
+            className="glass-btn text-xs font-bold cursor-pointer self-start sm:self-center gap-2"
+          />
         </div>
       </div>
 
@@ -117,8 +115,14 @@ async function DashboardBody({
   const seatsMax = entitlements?.limits?.teamSeatsMax ?? 1;
 
   const [deliveries, summaries, seatStats, shortCodes] = await Promise.all([
-    services.delivery.listWorkspaceDeliveries(workspace.id).catch(() => [] as Delivery[]),
-    services.delivery.listWorkspaceDeliveriesSummary(workspace.id).catch(() => [] as DeliverySummaryItem[]),
+    services.delivery.listWorkspaceDeliveries(workspace.id).catch((error): Delivery[] | null => {
+      console.error("Dashboard: could not load deliveries:", error);
+      return null;
+    }),
+    services.delivery.listWorkspaceDeliveriesSummary(workspace.id).catch((error): DeliverySummaryItem[] | null => {
+      console.error("Dashboard: could not load delivery summaries:", error);
+      return null;
+    }),
     // Seats only matter on plans that have more than one.
     seatsMax > 1 ? services.member.getWorkspaceSeatStats(workspace.id).catch(() => null) : Promise.resolve(null),
     // The primary links' short codes, for "Copy Link" (none on failure: links stay long).
@@ -127,20 +131,29 @@ async function DashboardBody({
       : new Map<string, string>(),
   ]);
 
-  const deliveryById = new Map(deliveries.map((d) => [d.id, d]));
-  const rooms: Room[] = (summaries.length > 0 ? summaries : deliveries.map(toSummary))
+  // Without the summaries there are no file or note counts: zeros would read as good news.
+  if (!summaries) return <DashboardLoadError />;
+
+  // Link expiry is only on the deliveries. The rest of the page works without them.
+  const expiryKnown = deliveries !== null;
+  const deliveryById = new Map((deliveries ?? []).map((d) => [d.id, d]));
+  const rooms: Room[] = summaries
     .filter((s) => s.status !== "archived")
     .map((s) => ({ ...s, delivery: deliveryById.get(s.id), shortCode: shortCodes.get(s.id) ?? null }));
 
   // "draft" is only used by the system's recovered-uploads room; everywhere else it reads as in review.
   const inReview = rooms.filter((r) => r.status === "in_review" || r.status === "draft");
   const approved = rooms.filter((r) => r.status === "approved");
-  const openNotes = inReview.reduce((sum, r) => sum + (r.commentsCount || 0), 0);
-  const roomsWithNotes = inReview.filter((r) => (r.commentsCount || 0) > 0).length;
+  // Unresolved client notes, in every room that isn't archived: the same rooms as the "Needs reply"
+  // tab this number links to. null when a count is missing.
+  const openNotes = rooms.every((r) => r.openNotesCount !== undefined)
+    ? rooms.reduce((sum, r) => sum + (r.openNotesCount ?? 0), 0)
+    : null;
+  const roomsWithNotes = rooms.filter((r) => (r.openNotesCount ?? 0) > 0).length;
 
   const now = Date.now();
   const approvedThisWeek = approved.filter((r) => {
-    const at = r.delivery?.approvedAt;
+    const at = r.approvedAt;
     return at ? now - new Date(at).getTime() <= 7 * DAY_MS : false;
   }).length;
 
@@ -158,7 +171,13 @@ async function DashboardBody({
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <div className="lg:col-span-2">
-          <AttentionPanel rooms={rooms} workspaceSlug={workspaceSlug} now={now} />
+          <AttentionPanel
+            rooms={rooms}
+            workspaceSlug={workspaceSlug}
+            now={now}
+            expiryKnown={expiryKnown}
+            notesKnown={openNotes !== null}
+          />
         </div>
         <PlanPanel
           workspaceSlug={workspaceSlug}
@@ -175,16 +194,6 @@ async function DashboardBody({
 }
 
 type Room = DeliverySummaryItem & { delivery?: Delivery; shortCode?: string | null };
-
-function toSummary(d: Delivery): DeliverySummaryItem {
-  return {
-    ...d,
-    clientName: "Private Client",
-    assetsCount: 0,
-    commentsCount: 0,
-    passcodeProtected: Boolean(d.passcodeHash),
-  };
-}
 
 /* -------------------------------------------------------------------------- */
 /* KPIs                                                                       */
@@ -204,7 +213,7 @@ function StatsRow({
   inReviewCount: number;
   approvedCount: number;
   approvedThisWeek: number;
-  openNotes: number;
+  openNotes: number | null;
   roomsWithNotes: number;
 }) {
   const usedBytes = workspace.storageUsedBytes || 0;
@@ -214,7 +223,7 @@ function StatsRow({
   const quotaDisplay =
     storageQuotaGb >= 1024 ? `${(storageQuotaGb / 1024).toFixed(1)} TB` : `${storageQuotaGb} GB`;
   const storageTone =
-    percentage >= 90 ? "text-destructive" : percentage >= 75 ? "text-amber-500" : "text-sky-400";
+    percentage >= 90 ? "text-red-700 dark:text-red-400" : percentage >= 75 ? "text-amber-800 dark:text-amber-500" : "text-sky-800 dark:text-sky-400";
 
   return (
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -222,21 +231,23 @@ function StatsRow({
         href={`/${workspace.slug}/deliveries?status=in_review`}
         label="In Review"
         value={inReviewCount}
-        valueClass="text-primary"
+        valueClass="text-primary-text"
         icon={<Clock className="size-4" />}
-        iconClass="bg-primary/15 text-primary border-primary/25"
+        iconClass="bg-primary/15 text-primary-text border-primary/25"
         hint={inReviewCount === 1 ? "Room waiting on your client" : "Rooms waiting on your clients"}
       />
       <StatCard
-        href={`/${workspace.slug}/deliveries?status=in_review`}
+        href={`/${workspace.slug}/deliveries?status=needs_reply`}
         label="Client Notes"
-        value={openNotes}
-        valueClass={openNotes > 0 ? "text-amber-500" : "text-foreground"}
+        value={openNotes ?? "—"}
+        valueClass={openNotes ? "text-amber-800 dark:text-amber-500" : "text-foreground"}
         icon={<MessageSquare className="size-4" />}
-        iconClass="bg-amber-500/15 text-amber-500 border-amber-500/25"
+        iconClass="bg-amber-500/15 text-amber-800 dark:text-amber-500 border-amber-500/25"
         hint={
-          openNotes > 0
-            ? `Across ${roomsWithNotes} ${roomsWithNotes === 1 ? "room" : "rooms"} still in review`
+          openNotes === null
+            ? "Couldn't load note counts"
+            : openNotes > 0
+            ? `Open across ${roomsWithNotes} ${roomsWithNotes === 1 ? "room" : "rooms"}`
             : "No feedback waiting on you"
         }
       />
@@ -244,9 +255,9 @@ function StatsRow({
         href={`/${workspace.slug}/deliveries?status=approved`}
         label="Approved"
         value={approvedCount}
-        valueClass="text-emerald-500 dark:text-emerald-400"
+        valueClass="text-emerald-800 dark:text-emerald-400"
         icon={<CheckCircle2 className="size-4" />}
-        iconClass="bg-emerald-500/15 text-emerald-500 border-emerald-500/25"
+        iconClass="bg-emerald-500/15 text-emerald-800 dark:text-emerald-500 border-emerald-500/25"
         hint={approvedThisWeek > 0 ? `${approvedThisWeek} signed off this week` : "Signed off by clients"}
       />
 
@@ -256,9 +267,9 @@ function StatsRow({
       >
         <div className="flex items-center justify-between mb-3">
           <TypographyKicker className="text-[11px] sm:text-xs text-muted-foreground uppercase tracking-wider font-semibold truncate">
-            Cloud Vault
+            storage Vault
           </TypographyKicker>
-          <div className="size-9 rounded-xl bg-sky-500/15 text-sky-400 border border-sky-500/25 flex items-center justify-center shrink-0 shadow-sm">
+          <div className="size-9 rounded-xl bg-sky-500/15 text-sky-800 dark:text-sky-400 border border-sky-500/25 flex items-center justify-center shrink-0 shadow-sm">
             <HardDrive className="size-4" />
           </div>
         </div>
@@ -272,10 +283,10 @@ function StatsRow({
             </div>
             <span className="glass-badge-sky text-[10px]">{usedBytes > 0 && percentage < 1 ? "<1" : percentage}% used</span>
           </div>
-          <div className="w-full bg-white/10 dark:bg-white/5 rounded-full h-1.5 overflow-hidden border border-white/5">
+          <div className="w-full bg-foreground/15 rounded-full h-1.5 overflow-hidden">
             <div
               className={`h-full rounded-full transition-all duration-500 ${
-                percentage >= 90 ? "bg-destructive" : "bg-gradient-to-r from-sky-500 to-primary"
+                percentage >= 90 ? "bg-destructive" : "bg-gradient-to-r from-sky-700 to-primary-text dark:from-sky-500"
               }`}
               style={{ width: `${Math.max(percentage, usedBytes > 0 ? 1 : 0)}%` }}
             />
@@ -297,7 +308,7 @@ function StatCard({
 }: {
   href: string;
   label: string;
-  value: number;
+  value: number | string;
   valueClass: string;
   icon: React.ReactNode;
   iconClass: string;
@@ -314,7 +325,7 @@ function StatCard({
         </div>
       </div>
       <Typography className={`text-3xl font-extrabold font-heading ${valueClass}`}>{value}</Typography>
-      <TypographyMuted className="text-xs text-muted-foreground/80 mt-1">{hint}</TypographyMuted>
+      <TypographyMuted className="text-xs text-muted-foreground mt-1">{hint}</TypographyMuted>
     </Link>
   );
 }
@@ -350,8 +361,8 @@ function buildAttentionItems(rooms: Room[], workspaceSlug: string, now: number):
         priority: expired ? 0 : 1,
         icon: <CalendarClock className="size-4" />,
         tone: expired
-          ? "bg-destructive/15 text-destructive border-destructive/25"
-          : "bg-amber-500/15 text-amber-500 border-amber-500/25",
+          ? "bg-destructive/15 text-red-700 dark:text-red-400 border-destructive/25"
+          : "bg-amber-500/15 text-amber-800 dark:text-amber-500 border-amber-500/25",
         title: room.title,
         detail: expired
           ? "Review link has expired — your client can't open it"
@@ -361,15 +372,16 @@ function buildAttentionItems(rooms: Room[], workspaceSlug: string, now: number):
       });
     }
 
-    if (isOpen && (room.commentsCount || 0) > 0) {
+    const openNotes = room.openNotesCount ?? 0;
+    if (openNotes > 0) {
       items.push({
         id: `${room.id}-notes`,
         priority: 2,
         icon: <MessageSquare className="size-4" />,
-        tone: "bg-primary/15 text-primary border-primary/25",
+        tone: "bg-primary/15 text-primary-text border-primary/25",
         title: room.title,
-        detail: `${room.commentsCount} client ${room.commentsCount === 1 ? "note" : "notes"} from ${room.clientName}`,
-        href,
+        detail: `${openNotes} open client ${openNotes === 1 ? "note" : "notes"} from ${room.clientName}`,
+        href: `${href}?notes=open`,
         cta: "Review notes",
       });
     }
@@ -379,7 +391,7 @@ function buildAttentionItems(rooms: Room[], workspaceSlug: string, now: number):
         id: `${room.id}-empty`,
         priority: 3,
         icon: <Upload className="size-4" />,
-        tone: "bg-purple-500/15 text-purple-400 border-purple-500/25",
+        tone: "bg-purple-500/15 text-purple-700 dark:text-purple-400 border-purple-500/25",
         title: room.title,
         detail: "No cuts uploaded yet — your client sees an empty room",
         href,
@@ -387,15 +399,15 @@ function buildAttentionItems(rooms: Room[], workspaceSlug: string, now: number):
       });
     }
 
-    const approvedAt = room.delivery?.approvedAt ? new Date(room.delivery.approvedAt).getTime() : null;
+    const approvedAt = room.approvedAt ? new Date(room.approvedAt).getTime() : null;
     if (room.status === "approved" && approvedAt !== null && now - approvedAt <= 7 * DAY_MS) {
       items.push({
         id: `${room.id}-approved`,
         priority: 4,
         icon: <PartyPopper className="size-4" />,
-        tone: "bg-emerald-500/15 text-emerald-500 border-emerald-500/25",
+        tone: "bg-emerald-500/15 text-emerald-800 dark:text-emerald-500 border-emerald-500/25",
         title: room.title,
-        detail: `Approved${room.delivery?.approvedByName ? ` by ${room.delivery.approvedByName}` : ""} ${relativeTime(approvedAt, now)}`,
+        detail: `Approved${room.approvedByName ? ` by ${room.approvedByName}` : ""} ${relativeTime(approvedAt, now)}`,
         href,
         cta: "Open",
       });
@@ -405,7 +417,20 @@ function buildAttentionItems(rooms: Room[], workspaceSlug: string, now: number):
   return items.sort((a, b) => a.priority - b.priority);
 }
 
-function AttentionPanel({ rooms, workspaceSlug, now }: { rooms: Room[]; workspaceSlug: string; now: number }) {
+function AttentionPanel({
+  rooms,
+  workspaceSlug,
+  now,
+  expiryKnown,
+  notesKnown,
+}: {
+  rooms: Room[];
+  workspaceSlug: string;
+  now: number;
+  expiryKnown: boolean;
+  notesKnown: boolean;
+}) {
+  const unchecked = [!expiryKnown && "link expiry dates", !notesKnown && "client notes"].filter(Boolean).join(" and ");
   const items = buildAttentionItems(rooms, workspaceSlug, now);
   const visible = items.slice(0, 5);
 
@@ -413,7 +438,7 @@ function AttentionPanel({ rooms, workspaceSlug, now }: { rooms: Room[]; workspac
     <div className="glass-card rounded-2xl p-5 h-full flex flex-col">
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
-          <AlertTriangle className="size-4 text-primary" />
+          <AlertTriangle className="size-4 text-primary-text" />
           <h2 className="text-base font-bold font-heading text-foreground border-none pb-0">
             Needs your attention
           </h2>
@@ -423,9 +448,15 @@ function AttentionPanel({ rooms, workspaceSlug, now }: { rooms: Room[]; workspac
         </div>
       </div>
 
+      {unchecked && (
+        <p role="status" className="mb-3 text-sm text-foreground">
+          We couldn&apos;t check {unchecked}, so this list may be incomplete. Reload to try again.
+        </p>
+      )}
+
       {visible.length === 0 ? (
-        <div className="flex-1 flex flex-col items-center justify-center text-center py-8 gap-2">
-          <div className="size-10 rounded-xl bg-emerald-500/15 text-emerald-500 border border-emerald-500/25 flex items-center justify-center">
+        unchecked ? null : <div className="flex-1 flex flex-col items-center justify-center text-center py-8 gap-2">
+          <div className="size-10 rounded-xl bg-emerald-500/15 text-emerald-800 dark:text-emerald-500 border border-emerald-500/25 flex items-center justify-center">
             <CheckCircle2 className="size-5" />
           </div>
           <h3 className="text-sm font-bold text-foreground">You&apos;re all caught up</h3>
@@ -436,23 +467,27 @@ function AttentionPanel({ rooms, workspaceSlug, now }: { rooms: Room[]; workspac
           </TypographyMuted>
         </div>
       ) : (
-        <ul className="divide-y divide-white/5">
+        <ul className="-mx-2 -mb-2">
           {visible.map((item) => (
-            <li key={item.id}>
+            // The line starts where the text does, so rows read as one list (8px row inset + 32px icon + 12px gap).
+            <li
+              key={item.id}
+              className="relative not-first:before:absolute not-first:before:top-0 not-first:before:right-2 not-first:before:left-13 not-first:before:h-px not-first:before:bg-border"
+            >
               <Link
                 href={item.href}
-                className="group flex items-center gap-3 py-3 first:pt-0 last:pb-0"
+                className="group flex min-h-16 items-center gap-3 rounded-xl px-2 py-3 hover:bg-foreground/5 active:bg-foreground/10"
               >
                 <div className={`size-8 rounded-lg border flex items-center justify-center shrink-0 ${item.tone}`}>
                   {item.icon}
                 </div>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold text-foreground truncate group-hover:text-primary transition-colors">
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <p className="text-sm font-semibold text-foreground truncate group-hover:text-primary-text transition-colors">
                     {item.title}
                   </p>
-                  <p className="text-xs text-muted-foreground truncate">{item.detail}</p>
+                  <p className="text-xs text-muted-foreground line-clamp-2 sm:line-clamp-1">{item.detail}</p>
                 </div>
-                <span className="text-xs font-semibold text-primary shrink-0 inline-flex items-center gap-1">
+                <span className="text-xs font-semibold text-primary-text shrink-0 inline-flex items-center gap-1">
                   {item.cta}
                   <ArrowRight className="size-3 group-hover:translate-x-0.5 transition-transform" />
                 </span>
@@ -465,7 +500,7 @@ function AttentionPanel({ rooms, workspaceSlug, now }: { rooms: Room[]; workspac
       {items.length > visible.length && (
         <Link
           href={`/${workspaceSlug}/deliveries`}
-          className="mt-4 text-xs font-semibold text-muted-foreground hover:text-primary transition-colors"
+          className="mt-4 text-xs font-semibold text-muted-foreground hover:text-primary-text transition-colors"
         >
           +{items.length - visible.length} more in Client Deliveries
         </Link>
@@ -512,14 +547,14 @@ function PlanPanel({
     <div className="glass-card rounded-2xl p-5 flex flex-col gap-4">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <Sparkles className="size-4 text-primary" />
+          <Sparkles className="size-4 text-primary-text" />
           <h2 className="text-base font-bold font-heading text-foreground border-none pb-0">
             {planName} plan
           </h2>
         </div>
         <Link
           href={`/${workspaceSlug}/subscription`}
-          className="text-xs font-semibold text-muted-foreground hover:text-primary transition-colors"
+          className="text-xs font-semibold text-muted-foreground hover:text-primary-text transition-colors"
         >
           Billing
         </Link>
@@ -586,14 +621,14 @@ function UsageRow({
           {icon}
           {label}
         </span>
-        <span className={`font-semibold ${full ? "text-amber-500" : "text-foreground"}`}>
+        <span className={`font-semibold ${full ? "text-amber-800 dark:text-amber-500" : "text-foreground"}`}>
           {used} / {unlimited ? "∞" : max}
         </span>
       </div>
       {!unlimited && (
-        <div className="w-full bg-white/10 dark:bg-white/5 rounded-full h-1.5 overflow-hidden border border-white/5">
+        <div className="w-full bg-foreground/15 rounded-full h-1.5 overflow-hidden">
           <div
-            className={`h-full rounded-full ${full ? "bg-amber-500" : "bg-primary"}`}
+            className={`h-full rounded-full ${full ? "bg-amber-700 dark:bg-amber-500" : "bg-primary-text"}`}
             style={{ width: `${pct}%` }}
           />
         </div>
@@ -622,7 +657,7 @@ function RecentDeliveries({ rooms, workspaceSlug, now }: { rooms: Room[]; worksp
             href={`/${workspaceSlug}/deliveries`}
             className={cn(
               buttonVariants({ variant: "ghost", size: "sm" }),
-              "text-xs font-semibold text-primary hover:text-primary/90 hover:bg-primary/10 cursor-pointer rounded-full px-3 gap-1"
+              "text-xs font-semibold text-primary-text hover:text-primary-text hover:bg-primary/10 cursor-pointer rounded-full px-3 gap-1"
             )}
           >
             View all <ArrowRight className="size-3.5 ml-0.5" />
@@ -634,7 +669,7 @@ function RecentDeliveries({ rooms, workspaceSlug, now }: { rooms: Room[]; worksp
         <div className="glass-panel rounded-3xl p-10 sm:p-14 text-center relative overflow-hidden">
           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 size-72 rounded-full bg-primary/10 blur-3xl pointer-events-none" />
           <div className="relative z-10 max-w-md mx-auto space-y-4">
-            <div className="size-14 rounded-2xl glass-card flex items-center justify-center mx-auto text-primary shadow-inner ring-1 ring-primary/20">
+            <div className="size-14 rounded-2xl glass-card flex items-center justify-center mx-auto text-primary-text shadow-inner ring-1 ring-primary/20">
               <Film className="size-7" />
             </div>
             <div className="space-y-1">
@@ -646,13 +681,10 @@ function RecentDeliveries({ rooms, workspaceSlug, now }: { rooms: Room[]; worksp
                 timecoded notes without needing an account.
               </TypographyMuted>
             </div>
-            <Link
-              href={`/${workspaceSlug}/deliveries`}
-              className={cn(buttonVariants(), "glass-btn text-xs font-bold cursor-pointer gap-2")}
-            >
-              <Plus className="size-4" />
-              <span>Create your first delivery</span>
-            </Link>
+            <NewDeliveryButton
+              label="Create your first delivery"
+              className="glass-btn text-xs font-bold cursor-pointer gap-2"
+            />
           </div>
         </div>
       ) : (
@@ -690,13 +722,13 @@ function RecentDeliveryCard({ room, workspaceSlug, now }: { room: Room; workspac
             {room.clientName || "Private Client"}
           </span>
         </div>
-        <span className="text-[11px] text-muted-foreground/80">
+        <span className="text-[11px] text-muted-foreground">
           Updated {relativeTime(new Date(room.updatedAt).getTime(), now)}
         </span>
       </div>
 
-      <Link href={href} className="block group/title focus:outline-none">
-        <h3 className="font-heading font-bold text-base text-foreground group-hover/title:text-primary transition-colors line-clamp-1">
+      <Link href={href} className="block group/title rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4">
+        <h3 className="font-heading font-bold text-base text-foreground group-hover/title:text-primary-text transition-colors line-clamp-1">
           {room.title}
         </h3>
         {room.description && (
@@ -704,21 +736,21 @@ function RecentDeliveryCard({ room, workspaceSlug, now }: { room: Room; workspac
         )}
       </Link>
 
-      <div className="flex items-center justify-between gap-3 pt-3 border-t border-white/5 text-xs text-muted-foreground">
+      <div className="flex items-center justify-between gap-3 pt-3 border-t border-border text-xs text-muted-foreground">
         <div className="flex items-center gap-3 flex-wrap">
           <span className="inline-flex items-center gap-1 text-[11px] font-medium">
-            <Layers className="size-3 text-muted-foreground/70" />
+            <Layers className="size-3 text-muted-foreground" />
             {assetsCount} {assetsCount === 1 ? "cut" : "cuts"}
           </span>
           {durationStr && <span className="text-[11px] font-mono">{durationStr}</span>}
           {commentsCount > 0 && (
-            <span className="inline-flex items-center gap-1 text-[11px] text-primary font-medium">
+            <span className="inline-flex items-center gap-1 text-[11px] text-primary-text font-medium">
               <MessageSquare className="size-3" />
               {commentsCount} {commentsCount === 1 ? "note" : "notes"}
             </span>
           )}
           {room.passcodeProtected && (
-            <span className="inline-flex items-center gap-1 text-[11px] text-amber-500 font-medium" title="Passcode protected">
+            <span className="inline-flex items-center gap-1 text-[11px] text-amber-800 dark:text-amber-500 font-medium" title="Passcode protected">
               <Lock className="size-3" />
             </span>
           )}
@@ -730,7 +762,7 @@ function RecentDeliveryCard({ room, workspaceSlug, now }: { room: Room; workspac
           )}
           <Link
             href={href}
-            className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "h-7 px-2.5 rounded-lg text-xs font-semibold text-primary hover:text-primary/90 hover:bg-primary/10 transition-colors cursor-pointer flex items-center gap-1")}
+            className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "h-7 px-2.5 rounded-lg text-xs font-semibold text-primary-text hover:text-primary-text hover:bg-primary/10 transition-colors cursor-pointer flex items-center gap-1")}
           >
               <span>Open</span>
               <ArrowRight className="size-3 group-hover:translate-x-0.5 transition-transform" />

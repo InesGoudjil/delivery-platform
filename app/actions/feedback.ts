@@ -19,12 +19,15 @@ import {
   toggleFeedbackResolvedSchema,
   updateFeedbackSchema,
   updateFeedbackReplySchema,
+  markFeedbackSeenSchema,
   safeValidate,
   type AddFeedbackInput,
   type AddFeedbackReplyInput,
   type UpdateFeedbackInput,
   type UpdateFeedbackReplyInput,
+  type MarkFeedbackSeenInput,
 } from "@/lib/validations";
+import { studioAuthorName } from "@/lib/workspaces/member-name";
 import { checkRateLimit, getClientIp, RATELIMIT_POLICIES } from "@/lib/upstash";
 import { normalizeActionError } from "./safe-action";
 import { runAfterResponse } from "@/lib/after-response";
@@ -68,9 +71,12 @@ function cleanName(name: string | null | undefined): string {
 async function authorNameFor(actor: DeliveryActor, requested?: string): Promise<string> {
   const chosen = cleanName(requested);
   if (actor.kind === "guest") return chosen || "Client";
-  if (chosen) return chosen;
-  const profile = await actor.services.profile.getProfile(actor.userId).catch(() => null);
-  return cleanName(profile?.fullName) || "Studio";
+  // A member signs as themselves: the name the browser sends could be anyone's.
+  const [profile, workspace] = await Promise.all([
+    actor.services.profile.getProfile(actor.userId).catch(() => null),
+    actor.services.workspace.getWorkspaceById(actor.delivery.workspaceId).catch(() => null),
+  ]);
+  return studioAuthorName(profile?.fullName, workspace?.brandName);
 }
 
 function replyDto(reply: FeedbackReply, canModify = true) {
@@ -350,5 +356,25 @@ export async function deleteFeedbackAction(feedbackId: string, shareToken?: stri
     return { success: true };
   } catch (err: unknown) {
     return { error: normalizeActionError(err, "Failed to delete feedback.") };
+  }
+}
+
+/**
+ * The signed-in member has looked at a file version's notes, up to the newest one they were shown.
+ * Nothing is revalidated: the page would re-sign its files and restart the video being watched.
+ */
+export async function markFeedbackSeenAction(params: MarkFeedbackSeenInput): Promise<FeedbackActionResult> {
+  try {
+    const validated = safeValidate(markFeedbackSeenSchema, params);
+    if (!validated.success) return { error: validated.error };
+    const { deliveryId, assetVersionId, through } = validated.data;
+
+    const actor = await resolveDeliveryActor({ deliveryId }, "view");
+    if (actor.kind !== "member") return { error: "Sign in to continue." };
+    await versionInDelivery(actor.services, actor.delivery, assetVersionId);
+    await actor.services.feedback.markSeen(actor.userId, assetVersionId, through);
+    return { success: true };
+  } catch (err: unknown) {
+    return { error: normalizeActionError(err, "Failed to mark notes as seen.") };
   }
 }

@@ -3,6 +3,7 @@
 import { presignDeliveryAssets } from "@/lib/media-server";
 import { resolveThumbnailUrl, resolveMediaUrl } from "@/lib/media";
 import { mapRoomAssets } from "@/lib/client-room/content";
+import { flagNewNotes, newNoteIds } from "@/lib/feedback/new-notes";
 import { assetInDelivery } from "@/lib/client-room/scope";
 import { isStoredShareLink } from "@/core/entities/share-link";
 import {
@@ -69,7 +70,16 @@ export async function loadMoreDeliveryAssetsAction(params: {
       type,
     });
 
-    const mapped = mapRoomAssets(pageData.assets, await actorViewer(actor));
+    const roomAssets = mapRoomAssets(pageData.assets, await actorViewer(actor));
+    // In the studio (a delivery id, no share token), what's new to this member is marked.
+    const notes = shareToken ? [] : pageData.assets.flatMap((a) => a.feedback);
+    const newIds =
+      notes.length > 0
+        ? newNoteIds(notes, await actor.services.feedback.listSeenThrough(notes.map((n) => n.assetVersionId)))
+        : null;
+    const mapped = newIds
+      ? roomAssets.map((a) => ({ ...a, feedback: flagNewNotes(a.feedback ?? [], newIds) }))
+      : roomAssets;
     const presigned = await presignDeliveryAssets(mapped, actor.services.storage, {
       workspaceId: actor.delivery.workspaceId,
       allowDownload: canDownload(actor),

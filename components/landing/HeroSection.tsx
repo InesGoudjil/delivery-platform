@@ -57,14 +57,13 @@ export function HeroSection({ demoHref, startHref }: HeroSectionProps) {
           <div className="lg:col-span-6 space-y-6 text-left">
             {/* Partner Program Badge */}
             <FadeIn delay={0.05} distance={15}>
-              <motion.div
-                className="inline-flex items-center gap-2 rounded-full border border-primary/40 bg-primary/10 px-4 py-1.5 text-xs font-semibold uppercase tracking-wider text-primary"
-                whileHover={{ scale: 1.03 }}
-                transition={{ duration: 0.2 }}
+              <Link
+                href="/#partnership"
+                className="inline-flex min-h-8 items-center gap-2 rounded-full border border-primary/40 bg-primary/10 px-4 py-1.5 text-xs font-semibold uppercase tracking-wider text-primary transition-colors hover:bg-primary/20"
               >
                 <Star className="size-3.5 fill-current" />
                 <span>PARTNER PROGRAM — APPLICATIONS OPEN</span>
-              </motion.div>
+              </Link>
             </FadeIn>
 
             {/* Main Headline */}
@@ -119,13 +118,7 @@ export function HeroSection({ demoHref, startHref }: HeroSectionProps) {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             transition={{ duration: 0.8, delay: 0.2, ease: [0.16, 1, 0.3, 1] }}
           >
-            <div className="relative rounded-[32px] shadow-2xl overflow-hidden border border-white/10 group bg-zinc-950">
-              <div className="max-w-[920px] mx-auto w-full px-2 sm:px-0">
-                <motion.div
-                  className="relative w-full aspect-video rounded-2xl overflow-hidden shadow-2xl border border-white/15 bg-black"
-                  whileHover={{ scale: 1.01 }}
-                  transition={{ duration: 0.3 }}
-                >
+            <div className="relative w-full aspect-video rounded-[28px] overflow-hidden shadow-2xl border border-white/15 bg-black">
                   {/* The poster paints first; the looping, controls-free player fades in over it
                       once it has loaded (see useDeferredReel). */}
                   {/* eslint-disable-next-line @next/next/no-img-element -- Stream sizes it; the optimizer can't fetch this host */}
@@ -150,8 +143,6 @@ export function HeroSection({ demoHref, startHref }: HeroSectionProps) {
                   )}
                   {/* Subtle ambient lighting vignette overlay */}
                   <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent pointer-events-none" />
-                </motion.div>
-              </div>
             </div>
           </motion.div>
         </div>

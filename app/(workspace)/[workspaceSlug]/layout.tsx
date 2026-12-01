@@ -14,6 +14,8 @@ import { MetaComplregEcho } from "@/components/meta/MetaComplregEcho";
 import { PlanIntentRedirect } from "@/components/billing/plan-intent-redirect";
 import { AccentThemeProvider } from "@/components/theme/accent-theme-provider";
 import { EntitlementsProvider } from "@/components/providers/entitlements-provider";
+import { WorkspaceRoleProvider } from "@/components/providers/workspace-role-provider";
+import { studioAuthorName } from "@/lib/workspaces/member-name";
 import { ModalProvider } from "@/components/modals";
 import { ViewPreferencesProvider } from "@/components/providers/view-preferences-provider";
 import { readViewPreferences } from "@/lib/view-preferences";
@@ -56,8 +58,8 @@ export default async function WorkspaceLayout({
   // the check passes, and RLS limits these reads to the visitor's own rows anyway.
   const isOwner = workspace.ownerId === user.id;
   const userWorkspacesRead = services.workspace.getUserWorkspaces(user.id);
-  const [isMember, profile, { plan, entitlements }, userWorkspaces, cookieStore, canCreateWorkspace, planNames] = await Promise.all([
-    services.member.isMember(workspace.id, user.id),
+  const [member, profile, { plan, entitlements }, userWorkspaces, cookieStore, canCreateWorkspace, planNames] = await Promise.all([
+    services.member.getMember(workspace.id, user.id),
     services.profile.getProfile(user.id),
     services.subscription.getPlanAndEntitlements(workspace.id),
     userWorkspacesRead,
@@ -73,7 +75,7 @@ export default async function WorkspaceLayout({
       .catch((): Record<string, string> => ({})),
   ]);
 
-  if (!isOwner && !isMember) {
+  if (!member) {
     if (userWorkspaces.length > 0 && userWorkspaces[0].slug !== workspaceSlug) {
       redirect(`/${userWorkspaces[0].slug}`);
     }
@@ -82,6 +84,11 @@ export default async function WorkspaceLayout({
 
   return (
     <EntitlementsProvider entitlements={entitlements}>
+      <WorkspaceRoleProvider
+        role={member.role}
+        memberName={studioAuthorName(profile?.fullName, workspace.brandName)}
+        workspaceSlug={workspace.slug}
+      >
       {/* Custom accent is a branding feature: plans without it keep the default CineSpace orange. */}
       <AccentThemeProvider
         initialAccent={entitlements.can.customBranding ? workspace.accentColor : null}
@@ -131,6 +138,16 @@ export default async function WorkspaceLayout({
                 </div>
               )}
 
+              {member.readOnlyAt && (
+                <div
+                  role="status"
+                  className="relative z-10 border-b border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-sm text-foreground sm:px-6 lg:px-8"
+                >
+                  You can look but not make changes: this workspace&apos;s plan has no seat for you right now. Ask its
+                  owner to add one.
+                </div>
+              )}
+
               {workspace.suspendedAt && (
                 <div
                   role="alert"
@@ -155,6 +172,7 @@ export default async function WorkspaceLayout({
           </SidebarProvider>
         </ModalProvider>
       </AccentThemeProvider>
+      </WorkspaceRoleProvider>
     </EntitlementsProvider>
   );
 }

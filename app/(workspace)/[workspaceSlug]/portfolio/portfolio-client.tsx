@@ -1,5 +1,6 @@
 "use client";
 
+import { useWorkspaceRole } from "@/components/providers/workspace-role-provider";
 import React, { useState, useEffect, useTransition } from "react";
 import {
   PortfolioAppearance,
@@ -434,6 +435,7 @@ export function PortfolioClient({
     }
   };
 
+  const { canEdit } = useWorkspaceRole();
   const initialApp: PortfolioAppearance = portfolio.appearance || {
     cardSize: "M",
     aspectRatio: "16:9",
@@ -664,14 +666,17 @@ export function PortfolioClient({
         />
 
         {/* 2. Appearance Controls Card */}
+        {canEdit && (
         <AppearanceToolbar
           portfolioId={portfolio.id}
           initialAppearance={appearance}
           onAppearanceChange={setAppearance}
           showFlash={showFlash}
         />
+        )}
 
         {/* 3. Cover Banner & Showcase Hero (Customization placed after Appearance Toolbar) */}
+        {canEdit && (
         <CoverBannerSection
           heroCover={heroCover}
           onHeroCoverChange={setHeroCover}
@@ -687,6 +692,7 @@ export function PortfolioClient({
           isUploadingMedia={isUploadingMedia}
           uploadProgress={uploadProgress}
         />
+        )}
 
         {/* 4. Showcase Work Grid (with direct Set as Hero capability) */}
         <ShowcaseGrid
@@ -699,11 +705,11 @@ export function PortfolioClient({
           appearance={appearance}
           showFlash={showFlash}
           onSelectItem={handleSelectItem}
-          onDeleteItem={handleDeleteItem}
-          onEditItem={handleOpenEdit}
+          onDeleteItem={canEdit ? handleDeleteItem : undefined}
+          onEditItem={canEdit ? handleOpenEdit : undefined}
           onOpenTrash={() => setShowTrashModal(true)}
           heroAssetId={heroCover.assetId}
-          onSetAsHero={handleSetAsHero}
+          onSetAsHero={canEdit ? handleSetAsHero : undefined}
         />
 
       {/* 6. Universal Asset Lightbox Modal (Stills & Films) */}
@@ -724,8 +730,8 @@ export function PortfolioClient({
                 }
               : undefined
           }
-          onDeleteAsset={handleDeleteItem}
-          onEditAsset={handleOpenEdit}
+          onDeleteAsset={canEdit ? handleDeleteItem : undefined}
+          onEditAsset={canEdit ? handleOpenEdit : undefined}
           showFeedback={false}
           showApproval={false}
           showVersions={false}
@@ -750,9 +756,9 @@ export function PortfolioClient({
             setSelectedProject(null);
             setSelectedFilm(film);
           }}
-          onDeleteAsset={handleDeleteProjectAsset}
-          onEditProject={handleOpenEdit}
-          onEditAsset={handleOpenEdit}
+          onDeleteAsset={canEdit ? handleDeleteProjectAsset : undefined}
+          onEditProject={canEdit ? handleOpenEdit : undefined}
+          onEditAsset={canEdit ? handleOpenEdit : undefined}
         />
       )}
 

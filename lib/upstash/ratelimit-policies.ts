@@ -53,6 +53,24 @@ export const RATELIMIT_POLICIES = {
     keyPrefix: "rl:delivery:download-notice",
   },
 
+  // Team invitations are emails from our domain with a studio name the sender chose: limited per
+  // sender, and per sender and address, so revoking and inviting again can't flood an inbox.
+  teamInvite: {
+    attempts: 20,
+    window: "1 h",
+    keyPrefix: "rl:team:invite",
+    message: ({ retryAfter }: RatelimitMessageContext) =>
+      `You've sent a lot of invitations. Please try again in ${retryAfter}.`,
+  },
+
+  teamInviteAddress: {
+    attempts: 3,
+    window: "1 h",
+    keyPrefix: "rl:team:invite-address",
+    message: ({ retryAfter }: RatelimitMessageContext) =>
+      `This person was just emailed several times. Please try again in ${retryAfter}.`,
+  },
+
   authLogin: {
     attempts: 5,
     window: "15 m",

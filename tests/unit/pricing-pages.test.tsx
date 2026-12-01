@@ -68,7 +68,7 @@ describe("landing page pricing", () => {
       "Watermarked previews, password and expiring links", "Download alerts",
       "Your own logo and colours, no CineSpace branding", "5 team seats",
       "Everything in Super 8", "Everything in 16mm", "Everything in 35mm",
-      "For working filmmakers.", "MOST POPULAR",
+      "For working filmmakers.", "RECOMMENDED",
     ]) expect(html).toContain(text);
     expect(html).not.toMatch(/>(Starter|Basic|Pro|Studio)</);
   });

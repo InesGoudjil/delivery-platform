@@ -13,6 +13,8 @@ export interface AssetVersionItem {
 }
 
 export interface FeedbackReplyItem {
+  /** Written by the client, and new to this member when the page loaded. */
+  isNew?: boolean;
   id: string;
   feedbackId: string;
   authorName: string;
@@ -22,6 +24,8 @@ export interface FeedbackReplyItem {
 }
 
 export interface FeedbackItem {
+  /** Written by the client, and new to this member when the page loaded. */
+  isNew?: boolean;
   id: string;
   assetVersionId?: string;
   authorName: string;
@@ -114,6 +118,8 @@ export interface DeliveryDetailClientProps {
   initialApprovedCount?: number;
   initialHasMore?: boolean;
   initialFeedback: FeedbackItem[];
+  /** Opened with ?notes=open: the note to show, or null when none is open any more. */
+  openNote?: { assetId: string; noteId: string } | null;
   features?: Record<string, any>;
   /** CineSpace's WhatsApp sender is set up, so review links can go out on WhatsApp. */
   whatsappAvailable?: boolean;

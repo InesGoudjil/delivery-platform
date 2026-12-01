@@ -55,6 +55,7 @@
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary: var(--primary);
+  --color-primary-text: var(--primary-text);
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
@@ -97,6 +98,8 @@
     --popover-foreground: #0f172a;
     --primary: #f5551d;
     --primary-foreground: #ffffff;
+    /* The accent as text. The workspace accent sets the -light and -dark values (lib/theme-utils.ts). */
+    --primary-text: var(--primary-text-light, #b53f15);
     --secondary: #f1f5f9;
     --secondary-foreground: #0f172a;
     --muted: #f1f5f9;
@@ -140,6 +143,7 @@
     --popover-foreground: #f6f3ec;
     --primary: #f5551d;
     --primary-foreground: #ffffff;
+    --primary-text: var(--primary-text-dark, #f55822);
     --secondary: #1c1c20;
     --secondary-foreground: #f6f3ec;
     --muted: #1c1c20;
@@ -201,7 +205,7 @@ h6,
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-primary-text;
     scrollbar-width: thin;
     scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
   }
@@ -477,7 +481,7 @@ h6,
     padding: 0.625rem 1.25rem;
     font-size: 0.875rem;
     color: var(--primary-foreground, #ffffff);
-    background: linear-gradient(135deg, var(--primary) 0%, rgba(var(--acc-dk-rgb, 200, 60, 20), 1) 100%);
+    background: linear-gradient(135deg, var(--btn-from, var(--primary)) 0%, var(--btn-to, rgb(var(--acc-dk-rgb, 200, 60, 20))) 100%);
     border: 1px solid rgba(var(--acc2-rgb, 255, 138, 69), 0.4);
     box-shadow:
       inset 0 1px 1px rgba(255, 255, 255, 0.4),
@@ -487,10 +491,16 @@ h6,
 
   .glass-btn:hover {
     transform: translateY(-1px);
-    background: linear-gradient(135deg, var(--orange2, #ff6b35) 0%, var(--primary) 100%);
+    background: linear-gradient(135deg, var(--btn-hover, var(--orange2, #ff6b35)) 0%, var(--btn-from, var(--primary)) 100%);
     box-shadow:
       inset 0 1px 1px rgba(255, 255, 255, 0.6),
       0 14px 32px -10px rgba(var(--acc-rgb, 245, 85, 29), 0.7);
+  }
+
+  /* Its own outline: the box-shadow above replaces Tailwind's focus ring. */
+  .glass-btn:focus-visible {
+    outline: 2px solid var(--primary-text);
+    outline-offset: 2px;
   }
 
   .glass-btn:active {
@@ -667,7 +677,7 @@ h6,
     font-size: 0.75rem;
     font-weight: 600;
     background: rgba(16, 185, 129, 0.12);
-    color: #10b981;
+    color: #047857;
     border: 1px solid rgba(16, 185, 129, 0.25);
     -webkit-backdrop-filter: blur(8px);
     backdrop-filter: blur(8px);
@@ -688,7 +698,7 @@ h6,
     font-size: 0.75rem;
     font-weight: 600;
     background: rgba(var(--acc-rgb, 245, 85, 29), 0.12);
-    color: var(--acc, #f5551d);
+    color: var(--primary-text-light, #b53f15);
     border: 1px solid rgba(var(--acc-rgb, 245, 85, 29), 0.28);
     -webkit-backdrop-filter: blur(8px);
     backdrop-filter: blur(8px);
@@ -696,7 +706,7 @@ h6,
   .dark .glass-badge-orange,
   :is(.dark *) .glass-badge-orange {
     background: rgba(var(--acc-rgb, 245, 85, 29), 0.15);
-    color: rgb(var(--acc2-rgb, 255, 138, 69));
+    color: var(--badge-text-dark, rgb(var(--acc2-rgb, 255, 138, 69)));
     border-color: rgba(var(--acc-rgb, 245, 85, 29), 0.35);
   }
 
@@ -709,7 +719,7 @@ h6,
     font-size: 0.75rem;
     font-weight: 600;
     background: rgba(56, 189, 248, 0.12);
-    color: #0284c7;
+    color: #0369a1;
     border: 1px solid rgba(56, 189, 248, 0.25);
     -webkit-backdrop-filter: blur(8px);
     backdrop-filter: blur(8px);

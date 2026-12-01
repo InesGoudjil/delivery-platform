@@ -2,7 +2,7 @@
 
 import { useState, useCallback } from "react";
 import { toast } from "sonner";
-import { Check, Video, ImageIcon, Play, Trash2, Pencil, Download, Loader2, CheckCircle2 } from "lucide-react";
+import { Check, Video, ImageIcon, Play, Trash2, Pencil, Download, Loader2, CheckCircle2, MessageSquare } from "lucide-react";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import {
   MediaCard,
@@ -44,6 +44,10 @@ interface DeliveryAssetsGalleryProps {
   isLoadingMore?: boolean;
   onLoadMore?: (filterTab: "ALL" | "VIDEOS" | "PHOTOS") => Promise<void> | void;
   onSelectItem: (item: GalleryItem) => void;
+  /** How many client notes and replies on the file this member hasn't seen. */
+  unseenCount?: (item: GalleryItem) => number;
+  /** Opens the file on its newest unseen note. */
+  onOpenUnseen?: (item: GalleryItem) => void;
   onToggleApproval?: (itemId: string, currentStatus: string) => void;
   onDeleteAsset?: (item: GalleryItem) => Promise<void> | void;
   onEditAsset?: (item: GalleryItem) => void;
@@ -59,6 +63,8 @@ export function DeliveryAssetsGallery({
   isLoadingMore = false,
   onLoadMore,
   onSelectItem,
+  unseenCount,
+  onOpenUnseen,
   onToggleApproval,
   onDeleteAsset,
   onEditAsset,
@@ -175,6 +181,7 @@ export function DeliveryAssetsGallery({
                 (item.aspectRatio as any)?.cssRatio ||
                 "16:9"
               : item.aspectRatio || "16:9";
+          const unseen = unseenCount?.(item) ?? 0;
 
           return (
             <MediaGridItem key={item.id} ratio={masonryRatio({ aspectRatio: item.aspectRatio, type: item.type })}>
@@ -204,6 +211,20 @@ export function DeliveryAssetsGallery({
                 glareIntensity={0.1}
                 topLeft={
                   <>
+                    {unseen > 0 && onOpenUnseen && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenUnseen(item);
+                        }}
+                        aria-label={`${unseen} new, open client ${unseen === 1 ? "note" : "notes"} on ${item.title}`}
+                        className="relative inline-flex h-7 items-center gap-1.5 rounded-full bg-white px-2.5 text-xs font-bold text-zinc-950 shadow-md ring-1 ring-black/20 cursor-pointer transition-transform duration-100 active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100 after:absolute after:-inset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                      >
+                        <MessageSquare className="size-3.5" />
+                        {unseen > 99 ? "99+" : unseen} new
+                      </button>
+                    )}
                     <MediaBadge type={item.type} />
                     <VersionBadge
                       versionNumber={item.versionNumber || 1}

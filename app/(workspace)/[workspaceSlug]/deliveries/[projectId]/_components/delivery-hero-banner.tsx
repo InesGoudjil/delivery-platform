@@ -45,10 +45,11 @@ interface DeliveryHeroBannerProps {
   /** Show the Silo controls: the plan has it, or this project is in it. Hidden by default. */
   showSiloControls?: boolean;
   onOpenShareDialog: () => void;
-  onOpenEditDialog: () => void;
+  /** Left out for members who may not. */
+  onOpenEditDialog?: () => void;
   onArchive: () => void;
   onRestoreFromSilo?: () => void;
-  onOpenPublishDialog: () => void;
+  onOpenPublishDialog?: () => void;
   onOpenDownloadDialog?: () => void;
   onDeleteDelivery?: () => void;
   isDeletingDelivery?: boolean;
@@ -182,6 +183,7 @@ export function DeliveryHeroBanner({
                 align="end"
                 className="w-56 rounded-2xl bg-popover border border-border text-popover-foreground p-2 shadow-2xl backdrop-blur-xl z-50 animate-in fade-in zoom-in-95 duration-150"
               >
+                {onOpenEditDialog && (
                 <DropdownMenuItem
                   onClick={onOpenEditDialog}
                   className="flex items-center gap-2.5 p-2.5 rounded-xl text-xs font-semibold cursor-pointer"
@@ -189,7 +191,9 @@ export function DeliveryHeroBanner({
                   <Pencil className="size-4 text-primary shrink-0" />
                   <span>Edit Delivery</span>
                 </DropdownMenuItem>
+                )}
 
+                {onOpenPublishDialog && (
                 <DropdownMenuItem
                   onClick={onOpenPublishDialog}
                   className="flex items-center gap-2.5 p-2.5 rounded-xl text-xs font-semibold cursor-pointer"
@@ -197,6 +201,7 @@ export function DeliveryHeroBanner({
                   <Sparkles className="size-4 text-amber-400 shrink-0" />
                   <span>Publish to Portfolio</span>
                 </DropdownMenuItem>
+                )}
 
                 {onOpenDownloadDialog && (
                   <DropdownMenuItem
@@ -283,6 +288,7 @@ export function DeliveryHeroBanner({
           </Button>
 
           {/* EDIT DELIVERY Button -> Opens Edit Delivery Dialog */}
+          {onOpenEditDialog && (
           <Button
             onClick={onOpenEditDialog}
             variant="outline"
@@ -291,6 +297,7 @@ export function DeliveryHeroBanner({
             <Pencil className="size-3.5" />
             <TypographySpan>EDIT DELIVERY</TypographySpan>
           </Button>
+          )}
 
           {/* The Silo */}
           {!showSiloControls ? null : siloStatus === "archiving" || siloStatus === "restoring" ? (
@@ -324,6 +331,7 @@ export function DeliveryHeroBanner({
           )}
 
           {/* PUBLISH TO PORTFOLIO Button */}
+          {onOpenPublishDialog && (
           <Button
             onClick={onOpenPublishDialog}
             variant="outline"
@@ -332,6 +340,7 @@ export function DeliveryHeroBanner({
             <Sparkles className="size-3.5" />
             <TypographySpan>PUBLISH TO PORTFOLIO</TypographySpan>
           </Button>
+          )}
 
           {/* DOWNLOAD ALL Button -> Opens Download Package Modal */}
           {onOpenDownloadDialog && (
