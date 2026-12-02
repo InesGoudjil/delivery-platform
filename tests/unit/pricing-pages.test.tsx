@@ -73,10 +73,13 @@ describe("landing page pricing", () => {
     expect(html).not.toMatch(/>(Starter|Basic|Pro|Studio)</);
   });
 
-  it("says save up to 17% with Pedro's yearly prices", () => {
+  it("says save 17% with Pedro's yearly prices, in whole dollars a month", () => {
     const yearly = { basic: 13900, pro: 34900, studio: 72900 };
     const plans = [...newPlans, ...Object.entries(yearly).map(([slug, cents]) => plan(`${slug}-yearly`, SEED_PLANS[slug].name!, cents, "year"))];
-    expect(renderLanding(plans)).toContain("Save up to 17%");
+    const html = renderLanding(plans);
+    expect(html).toContain("Save 17%");
+    expect(html).not.toContain("Save up to");
+    expect(html).not.toMatch(/\$\d+\.\d{2}/);
   });
 
   it("only lists what a plan's features grant", () => {

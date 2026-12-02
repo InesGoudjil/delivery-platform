@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Check, Info, Minus, Loader2 } from "lucide-react";
+import { Check, Info, Minus, Loader2, Vault } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   motion,
@@ -19,7 +19,7 @@ import {
   type PlanTierGroup,
 } from "@/core/entities/plan";
 import { formatUsd, monthlyPriceCents as monthlyCents } from "@/lib/billing/price";
-import { POPULAR_TIER, planBullets, planMatrix, planTagline } from "@/lib/billing/plan-copy";
+import { POPULAR_TIER, planBullets, planMatrix, planTagline, type HintIcon } from "@/lib/billing/plan-copy";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 export interface PricingPlanItem {
@@ -54,8 +54,9 @@ export function resolvePricingPlans(plans?: PricingPlanItem[]): PricingPlanItem[
   }));
 }
 
-/** The (i) next to a feature: its explanation on hover and keyboard focus. */
-function Hint({ label, text }: { label: string; text: string }) {
+/** The (i), or a vault for The Silo, next to a feature: its explanation on hover and keyboard focus. */
+function Hint({ label, text, icon = "info" }: { label: string; text: string; icon?: HintIcon }) {
+  const Icon = icon === "vault" ? Vault : Info;
   return (
     <TooltipProvider>
       <Tooltip>
@@ -63,7 +64,7 @@ function Hint({ label, text }: { label: string; text: string }) {
           aria-label={`${label}: ${text}`}
           className="ml-1.5 inline-flex align-middle text-[#aeaeb4] hover:text-white"
         >
-          <Info className="size-3.5" />
+          <Icon className="size-3.5" />
         </TooltipTrigger>
         <TooltipContent>{text}</TooltipContent>
       </Tooltip>
@@ -230,7 +231,7 @@ export function PricingSection({
                         <span className="text-xs text-[#aeaeb4] font-medium">/MO</span>
                       )}
                     </div>
-                    <span className="text-[11px] text-primary block mt-1">{billingNote}</span>
+                    {/* <span className="text-[11px] text-primary block mt-1">{billingNote}</span> */}
                   </div>
 
                   <ul className="space-y-3 text-xs text-[#aeaeb4] pt-2">
@@ -239,7 +240,7 @@ export function PricingSection({
                         <Check className="size-3.5 text-primary shrink-0 mt-0.5" />
                         <span>
                           {feat.text}
-                          {feat.hint && <Hint label={feat.text} text={feat.hint} />}
+                          {feat.hint && <Hint label={feat.text} text={feat.hint} icon={feat.hintIcon} />}
                         </span>
                       </li>
                     ))}
@@ -326,7 +327,7 @@ export function PricingSection({
                 <tr key={row.name} className="hover:bg-white/[0.02]">
                   <th scope="row" className="sticky left-0 z-10 w-32 bg-[#121217] p-4 font-medium text-white shadow-[1px_0_0_rgba(255,255,255,0.1)] sm:w-1/3 sm:p-6 sm:shadow-none">
                     {row.name}
-                    {row.hint && <Hint label={row.name} text={row.hint} />}
+                    {row.hint && <Hint label={row.name} text={row.hint} icon={row.hintIcon} />}
                   </th>
                   {row.values.map((value, i) => {
                     const popular = tiers[i].tier === POPULAR_TIER;

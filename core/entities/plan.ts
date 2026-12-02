@@ -89,14 +89,14 @@ export function yearlySavingsPercent(monthlyCents: number, yearlyCents: number):
   return saved > 0 ? Math.floor(saved * 100 + 1e-9) : 0;
 }
 
-/** "Save 25%", or "Save up to 25%" when tiers save different amounts; null when paying yearly saves nothing. */
+/** "Save 17%": the biggest saving across the tiers sold yearly; null when paying yearly saves nothing. */
 export function yearlySavingsLabel<P extends PricedPlan>(groups: PlanTierGroup<P>[]): string | null {
   const savings = groups
     .filter((group) => group.yearly)
     .map((group) => yearlySavingsPercent(group.monthly.priceCents, group.yearly!.priceCents));
   const best = Math.max(0, ...savings);
   if (best === 0) return null;
-  return savings.every((saving) => saving === best) ? `Save ${best}%` : `Save up to ${best}%`;
+  return `Save ${best}%`;
 }
 
 export const SEED_PLANS: Record<string, Partial<Plan>> = {
