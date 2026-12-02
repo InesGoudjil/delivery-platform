@@ -74,17 +74,19 @@ describe("yearly savings", () => {
     expect(yearlySavingsPercent(0, 0)).toBe(0);
   });
 
-  it("labels the toggle with one saving, or the best one when tiers differ", () => {
+  it("labels the toggle with the best saving across tiers", () => {
     expect(yearlySavingsLabel(groupPlanTiers([starter, pro, proYearly, studio, studioYearly]))).toBe("Save 25%");
     const studioTwoMonthsFree = { ...studioYearly, priceCents: 69000 };
-    expect(yearlySavingsLabel(groupPlanTiers([pro, proYearly, studio, studioTwoMonthsFree]))).toBe("Save up to 25%");
+    expect(yearlySavingsLabel(groupPlanTiers([pro, proYearly, studio, studioTwoMonthsFree]))).toBe("Save 25%");
     expect(yearlySavingsLabel(groupPlanTiers([starter, basic, pro]))).toBeNull();
   });
 });
 
 describe("prices", () => {
-  it("spreads a yearly price over twelve months", () => {
-    expect(monthlyPriceCents(proYearly)).toBe(2175);
+  it("spreads a yearly price over twelve months, rounded up to whole dollars", () => {
+    expect(monthlyPriceCents(proYearly)).toBe(2200); // $261/yr is $21.75/mo
+    expect(monthlyPriceCents({ slug: "basic-yearly", priceCents: 13900, billingInterval: "year" })).toBe(1200);
+    expect(monthlyPriceCents({ slug: "pro-yearly", priceCents: 34800, billingInterval: "year" })).toBe(2900);
     expect(monthlyPriceCents(pro)).toBe(2900);
   });
 

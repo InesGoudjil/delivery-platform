@@ -48,7 +48,11 @@ export interface PlanBullet {
   text: string;
   /** Shown on hover and focus. */
   hint?: string;
+  /** The hint's icon: an (i) by default, a vault for The Silo. */
+  hintIcon?: HintIcon;
 }
+
+export type HintIcon = "info" | "vault";
 
 export function planTagline(tier: string): string | null {
   return TAGLINES[planTier(tier)] ?? null;
@@ -87,8 +91,8 @@ export function planBullets<P extends CopyPlan>(tier: PlanTierGroup<P>, previous
   const before = withDefaults(previous?.monthly.features);
   const adds = (flag: string) => Boolean(f[flag]) && !before[flag];
   const bullets: PlanBullet[] = [{ text: `${formatStorage(Number(f.storage_gb ?? 0))} storage` }];
-  const add = (text: string | null | false, hint?: string) => {
-    if (text) bullets.push({ text, hint });
+  const add = (text: string | null | false, hint?: string, hintIcon?: HintIcon) => {
+    if (text) bullets.push({ text, hint, hintIcon });
   };
 
   const links = clientLinksLabel(f, tier.tier);
@@ -104,7 +108,7 @@ export function planBullets<P extends CopyPlan>(tier: PlanTierGroup<P>, previous
   }
   add(protectionLabel(adds));
   add(adds("download_notifications") && "Download alerts");
-  add(adds("silo_archive") && `Access to The Silo${SILO_ON_SALE ? "" : " (coming soon)"}`, SILO_HINT);
+  add(adds("silo_archive") && `Access to The Silo${SILO_ON_SALE ? "" : " (coming soon)"}`, SILO_HINT, "vault");
   if (adds("branding") && adds("white_label")) add("Your own logo and colours, no CineSpace branding");
   else {
     add(adds("branding") && "Your own logo and colours");
@@ -128,13 +132,20 @@ function withDefaults(features: Features | undefined): Features {
 /** The comparison table's rows: one value per tier, in the tiers' order. */
 export function planMatrix<P extends CopyPlan>(
   tiers: PlanTierGroup<P>[]
-): { name: string; hint?: string; values: (string | boolean)[] }[] {
-  const row = (name: string, value: (f: Features, tier: string) => string | boolean, hint?: string) => ({
+): { name: string; hint?: string; hintIcon?: HintIcon; values: (string | boolean)[] }[] {
+  const row = (
+    name: string,
+    value: (f: Features, tier: string) => string | boolean,
+    hint?: string,
+    hintIcon?: HintIcon
+  ) => ({
     name,
     hint,
+    hintIcon,
     values: tiers.map((tier) => value(withDefaults(tier.monthly.features), tier.tier)),
   });
-  const flag = (name: string, key: string, hint?: string) => row(name, (f) => Boolean(f[key]), hint);
+  const flag = (name: string, key: string, hint?: string, hintIcon?: HintIcon) =>
+    row(name, (f) => Boolean(f[key]), hint, hintIcon);
   const films = (f: Features) => Number(f.portfolio_videos ?? -1);
 
   return [
@@ -148,7 +159,7 @@ export function planMatrix<P extends CopyPlan>(
     flag("Password-protected links", "password_protected"),
     flag("Long-lived links (over 30 days)", "extended_link_expiry"),
     flag("Download alerts", "download_notifications"),
-    flag(`The Silo${SILO_ON_SALE ? "" : " (coming soon)"}`, "silo_archive", SILO_HINT),
+    flag(`The Silo${SILO_ON_SALE ? "" : " (coming soon)"}`, "silo_archive", SILO_HINT, "vault"),
     flag("Your own logo and colours", "branding"),
     flag("No CineSpace branding", "white_label"),
     flag("Priority support", "priority_support"),

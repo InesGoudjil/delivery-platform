@@ -17,12 +17,12 @@ import {
 import { createPlanAction, savePlanTierAction } from "@/app/actions/admin";
 import { YEARLY_SLUG_SUFFIX, yearlySavingsPercent } from "@/core/entities/plan";
 import type { WorkspaceFeatureConfig } from "@/core/entities/workspace";
-import { formatUsd } from "@/lib/billing/price";
+import { formatUsd, monthlyPriceCents } from "@/lib/billing/price";
 import { shareLinksPerDelivery } from "@/lib/share-links/limits";
 import type { AdminPlanItem } from "./subscriptions-client";
 
-/** The yearly price suggested when turning yearly on: 25% off twelve monthly payments. */
-const SUGGESTED_YEARLY_DISCOUNT = 0.25;
+/** The yearly price suggested when turning yearly on: 17% off twelve monthly payments. */
+const SUGGESTED_YEARLY_DISCOUNT = 0.17;
 
 type Language = "en" | "ar";
 
@@ -131,7 +131,9 @@ interface Draft {
 
 const toUsd = (cents: number) => Math.round(cents) / 100;
 const toCents = (usd: number) => Math.round(usd * 100);
-const suggestedYearlyUsd = (monthlyUsd: number) => toUsd(toCents(monthlyUsd) * 12 * (1 - SUGGESTED_YEARLY_DISCOUNT));
+/** Rounded to whole dollars: $14/mo suggests $139/yr, $35/mo suggests $349/yr. */
+const suggestedYearlyUsd = (monthlyUsd: number) =>
+  Math.round((toCents(monthlyUsd) * 12 * (1 - SUGGESTED_YEARLY_DISCOUNT)) / 100);
 const slugify = (value: string) =>
   value.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 
@@ -442,25 +444,29 @@ function PlanEditorForm({
                     id="plan-yearly-price"
                     type="number"
                     min={1}
-                    step="0.01"
+                    step="1"
                     value={draft.yearlyPriceUsd}
                     onChange={(e) => set("yearlyPriceUsd", Number(e.target.value))}
                   />
                 </Field>
                 <Button type="button" variant="outline" onClick={() => set("yearlyPriceUsd", suggestedYearlyUsd(draft.priceUsd))}>
-                  Use 25% off
+                  Use 17% off
                 </Button>
               </div>
               <p className="text-xs text-muted-foreground">
                 Twelve monthly payments come to {formatUsd(monthlyCents * 12)}. The pricing pages show{" "}
-                <span className="font-medium text-foreground">{formatUsd(Math.round(yearlyCents / 12))}/mo</span>
+                <span className="font-medium text-foreground">
+                  {formatUsd(monthlyPriceCents({ slug: draft.slug, priceCents: yearlyCents, billingInterval: "year" }))}/mo
+                </span>
                 {saving > 0 ? (
                   <>
                     , billed yearly, <span className="font-medium text-primary">save {saving}%</span>.
                   </>
                 ) : (
                   ", billed yearly."
-                )}
+                )}{" "}
+                Monthly prices there are rounded up to whole dollars, and the Monthly / Yearly switch shows the
+                biggest saving across all plans.
               </p>
             </div>
           )}
