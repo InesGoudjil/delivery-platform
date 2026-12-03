@@ -4,7 +4,8 @@
  * File-location columns (asset_versions.raw_file_url, thumbnail_url, hls_manifest_url,
  * cover URLs, appearance JSON) hold one of:
  *   - an R2 object key: "private/workspaces/<workspaceId>/deliveries/<deliveryId>/...",
- *     "public/workspaces/<workspaceId>/portfolio/...", or a legacy "workspaces/<workspaceId>/..."
+ *     "public/workspaces/<workspaceId>/portfolio/...", "public/workspaces/<workspaceId>/branding/..."
+ *     (workspaces.logo_url, user_profiles.avatar_url), or a legacy "workspaces/<workspaceId>/..."
  *   - the same key inside a URL: a public-bucket URL, a presigned URL, or "/api/media/<key>"
  *   - a Cloudflare Stream video: a bare 32-hex UID, "/api/media/<uid>", or
  *     "https://<videodelivery.net | customer-*.cloudflarestream.com>/<uid>/..."
@@ -139,6 +140,45 @@ export function isDeliveryCoverKey(
   if (parsed?.kind !== "r2" || parsed.visibility !== "private") return false;
   const prefix = `private/workspaces/${workspaceId!.toLowerCase()}/deliveries/${deliveryId!.toLowerCase()}/cover/`;
   return parsed.key.startsWith(prefix) && parsed.key.length > prefix.length;
+}
+
+/** True for a public R2 object strictly under `prefix` (not the prefix itself). */
+function isPublicKeyUnder(parsed: StoredMedia | null, prefix: string): boolean {
+  return (
+    parsed?.kind === "r2" &&
+    parsed.visibility === "public" &&
+    parsed.key.startsWith(prefix) &&
+    parsed.key.length > prefix.length
+  );
+}
+
+/**
+ * True when the value is a logo of this workspace: a public R2 object under
+ * "public/workspaces/<workspaceId>/branding/logo/" (as a key or inside a URL). Only the server
+ * creates objects there (see AssetUploadService.requestBrandingImageUpload).
+ */
+export function isWorkspaceLogoKey(value: string | null | undefined, workspaceId: string | null | undefined): boolean {
+  if (!isUuid(workspaceId)) return false;
+  return isPublicKeyUnder(parseStoredMedia(value), `public/workspaces/${workspaceId!.toLowerCase()}/branding/logo/`);
+}
+
+/**
+ * True when the value is a profile photo of this user: a public R2 object under
+ * "public/workspaces/<workspace>/branding/avatars/<userId>/", where the workspace is the one it
+ * was uploaded from (any workspace, unless `workspaceId` is given). Only the server creates
+ * objects there, each under the id of the signed-in member who uploaded it.
+ */
+export function isProfilePhotoKey(
+  value: string | null | undefined,
+  userId: string | null | undefined,
+  workspaceId?: string
+): boolean {
+  if (!isUuid(userId)) return false;
+  if (workspaceId !== undefined && !isUuid(workspaceId)) return false;
+  const parsed = parseStoredMedia(value);
+  if (parsed?.kind !== "r2" || !parsed.workspaceId) return false;
+  if (workspaceId !== undefined && parsed.workspaceId !== workspaceId.toLowerCase()) return false;
+  return isPublicKeyUnder(parsed, `public/workspaces/${parsed.workspaceId}/branding/avatars/${userId!.toLowerCase()}/`);
 }
 
 /** The Stream UID a value points at, or null. */

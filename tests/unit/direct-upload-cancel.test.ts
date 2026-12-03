@@ -12,6 +12,9 @@ vi.mock("@/app/actions/upload", () => actions);
 const inspectMediaFile = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/media-inspector", () => ({ inspectMediaFile }));
 
+const makePhotoThumbnail = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/image-thumbnail", () => ({ makePhotoThumbnail }));
+
 import { directUploadMediaFile, isUploadCancelled } from "@/components/workspaces/video-uploader";
 
 /** A stand-in XMLHttpRequest that the test finishes by hand. */
@@ -77,6 +80,7 @@ beforeEach(() => {
   FakeXhr.made = [];
   vi.stubGlobal("XMLHttpRequest", FakeXhr);
   inspectMediaFile.mockReset().mockResolvedValue({ success: false });
+  makePhotoThumbnail.mockReset().mockResolvedValue(null);
   actions.requestAssetUploadAction.mockReset().mockResolvedValue(granted);
   actions.confirmUploadCompletedAction.mockReset().mockResolvedValue(confirmed);
   actions.discardUploadAction.mockReset().mockResolvedValue({ success: true, discarded: true });
@@ -263,5 +267,93 @@ describe("an upload that doesn't finish is taken back", () => {
     FakeXhr.made[1].finish(200);
     expect(await error).toBeInstanceOf(Error);
     expect(discarded()).toEqual([]);
+  });
+});
+
+describe("photo thumbnails", () => {
+  const thumbnailBlob = new Blob([new Uint8Array(40)], { type: "image/webp" });
+  const grantedWithThumbnail = {
+    ...granted,
+    thumbnailUpload: { uploadUrl: "https://r2.example/thumb", uploadType: "presigned_put", headers: { "Content-Type": "image/webp" } },
+  };
+  const uploadPhoto = (extra: Record<string, unknown> = {}) =>
+    directUploadMediaFile({
+      workspaceId: "ws-1",
+      projectId: "delivery-1",
+      file: new File([new Uint8Array(128)], "still.jpg", { type: "image/jpeg" }),
+      ...extra,
+    });
+
+  it("asks for a thumbnail, sends it first, then the original", async () => {
+    makePhotoThumbnail.mockResolvedValue(thumbnailBlob);
+    actions.requestAssetUploadAction.mockResolvedValue(grantedWithThumbnail);
+    const done = uploadPhoto();
+    await settle();
+    expect(actions.requestAssetUploadAction).toHaveBeenCalledWith(expect.objectContaining({ thumbnailSizeBytes: 40 }));
+    expect(FakeXhr.made).toHaveLength(1);
+    FakeXhr.made[0].finish();
+    await settle();
+    expect(FakeXhr.made).toHaveLength(2);
+    FakeXhr.made[1].finish();
+    await expect(done).resolves.toMatchObject({ asset: { id: "asset-1" } });
+    expect(actions.confirmUploadCompletedAction).toHaveBeenCalledWith({ assetVersionId: "version-1" });
+  });
+
+  it("carries on with the original when the thumbnail upload fails", async () => {
+    makePhotoThumbnail.mockResolvedValue(thumbnailBlob);
+    actions.requestAssetUploadAction.mockResolvedValue(grantedWithThumbnail);
+    const done = uploadPhoto();
+    await settle();
+    FakeXhr.made[0].finish(403);
+    await settle();
+    FakeXhr.made[1].finish();
+    await expect(done).resolves.toMatchObject({ asset: { id: "asset-1" } });
+    expect(actions.discardUploadAction).not.toHaveBeenCalled();
+  });
+
+  it("asks for no thumbnail when none could be made", async () => {
+    const done = uploadPhoto();
+    await settle();
+    expect(actions.requestAssetUploadAction.mock.calls[0][0].thumbnailSizeBytes).toBeUndefined();
+    FakeXhr.made[0].finish();
+    await done;
+    expect(FakeXhr.made).toHaveLength(1);
+  });
+
+  it("makes none for videos, covers, hero or branding images", async () => {
+    const video = upload();
+    await settle();
+    FakeXhr.made[0].finish();
+    await video;
+    for (const placement of ["cover", "hero", "branding"]) {
+      const done = uploadPhoto({ projectId: "", placement });
+      await settle();
+      FakeXhr.made[FakeXhr.made.length - 1].finish();
+      await done;
+    }
+    expect(makePhotoThumbnail).not.toHaveBeenCalled();
+  });
+
+  it("makes one for portfolio and project photos", async () => {
+    for (const placement of ["portfolio", "project"]) {
+      const done = uploadPhoto({ projectId: "", placement });
+      await settle();
+      FakeXhr.made[FakeXhr.made.length - 1].finish();
+      await done;
+    }
+    expect(makePhotoThumbnail).toHaveBeenCalledTimes(2);
+  });
+
+  it("takes the upload back when cancelled while the thumbnail is sent", async () => {
+    makePhotoThumbnail.mockResolvedValue(thumbnailBlob);
+    actions.requestAssetUploadAction.mockResolvedValue(grantedWithThumbnail);
+    const controller = new AbortController();
+    const done = uploadPhoto({ signal: controller.signal });
+    await settle();
+    controller.abort();
+    expect(isUploadCancelled(await done.catch((e) => e))).toBe(true);
+    await settle();
+    expect(actions.discardUploadAction).toHaveBeenCalledWith({ assetVersionId: "version-1" });
+    expect(actions.confirmUploadCompletedAction).not.toHaveBeenCalled();
   });
 });

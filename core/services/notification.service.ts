@@ -20,6 +20,8 @@ import { env } from "@/lib/env";
 import { linkOrigin } from "@/lib/app-origin";
 import { clientLinkUrl, shortLinksEnabled } from "@/lib/share-links/urls";
 import { oneLine } from "@/lib/security/html";
+import { resolveMediaUrl } from "@/lib/media";
+import { parseStoredMedia } from "@/lib/storage/keys";
 
 export interface DispatchWhatsAppParams {
   workspaceId: string;
@@ -137,13 +139,35 @@ function clientSender(studio: string): string {
   return `${oneLine(studio.replace(/["<>]/g, ""), 60) || "CineSpace"} via CineSpace`;
 }
 
+/**
+ * A stored image (workspaces.logo_url) as an absolute URL an email client can load: a public R2
+ * object on the public domain (or the app's /api/media route without one), an outside http(s)
+ * URL as it is. Older data-URL logos are left out (email clients don't show them), and so is
+ * anything private.
+ */
+function emailImageUrl(value: string | null | undefined, origin?: string): string | null {
+  const stored = parseStoredMedia(value);
+  if (!stored || stored.kind === "stream" || (stored.kind === "r2" && stored.visibility !== "public")) return null;
+  const url = resolveMediaUrl(value);
+  if (/^https?:\/\//i.test(url)) return url;
+  if (url.startsWith("/") && !url.startsWith("//")) {
+    // No configured origin: leave the logo out rather than fail the email.
+    try {
+      return `${linkOrigin(origin)}${url}`;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 /** 35mm and up show the filmmaker's logo and colours; Super 8 and 16mm get the footer. */
-function clientLayout(workspace: Workspace, planSlug: string | null | undefined): EmailLayout {
+function clientLayout(workspace: Workspace, planSlug: string | null | undefined, origin?: string): EmailLayout {
   const premium = PREMIUM_PLANS.has(planTier(planSlug ?? ""));
   return {
     kind: "client",
     brandName: studioName(workspace),
-    logoUrl: premium ? (workspace.logoUrl ?? null) : null,
+    logoUrl: premium ? emailImageUrl(workspace.logoUrl, origin) : null,
     accentColor: premium ? (workspace.accentColor ?? null) : null,
     footer: premium ? "none" : "delivered-with-cinespace",
   };
@@ -281,7 +305,7 @@ export class NotificationService {
         custom_message: clip(params.customMessage ?? "", CUSTOM_MESSAGE_MAX),
         passcode_required: (params.link ? params.link.hasPasscode : Boolean(delivery.passcodeHash)) ? "yes" : "",
       },
-      layout: clientLayout(workspace, plan?.slug),
+      layout: clientLayout(workspace, plan?.slug, params.origin),
       fromName: clientSender(studio),
       replyTo: params.replyTo || (await this.ownerEmail(workspace)),
       workspaceId: workspace.id,
@@ -661,7 +685,7 @@ export class NotificationService {
         delivery_link: ctx.deliveryLink,
         ...values(ctx),
       },
-      layout: clientLayout(workspace, plan?.slug),
+      layout: clientLayout(workspace, plan?.slug, options.origin),
       fromName: clientSender(studio),
       replyTo: options.replyTo || (await this.ownerEmail(workspace)),
       workspaceId: workspace.id,

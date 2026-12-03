@@ -1,4 +1,4 @@
-import type { UploadPlacement } from "@/lib/validations/upload";
+import type { BrandingImageKind, UploadPlacement } from "@/lib/validations/upload";
 
 export type StorageAssetType = "video" | "image" | "raw_file";
 
@@ -28,8 +28,16 @@ export interface CreateUploadUrlParams {
    * Which flow a public upload comes from; decides its key prefix (see uploadPlacementSchema).
    * For a private upload only "cover" counts: the delivery's cover image, stored under
    * deliveries/<deliveryId>/cover/ (set by the server only, never from client input).
+   * "logo" and "avatar" are branding images, also set by the server only: the workspace's logo,
+   * stored under branding/logo/<assetId>/, and a member's profile photo, stored under
+   * branding/avatars/<assetId>/, where assetId is the member's user id.
    */
-  placement?: UploadPlacement;
+  placement?: UploadPlacement | BrandingImageKind;
+  /**
+   * Photos only: also reserve a key for a WebP thumbnail of exactly this size, next to the
+   * file, and sign a second upload for it (returned as `thumbnailUpload`).
+   */
+  thumbnailSizeBytes?: number;
 }
 
 export interface DirectUploadResult {
@@ -40,6 +48,14 @@ export interface DirectUploadResult {
   /** Headers the browser must send with the upload, exactly as given. */
   headers?: Record<string, string>;
   uploadType: "direct_post" | "tus_chunked" | "presigned_put";
+  /** A second presigned PUT for the photo's thumbnail, when one was asked for. */
+  thumbnailUpload?: {
+    uploadUrl: string;
+    /** The reserved R2 key the thumbnail will be stored under. */
+    providerUid: string;
+    headers: Record<string, string>;
+    uploadType: "presigned_put";
+  };
 }
 
 export interface PlaybackInfo {

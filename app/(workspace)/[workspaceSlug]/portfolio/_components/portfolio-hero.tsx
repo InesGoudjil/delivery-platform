@@ -13,8 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { TypographyH1, TypographyLead, TypographySpan } from "@/components/ui/typography";
-import { UploadFilmModal } from "./upload-film-modal";
-import { UploadProjectModal } from "./upload-project-modal";
+import { UploadFilmModal, UploadProjectModal } from "./lazy-upload-modals";
 import { PortfolioItem } from "../portfolio-client";
 import { cn } from "@/lib/utils";
 

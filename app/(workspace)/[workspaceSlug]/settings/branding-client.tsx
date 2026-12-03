@@ -18,6 +18,8 @@ import { useAccentTheme } from "@/components/theme/accent-theme-provider";
 import { useOptionalEntitlements } from "@/components/providers/entitlements-provider";
 import { toast } from "sonner";
 import { createUploadProgressToast } from "@/lib/upload-toast";
+import { resolveMediaUrl } from "@/lib/media";
+import { directUploadBrandingImage } from "@/components/workspaces/video-uploader";
 import {
   ImageCropEditorDialog,
   ImageCropResult,
@@ -74,13 +76,20 @@ export function BrandingClient({
   };
   const [whatsapp, setWhatsapp] = useState(portfolio.whatsappNumber || "+971501234567");
 
-  // 1. Studio Brand Logo (workspace level)
+  // 1. Studio Brand Logo (workspace level) and 2. Filmmaker / User Profile Photo (user_profile
+  //    level): the stored values (an R2 location, or an older data URL), saved as soon as an
+  //    image is uploaded or removed, never with "Save Changes".
   const [logoUrl, setLogoUrl] = useState<string | null>(workspace.logoUrl || null);
-
-  // 2. Filmmaker / User Profile Photo (user_profile level)
   const [avatarUrl, setAvatarUrl] = useState<string | null>(
     userProfile?.avatarUrl || null
   );
+
+  // The cropped image as this browser has it: shown from the moment it's applied, and edited
+  // again from here (no download). Never saved.
+  const [logoPreview, setLogoPreview] = useState<string | null>(null);
+  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
+  const logoSrc = logoPreview || resolveMediaUrl(logoUrl) || null;
+  const avatarSrc = avatarPreview || resolveMediaUrl(avatarUrl) || null;
 
   // 3. Hero Cover is now curated under Portfolio screen
   const currentHeroCover = portfolio.appearance?.heroCover;
@@ -193,17 +202,18 @@ export function BrandingClient({
       );
       return;
     }
-    if (!logoUrl) return;
+    if (!logoSrc) return;
     setCropEditor({
       isOpen: true,
       mode: "logo",
-      imageSrc: logoUrl,
+      imageSrc: logoSrc,
       fileName: "brand-logo.png",
     });
   };
 
   const handleRemoveLogo = () => {
     setLogoUrl(null);
+    setLogoPreview(null);
     mutateWorkspace(
       (curr) => (curr ? applyUpdateWorkspaceBranding(curr, { logoUrl: null }) : curr),
       { revalidate: false }
@@ -241,17 +251,18 @@ export function BrandingClient({
   };
 
   const handleEditAvatar = () => {
-    if (!avatarUrl) return;
+    if (!avatarSrc) return;
     setCropEditor({
       isOpen: true,
       mode: "avatar",
-      imageSrc: avatarUrl,
+      imageSrc: avatarSrc,
       fileName: "profile-avatar.jpg",
     });
   };
 
   const handleRemoveAvatar = () => {
     setAvatarUrl(null);
+    setAvatarPreview(null);
     startTransition(async () => {
       const res = await updateBrandingAction(workspace.id, portfolio.id, {
         avatarUrl: null,
@@ -268,63 +279,65 @@ export function BrandingClient({
   };
 
   // --- CROP CONFIRMATION HANDLER ---
+  // The cropped file is uploaded to storage like other media, and the workspace (logo) or the
+  // profile (photo) then points at the stored object. The data URL is only a local preview.
   const handleApplyCropResult = async (result: ImageCropResult) => {
-    if (cropEditor.mode === "logo") {
-      const uploadToast = createUploadProgressToast(`branding-logo-${Date.now()}`);
-      uploadToast.start("Saving brand logo...", "Persisting logo to workspace...");
-      setLogoUrl(result.dataUrl);
+    const kind = cropEditor.mode;
+    const isLogo = kind === "logo";
+    if (isLogo && !canBranding) {
+      toast.error(
+        "Custom studio logo is reserved for Pro, Studio, and Enterprise plans. Upgrade to unlock."
+      );
+      return;
+    }
 
-      if (canBranding) {
+    const title = isLogo ? "Saving brand logo..." : "Saving profile photo...";
+    const setPreview = isLogo ? setLogoPreview : setAvatarPreview;
+    const uploadToast = createUploadProgressToast(`branding-${kind}-${Date.now()}`);
+    uploadToast.start(title, "Uploading to storage...");
+    setPreview(result.dataUrl);
+
+    try {
+      const { value } = await directUploadBrandingImage({
+        workspaceId: workspace.id,
+        kind,
+        file: result.file,
+        onProgress: (percentage, loadedBytes, totalBytes) =>
+          uploadToast.update({
+            title,
+            fileName: result.file.name,
+            percentage,
+            loadedBytes,
+            totalBytes,
+            statusText: percentage < 100 ? "Uploading to storage..." : "Checking the image...",
+          }),
+      });
+
+      if (isLogo) {
+        setLogoUrl(value);
         mutateWorkspace(
-          (curr) => (curr ? applyUpdateWorkspaceBranding(curr, { logoUrl: result.dataUrl }) : curr),
+          (curr) => (curr ? applyUpdateWorkspaceBranding(curr, { logoUrl: value }) : curr),
           { revalidate: false }
         );
+      } else {
+        setAvatarUrl(value);
       }
-
-      // A thrown action (network drop) must end the saving toast too, or it spins forever.
-      try {
-        const res = await updateBrandingAction(workspace.id, portfolio.id, {
-          logoUrl: canBranding ? result.dataUrl : undefined,
-          slug: workspace.slug,
-        });
-
-        if (res.success) {
-          await mutatePrefix(`/api/workspaces/${workspace.slug}`);
-          await mutatePrefix("/api/workspaces");
-          uploadToast.success("Brand logo saved!", "Updated across header and client rooms.");
-        } else {
-          await mutateWorkspace();
-          uploadToast.error(res.error || "Failed to save logo.");
-        }
-      } catch {
-        uploadToast.error("Failed to save logo.", "Check your connection and try again.");
-        mutateWorkspace();
+      await mutatePrefix(`/api/workspaces/${workspace.slug}`);
+      await mutatePrefix("/api/workspaces");
+      if (isLogo) {
+        uploadToast.success("Brand logo saved!", "Updated across header and client rooms.");
+      } else {
+        uploadToast.success("Profile photo saved!", "Updated in your portfolio About section.");
       }
-    } else if (cropEditor.mode === "avatar") {
-      const uploadToast = createUploadProgressToast(`branding-avatar-${Date.now()}`);
-      uploadToast.start("Saving profile photo...", "Persisting portrait to director bio...");
-      setAvatarUrl(result.dataUrl);
-
-      try {
-        const res = await updateBrandingAction(workspace.id, portfolio.id, {
-          avatarUrl: result.dataUrl,
-          slug: workspace.slug,
-        });
-
-        if (res.success) {
-          await mutatePrefix(`/api/workspaces/${workspace.slug}`);
-          await mutatePrefix("/api/workspaces");
-          uploadToast.success("Profile photo saved!", "Updated in your portfolio About section.");
-        } else {
-          uploadToast.error(res.error || "Failed to save photo.");
-        }
-      } catch {
-        uploadToast.error("Failed to save photo.", "Check your connection and try again.");
-      }
+    } catch (err) {
+      setPreview(null);
+      const message = err instanceof Error && err.message ? err.message : "";
+      uploadToast.error(message || (isLogo ? "Failed to save logo." : "Failed to save photo."));
     }
   };
 
   // --- SAVE ALL BRANDING HANDLER ---
+  // The logo and the photo were saved when they were uploaded or removed: not sent again here.
   const handleSaveAll = React.useCallback(
     (e?: React.FormEvent) => {
       if (e) e.preventDefault();
@@ -335,7 +348,6 @@ export function BrandingClient({
             ? applyUpdateWorkspaceBranding(curr, {
                 brandName,
                 accentColor: canBranding ? accent : curr.accentColor,
-                logoUrl: canBranding ? logoUrl : curr.logoUrl,
               })
             : curr,
         { revalidate: false }
@@ -345,8 +357,6 @@ export function BrandingClient({
         const res = await updateBrandingAction(workspace.id, portfolio.id, {
           brandName,
           accentColor: canBranding ? accent : undefined,
-          logoUrl: canBranding ? logoUrl : undefined,
-          avatarUrl,
           bio,
           heroCover: currentHeroCover,
           coverAssetUrl: portfolio.coverAssetUrl,
@@ -383,8 +393,6 @@ export function BrandingClient({
       brandName,
       accent,
       canBranding,
-      logoUrl,
-      avatarUrl,
       bio,
       whatsapp,
       experiences,
@@ -427,11 +435,11 @@ export function BrandingClient({
           onWhatsappChange={setWhatsapp}
           accent={accent}
           onAccentChange={handleAccentChange}
-          logoUrl={logoUrl}
+          logoUrl={logoSrc}
           onLogoUpload={handleLogoUpload}
           onEditLogo={handleEditLogo}
           onRemoveLogo={handleRemoveLogo}
-          avatarUrl={avatarUrl}
+          avatarUrl={avatarSrc}
           onAvatarUpload={handleAvatarUpload}
           onEditAvatar={handleEditAvatar}
           onRemoveAvatar={handleRemoveAvatar}

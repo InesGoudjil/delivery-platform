@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { AssetLightboxModal } from "@/components/workspaces/asset-lightbox-modal";
+import { AssetLightboxModal as LazyAssetLightboxModal } from "@/components/workspaces/lazy-media-modals";
 import { AssetLightboxModal as DeliveryLightboxModal } from "@/app/(workspace)/[workspaceSlug]/deliveries/[projectId]/_components/asset-lightbox-modal";
 import {
   AssetLightboxModal as PortfolioLightboxModal,
@@ -23,7 +24,8 @@ describe("AssetLightboxModal Centralization", () => {
   });
 
   it("re-exports AssetLightboxModal and ProjectExplorerModal from workspace portfolio route", () => {
-    expect(PortfolioLightboxModal).toBe(AssetLightboxModal);
+    // The portfolio page loads the lightbox on first open (components/workspaces/lazy-media-modals.tsx).
+    expect(PortfolioLightboxModal).toBe(LazyAssetLightboxModal);
     expect(typeof StillLightboxModal).toBe("function");
     expect(typeof FilmPlayerModal).toBe("function");
     expect(typeof ProjectExplorerModal).toBe("function");

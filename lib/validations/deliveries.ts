@@ -94,6 +94,15 @@ export const loadMoreDeliveryAssetsSchema = z
 
 export type LoadMoreDeliveryAssetsInput = z.infer<typeof loadMoreDeliveryAssetsSchema>;
 
+/** The client room's next page of files (lib/client-room/content.ts ROOM_PAGE_SIZE per page). */
+export const loadMoreRoomAssetsSchema = z.object({
+  shareToken: z.string().min(1).max(200),
+  page: z.coerce.number().int().min(1).max(10_000),
+  filter: z.enum(["ALL", "VIDEOS", "PHOTOS"]).default("ALL"),
+});
+
+export type LoadMoreRoomAssetsInput = z.infer<typeof loadMoreRoomAssetsSchema>;
+
 export const getDeliveryDownloadManifestSchema = z
   .object({
     deliveryId: z.string().optional(),

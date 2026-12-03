@@ -35,6 +35,7 @@ function padded(values: number[]): Uint8Array {
 const MP4_START = padded([0, 0, 0, 0x20, ...ascii("ftypisom"), 0, 0, 2, 0, ...ascii("isomiso2avc1mp41")]);
 const JPEG_START = padded([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, ...ascii("JFIF")]);
 const HTML_START = padded(ascii("<!DOCTYPE html><html><script>fetch('/api/media/x')</script>"));
+const WEBP_START = padded([...ascii("RIFF"), 0x24, 0, 0, 0, ...ascii("WEBPVP8 ")]);
 const SVG_START = padded(ascii('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>'));
 
 function makeAsset(overrides: Partial<Asset> = {}): Asset {
@@ -81,6 +82,9 @@ interface Setup {
   head?: StoredObjectInfo | null;
   firstBytes?: Uint8Array;
   streamVideo?: StreamVideoInfo | null;
+  /** Per-key answers (the thumbnail lives under its own key); other keys use head / firstBytes. */
+  headByKey?: Record<string, StoredObjectInfo | null>;
+  bytesByKey?: Record<string, Uint8Array>;
 }
 
 function setup(options: Setup = {}) {
@@ -100,8 +104,14 @@ function setup(options: Setup = {}) {
     getAssetStatus: vi.fn(),
     deleteAsset: vi.fn().mockResolvedValue(undefined),
     getSecurePlaybackUrl: vi.fn(async (key: string) => `https://account.r2.cloudflarestorage.com/media-private/${key}?X-Amz-Signature=x`),
-    headObject: vi.fn(async () => (options.head === undefined ? { sizeBytes: 2048, contentType: "video/mp4" } : options.head)),
-    readObjectStart: vi.fn(async () => options.firstBytes ?? MP4_START),
+    headObject: vi.fn(async (key: string) =>
+      options.headByKey && key in options.headByKey
+        ? options.headByKey[key]
+        : options.head === undefined
+          ? { sizeBytes: 2048, contentType: "video/mp4" }
+          : options.head
+    ),
+    readObjectStart: vi.fn(async (key: string) => options.bytesByKey?.[key] ?? options.firstBytes ?? MP4_START),
     getStreamVideo: vi.fn(
       async (_uid: string): Promise<StreamVideoInfo | null> => (options.streamVideo === undefined ? null : options.streamVideo)
     ),
@@ -866,5 +876,328 @@ describe("discarding an upload that failed", () => {
     const { service, storage } = setup({ versions: [makeVersion({ rawFileUrl: JPG, thumbnailUrl: JPG })] });
     await service.discardUpload(VERSION);
     expect(storage.deleteAsset.mock.calls).toEqual([[JPG]]);
+  });
+});
+
+describe("photo thumbnails made in the browser", () => {
+  const PHOTO = `private/workspaces/${WS}/deliveries/${DEL}/assets/${ASSET}/v1/1700000000000-still.jpg`;
+  const THUMB = `private/workspaces/${WS}/deliveries/${DEL}/assets/${ASSET}/v1/thumbnails/1700000000001-auto.webp`;
+  const photoAsset = () => makeAsset({ type: "photo_gallery" });
+  const pendingPhoto = () => makeVersion({ rawFileUrl: PHOTO, thumbnailUrl: THUMB });
+  const photoHead = { sizeBytes: 2048, contentType: "image/jpeg" };
+  const webpHead = { sizeBytes: 150_000, contentType: "image/webp" };
+  const photoUpload = {
+    workspaceId: WS,
+    projectId: DEL,
+    title: "Still",
+    filename: "still.jpg",
+    fileSizeBytes: 2048,
+    contentType: "image/jpeg",
+    assetType: "photo_gallery" as const,
+  };
+
+  it("reserves a thumbnail key and a second presigned PUT for a delivery photo", async () => {
+    const { service, versionRepo } = setup();
+    const result = await service.requestAssetUpload({ ...photoUpload, thumbnailSizeBytes: 123_456 });
+
+    const thumb = result.thumbnailUpload!;
+    expect(thumb.providerUid).toMatch(
+      new RegExp(`^private/workspaces/${WS}/deliveries/${DEL}/assets/${NEW_ASSET}/v1/thumbnails/\\d+-auto\\.webp$`)
+    );
+    expect(thumb.headers).toEqual({ "Content-Type": "image/webp" });
+    const query = new URL(thumb.uploadUrl).searchParams;
+    expect(query.get("X-Amz-SignedHeaders")).toBe("content-length;content-type;host");
+    expect(versionRepo.create).toHaveBeenCalledWith(
+      expect.objectContaining({ rawFileUrl: result.directUpload.providerUid, thumbnailUrl: thumb.providerUid })
+    );
+  });
+
+  it("makes no thumbnail without a size, for videos, covers, hero and branding, or when too big", async () => {
+    const noSize = await setup().service.requestAssetUpload(photoUpload);
+    expect(noSize.thumbnailUpload).toBeUndefined();
+    expect(noSize.assetVersion.thumbnailUrl).toBe(noSize.directUpload.providerUid);
+
+    const video = await setup().service.requestAssetUpload({ ...deliveryUpload, thumbnailSizeBytes: 1000 });
+    expect(video.thumbnailUpload).toBeUndefined();
+
+    for (const placement of ["cover", "hero", "branding"] as const) {
+      const result = await setup().service.requestAssetUpload({
+        ...photoUpload,
+        projectId: "standalone",
+        placement,
+        thumbnailSizeBytes: 1000,
+      });
+      expect(result.thumbnailUpload).toBeUndefined();
+    }
+
+    const tooBig = await setup().service.requestAssetUpload({ ...photoUpload, thumbnailSizeBytes: 6 * 1024 * 1024 });
+    expect(tooBig.thumbnailUpload).toBeUndefined();
+  });
+
+  it("reserves one next to a portfolio or project photo too", async () => {
+    for (const placement of ["portfolio", "project"] as const) {
+      const result = await setup().service.requestAssetUpload({
+        ...photoUpload,
+        projectId: "standalone",
+        placement,
+        thumbnailSizeBytes: 1000,
+      });
+      expect(result.thumbnailUpload?.providerUid).toMatch(/^public\/workspaces\/.+\/v1\/thumbnails\/\d+-auto\.webp$/);
+    }
+  });
+
+  it("keeps the auto thumbnail on confirm when it arrived as a real WebP", async () => {
+    const { service, versionRepo, storage } = setup({
+      asset: photoAsset(),
+      versions: [pendingPhoto()],
+      headByKey: { [PHOTO]: photoHead, [THUMB]: webpHead },
+      bytesByKey: { [PHOTO]: JPEG_START, [THUMB]: WEBP_START },
+    });
+    await service.confirmUploadCompleted({ assetVersionId: VERSION });
+    expect(versionRepo.update).toHaveBeenCalledWith(VERSION, expect.objectContaining({ thumbnailUrl: THUMB, transcodingStatus: "ready" }));
+    expect(storage.deleteAsset).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, StoredObjectInfo | null, Uint8Array | undefined]>([
+    ["is missing", null, undefined],
+    ["is over 5 MB", { sizeBytes: 6 * 1024 * 1024, contentType: "image/webp" }, WEBP_START],
+    ["has the wrong content type", { sizeBytes: 1000, contentType: "text/html" }, WEBP_START],
+    ["isn't WebP", { sizeBytes: 1000, contentType: "image/webp" }, HTML_START],
+  ])("falls back to the original when the thumbnail %s, and still confirms", async (_why, head, bytes) => {
+    const { service, versionRepo, storage } = setup({
+      asset: photoAsset(),
+      versions: [pendingPhoto()],
+      headByKey: { [PHOTO]: photoHead, [THUMB]: head },
+      bytesByKey: { [PHOTO]: JPEG_START, ...(bytes ? { [THUMB]: bytes } : {}) },
+    });
+    await service.confirmUploadCompleted({ assetVersionId: VERSION });
+    expect(versionRepo.update).toHaveBeenCalledWith(VERSION, expect.objectContaining({ thumbnailUrl: PHOTO, transcodingStatus: "ready" }));
+    expect(versionRepo.setActiveVersion).toHaveBeenCalled();
+    // A bad object is cleaned up; a missing one has nothing to delete.
+    if (head) expect(storage.deleteAsset).toHaveBeenCalledWith(THUMB);
+    else expect(storage.deleteAsset).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the original when checking the thumbnail throws", async () => {
+    const { service, versionRepo, storage } = setup({
+      asset: photoAsset(),
+      versions: [pendingPhoto()],
+      headByKey: { [PHOTO]: photoHead },
+      bytesByKey: { [PHOTO]: JPEG_START },
+    });
+    const realHead = storage.headObject.getMockImplementation()!;
+    storage.headObject.mockImplementation(async (key: string) => {
+      if (key === THUMB) throw new Error("R2 unavailable");
+      return realHead(key);
+    });
+    await service.confirmUploadCompleted({ assetVersionId: VERSION });
+    expect(versionRepo.update).toHaveBeenCalledWith(VERSION, expect.objectContaining({ thumbnailUrl: PHOTO }));
+  });
+
+  it("never trusts a thumbnail value that isn't the reserved key next to the original", async () => {
+    const elsewhere = `private/workspaces/${WS}/deliveries/${DEL}/assets/${ASSET}/v9/thumbnails/1-auto.webp`;
+    const { service, versionRepo, storage } = setup({
+      asset: photoAsset(),
+      versions: [makeVersion({ rawFileUrl: PHOTO, thumbnailUrl: elsewhere })],
+      headByKey: { [PHOTO]: photoHead },
+      bytesByKey: { [PHOTO]: JPEG_START },
+    });
+    await service.confirmUploadCompleted({ assetVersionId: VERSION });
+    expect(versionRepo.update).toHaveBeenCalledWith(VERSION, expect.objectContaining({ thumbnailUrl: PHOTO }));
+    expect(storage.headObject).not.toHaveBeenCalledWith(elsewhere);
+  });
+
+  it("deletes the reserved thumbnail when the original is rejected", async () => {
+    const { service, storage } = setup({
+      asset: photoAsset(),
+      versions: [pendingPhoto()],
+      headByKey: { [PHOTO]: photoHead },
+      bytesByKey: { [PHOTO]: SVG_START },
+    });
+    await expect(service.confirmUploadCompleted({ assetVersionId: VERSION })).rejects.toThrow("isn't a valid image");
+    expect(storage.deleteAsset).toHaveBeenCalledWith(PHOTO);
+    expect(storage.deleteAsset).toHaveBeenCalledWith(THUMB);
+  });
+
+  it("deletes the reserved thumbnail when an unconfirmed upload is discarded", async () => {
+    const { service, storage } = setup({ asset: photoAsset(), versions: [pendingPhoto()] });
+    expect(await service.discardUpload(VERSION)).toBe(true);
+    expect(storage.deleteAsset.mock.calls.map((c) => c[0]).sort()).toEqual([PHOTO, THUMB].sort());
+  });
+});
+
+describe("AssetUploadService branding images (logo and profile photo)", () => {
+  const USER = "70000000-0000-4000-8000-0000000000a1";
+  const OTHER_USER = "70000000-0000-4000-8000-0000000000b1";
+  const LOGO_PREFIX = `public/workspaces/${WS}/branding/logo/`;
+  const PHOTO_PREFIX = `public/workspaces/${WS}/branding/avatars/${USER}/`;
+  const LOGO_KEY = `${LOGO_PREFIX}60000000-0000-4000-8000-0000000000d1/1700000000000-brand-logo.jpg`;
+  const PHOTO_KEY = `${PHOTO_PREFIX}1700000000000-profile-avatar.jpg`;
+  const JPEG_HEAD = { sizeBytes: 2048, contentType: "image/jpeg" };
+  const imageRequest = {
+    workspaceId: WS,
+    userId: USER,
+    filename: "brand-logo.jpg",
+    fileSizeBytes: 2048,
+    contentType: "image/jpeg",
+  };
+
+  it("hands out a presigned PUT for a new public object under the workspace's logo prefix, creating no file", async () => {
+    const { service, storage, assetRepo, versionRepo } = setup();
+    const ticket = await service.requestBrandingImageUpload({ ...imageRequest, kind: "logo" });
+
+    expect(ticket.location).toMatch(new RegExp(`^${LOGO_PREFIX}[0-9a-f-]{36}/\\d+-brand-logo\\.jpg$`));
+    expect(ticket.directUpload).toMatchObject({ uploadType: "presigned_put", providerUid: ticket.location, headers: { "Content-Type": "image/jpeg" } });
+    expect(new URL(ticket.directUpload.uploadUrl).pathname).toBe(`/media-public/${ticket.location}`);
+    expect(storage.createDirectUploadUrl.mock.calls[0][0]).toMatchObject({
+      workspaceId: WS,
+      isPublic: true,
+      placement: "logo",
+      assetType: "image",
+      contentType: "image/jpeg",
+      fileSizeBytes: 2048,
+    });
+    expect(assetRepo.create).not.toHaveBeenCalled();
+    expect(versionRepo.create).not.toHaveBeenCalled();
+
+    // Every logo is a new object.
+    expect((await service.requestBrandingImageUpload({ ...imageRequest, kind: "logo" })).location).not.toBe(ticket.location);
+  });
+
+  it("puts a profile photo under the member's own id in the workspace's branding prefix", async () => {
+    const { service, storage } = setup();
+    const ticket = await service.requestBrandingImageUpload({ ...imageRequest, kind: "avatar", filename: "Portrait.png", contentType: "image/png" });
+
+    expect(ticket.location).toMatch(new RegExp(`^${PHOTO_PREFIX}\\d+-Portrait\\.png$`));
+    expect(storage.createDirectUploadUrl.mock.calls[0][0]).toMatchObject({ assetId: USER, placement: "avatar", isPublic: true, contentType: "image/png" });
+  });
+
+  it("refuses unknown workspaces, files that aren't JPG, PNG or WebP, images over 5 MB and a full quota", async () => {
+    const { service, storage, subscriptionService } = setup();
+    await expect(service.requestBrandingImageUpload({ ...imageRequest, kind: "logo", workspaceId: "../x" })).rejects.toThrow("Workspace not found");
+    await expect(service.requestBrandingImageUpload({ ...imageRequest, kind: "avatar", userId: "user_1" })).rejects.toThrow("Sign in");
+    for (const filename of ["logo.svg", "logo.gif", "page.html", "photo.heic", "cut.mp4", "logo"]) {
+      await expect(service.requestBrandingImageUpload({ ...imageRequest, kind: "logo", filename, contentType: null })).rejects.toThrow(
+        "JPG, PNG or WebP"
+      );
+    }
+    await expect(service.requestBrandingImageUpload({ ...imageRequest, kind: "logo", contentType: "text/html" })).rejects.toThrow("doesn't match");
+    await expect(
+      service.requestBrandingImageUpload({ ...imageRequest, kind: "avatar", fileSizeBytes: 5 * 1024 * 1024 + 1 })
+    ).rejects.toThrow("5 MB");
+
+    subscriptionService.getEntitlements.mockResolvedValueOnce({ limits: { storageBytesMax: 1024, storageGbMax: 0 } });
+    await expect(service.requestBrandingImageUpload({ ...imageRequest, kind: "logo" })).rejects.toThrow("Storage quota exceeded");
+
+    expect(storage.createDirectUploadUrl).not.toHaveBeenCalled();
+  });
+
+  it("confirms a real image and returns the key to store, or its public URL when there is a public domain", async () => {
+    const { service, storage } = setup({ head: JPEG_HEAD, firstBytes: JPEG_START });
+    await expect(service.confirmBrandingImageUpload({ workspaceId: WS, userId: USER, kind: "logo", location: LOGO_KEY })).resolves.toBe(LOGO_KEY);
+    await expect(service.confirmBrandingImageUpload({ workspaceId: WS, userId: USER, kind: "avatar", location: PHOTO_KEY })).resolves.toBe(PHOTO_KEY);
+    expect(storage.headObject).toHaveBeenCalledWith(LOGO_KEY);
+    expect(storage.readObjectStart).toHaveBeenCalledWith(PHOTO_KEY, expect.any(Number));
+    expect(storage.deleteAsset).not.toHaveBeenCalled();
+
+    vi.stubEnv("NEXT_PUBLIC_CLOUDFLARE_R2_PUBLIC_DOMAIN", "https://media.cinespace.example/");
+    try {
+      await expect(service.confirmBrandingImageUpload({ workspaceId: WS, userId: USER, kind: "logo", location: LOGO_KEY })).resolves.toBe(
+        `https://media.cinespace.example/${LOGO_KEY}`
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("never touches a location that isn't this workspace's logo or this member's photo", async () => {
+    const { service, storage } = setup({ head: JPEG_HEAD, firstBytes: JPEG_START });
+    const logoOthers = [
+      PHOTO_KEY,
+      `public/workspaces/${OTHER_WS}/branding/logo/c/1-logo.jpg`,
+      `public/workspaces/${WS}/portfolio/covers/${ASSET}/1-logo.jpg`,
+      `public/workspaces/${WS}/branding/${ASSET}/1-logo.jpg`,
+      `private/workspaces/${WS}/deliveries/${DEL}/cover/c/1-Banner.jpg`,
+      `${LOGO_PREFIX}../../portfolio/x/1-logo.jpg`,
+      "https://images.example/logo.jpg",
+      "data:image/jpeg;base64,/9j/4AAQ",
+    ];
+    for (const location of logoOthers) {
+      await expect(service.confirmBrandingImageUpload({ workspaceId: WS, userId: USER, kind: "logo", location })).rejects.toBeInstanceOf(
+        UploadRejectedError
+      );
+    }
+    const photoOthers = [
+      LOGO_KEY,
+      `public/workspaces/${WS}/branding/avatars/${OTHER_USER}/1-portrait.jpg`,
+      `public/workspaces/${OTHER_WS}/branding/avatars/${USER}/1-portrait.jpg`,
+      "https://lh3.googleusercontent.com/a/photo",
+    ];
+    for (const location of photoOthers) {
+      await expect(service.confirmBrandingImageUpload({ workspaceId: WS, userId: USER, kind: "avatar", location })).rejects.toBeInstanceOf(
+        UploadRejectedError
+      );
+    }
+    expect(storage.headObject).not.toHaveBeenCalled();
+    expect(storage.deleteAsset).not.toHaveBeenCalled();
+  });
+
+  it("deletes and refuses an object that isn't a JPG, PNG or WebP image, has the wrong type, or is empty or too big", async () => {
+    const cases = [
+      { head: JPEG_HEAD, firstBytes: HTML_START, error: "isn't a valid image" },
+      { head: JPEG_HEAD, firstBytes: SVG_START, error: "isn't a valid image" },
+      { head: JPEG_HEAD, firstBytes: MP4_START, error: "isn't a valid image" },
+      { head: { sizeBytes: 2048, contentType: "image/svg+xml" }, firstBytes: JPEG_START, error: "wrong content type" },
+      { head: { sizeBytes: 0, contentType: "image/jpeg" }, firstBytes: JPEG_START, error: "empty" },
+      { head: { sizeBytes: 5 * 1024 * 1024 + 1, contentType: "image/jpeg" }, firstBytes: JPEG_START, error: "5 MB" },
+    ];
+    for (const { head, firstBytes, error } of cases) {
+      const { service, storage } = setup({ head, firstBytes });
+      await expect(service.confirmBrandingImageUpload({ workspaceId: WS, userId: USER, kind: "logo", location: LOGO_KEY })).rejects.toThrow(error);
+      expect(storage.deleteAsset).toHaveBeenCalledWith(LOGO_KEY);
+    }
+
+    const { service, storage } = setup({ head: null });
+    await expect(service.confirmBrandingImageUpload({ workspaceId: WS, userId: USER, kind: "avatar", location: PHOTO_KEY })).rejects.toThrow(
+      "wasn't found"
+    );
+    expect(storage.deleteAsset).not.toHaveBeenCalled();
+  });
+
+  it("works with the local mock uploads outside production", async () => {
+    const { service, storage } = setup();
+    storage.createDirectUploadUrl.mockResolvedValueOnce({
+      uploadUrl: "/api/mock-upload/mock_stream_1_abc",
+      providerUid: "mock_stream_1_abc",
+      uploadType: "direct_post",
+    } as any);
+    const ticket = await service.requestBrandingImageUpload({ ...imageRequest, kind: "logo" });
+    expect(ticket.location).toBe("/api/mock-upload/mock_stream_1_abc");
+    await expect(
+      service.confirmBrandingImageUpload({ workspaceId: WS, userId: USER, kind: "logo", location: ticket.location })
+    ).resolves.toBe(ticket.location);
+    expect(storage.headObject).not.toHaveBeenCalled();
+  });
+
+  it("deletes only the member's own uploaded photos, and never throws", async () => {
+    const { service, storage } = setup();
+    expect(await service.deleteProfilePhoto(USER, PHOTO_KEY)).toBe(true);
+    expect(await service.deleteProfilePhoto(USER, `https://media.example/public/workspaces/${OTHER_WS}/branding/avatars/${USER}/1-old.jpg`)).toBe(true);
+    expect(storage.deleteAsset.mock.calls).toEqual([[PHOTO_KEY], [`public/workspaces/${OTHER_WS}/branding/avatars/${USER}/1-old.jpg`]]);
+    storage.deleteAsset.mockClear();
+
+    for (const value of [
+      LOGO_KEY,
+      `public/workspaces/${WS}/branding/avatars/${OTHER_USER}/1-portrait.jpg`,
+      "https://lh3.googleusercontent.com/a/photo",
+      "data:image/jpeg;base64,/9j/4AAQ",
+      null,
+    ]) {
+      expect(await service.deleteProfilePhoto(USER, value)).toBe(false);
+    }
+    expect(storage.deleteAsset).not.toHaveBeenCalled();
+
+    storage.deleteAsset.mockRejectedValueOnce(new Error("R2 unavailable"));
+    expect(await service.deleteProfilePhoto(USER, PHOTO_KEY)).toBe(false);
   });
 });

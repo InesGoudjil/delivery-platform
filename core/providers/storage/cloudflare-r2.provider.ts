@@ -10,7 +10,7 @@ import {
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { isUuid, parseStoredMedia } from "@/lib/storage/keys";
-import { UPLOAD_URL_TTL_SECONDS } from "@/lib/validations/upload";
+import { MAX_THUMBNAIL_UPLOAD_BYTES, UPLOAD_URL_TTL_SECONDS } from "@/lib/validations/upload";
 import {
   IStorageProvider,
   CreateUploadUrlParams,
@@ -63,6 +63,17 @@ export function safeObjectName(filename: string): string {
       .replace(/^[._-]+|[._-]+$/g, "")
       .slice(0, 80) || "file";
   return extension ? `${cleanBase}.${extension}` : cleanBase;
+}
+
+/**
+ * The reserved key of a photo's browser-made thumbnail: a "thumbnails" folder next to the
+ * original, named "<timestamp>-auto.webp". The "/thumbnails/" segment matters: replacing a
+ * version's thumbnail deletes the old one only when its key contains it.
+ */
+export function thumbnailKeyFor(originalKey: string, timestamp: number = Date.now()): string {
+  const slash = originalKey.lastIndexOf("/");
+  const folder = slash >= 0 ? originalKey.slice(0, slash) : "";
+  return `${folder}/thumbnails/${timestamp}-auto.webp`;
 }
 
 export class CloudflareR2StorageProvider implements IStorageProvider {
@@ -169,6 +180,12 @@ export class CloudflareR2StorageProvider implements IStorageProvider {
         case "branding":
           subPath = `branding/${assetId}/${name}`;
           break;
+        case "logo": // the workspace's logo (server only)
+          subPath = `branding/logo/${assetId}/${name}`;
+          break;
+        case "avatar": // a member's profile photo; assetId is their user id (server only)
+          subPath = `branding/avatars/${assetId}/${name}`;
+          break;
         default:
           subPath = `portfolio/media/${media}/${assetId}/v${version}/${name}`;
       }
@@ -197,6 +214,39 @@ export class CloudflareR2StorageProvider implements IStorageProvider {
       signableHeaders: new Set(["content-type", "content-length"]),
     });
 
+    // A photo's thumbnail: a second presigned PUT for a reserved key next to the original.
+    // Never for covers, hero or branding images (they are shown full size).
+    let thumbnailUpload: DirectUploadResult["thumbnailUpload"];
+    const thumbBytes = params.thumbnailSizeBytes;
+    if (
+      params.assetType === "image" &&
+      thumbBytes !== undefined &&
+      Number.isSafeInteger(thumbBytes) &&
+      thumbBytes > 0 &&
+      thumbBytes <= MAX_THUMBNAIL_UPLOAD_BYTES &&
+      params.placement !== "cover" &&
+      params.placement !== "hero" &&
+      params.placement !== "branding"
+    ) {
+      const thumbKey = thumbnailKeyFor(key);
+      const thumbCommand = new PutObjectCommand({
+        Bucket: isPublic ? this.publicBucket : this.privateBucket,
+        Key: thumbKey,
+        ContentType: "image/webp",
+        ContentLength: thumbBytes,
+      });
+      const thumbUrl = await getSignedUrl(this.s3Client, thumbCommand, {
+        expiresIn: UPLOAD_URL_TTL_SECONDS,
+        signableHeaders: new Set(["content-type", "content-length"]),
+      });
+      thumbnailUpload = {
+        uploadUrl: thumbUrl,
+        providerUid: thumbKey,
+        uploadType: "presigned_put",
+        headers: { "Content-Type": "image/webp" },
+      };
+    }
+
     return {
       uploadUrl,
       providerUid: key,
@@ -206,6 +256,7 @@ export class CloudflareR2StorageProvider implements IStorageProvider {
       headers: {
         "Content-Type": params.contentType,
       },
+      ...(thumbnailUpload ? { thumbnailUpload } : {}),
     };
   }
 

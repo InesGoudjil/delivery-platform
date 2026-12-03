@@ -1,6 +1,7 @@
 import { isInSilo } from "@/core/entities/delivery";
 import type { ClientRoom } from "@/core/security/client-room";
-import { loadRoomAssets, signRoomCover } from "@/lib/client-room/content";
+import { loadRoomAssets, signRoomCover, ROOM_PAGE_SIZE } from "@/lib/client-room/content";
+import { resolveMediaUrl } from "@/lib/media";
 import { recordRoomOpen } from "@/app/actions/deliveries/link-activity";
 import { DeliveryRoomClient } from "./delivery-room-client";
 import { DeliveryExpiredScreen } from "./_components/delivery-expired-screen";
@@ -20,7 +21,8 @@ export async function ClientRoomPage({ room }: { room: ClientRoom }) {
     services.workspace.getWorkspaceById(delivery.workspaceId),
     services.subscription.getFeatures(delivery.workspaceId),
     services.portfolio.getPortfolioByWorkspace(delivery.workspaceId).catch(() => null),
-    isLocked ? null : loadRoomAssets(room),
+    // The first page of files; the room asks for more as the client scrolls.
+    isLocked ? null : loadRoomAssets(room, { page: 1, limit: ROOM_PAGE_SIZE }),
     isLocked ? null : signRoomCover(room),
     !isLocked && room.member ? services.profile.getProfile(room.member.userId).catch(() => null) : null,
     // A guest's visit counts on their link (saved after the response).
@@ -29,7 +31,8 @@ export async function ClientRoomPage({ room }: { room: ClientRoom }) {
   const branding = {
     brandName: workspace?.brandName || "Studio Workspace",
     slug: workspace?.slug || "studio",
-    logoUrl: workspace?.logoUrl || null,
+    // The stored logo (an R2 location, or an older data URL) as a URL the visitor's browser loads.
+    logoUrl: resolveMediaUrl(workspace?.logoUrl) || null,
     accentColor: workspace?.accentColor || "#f5551d",
   };
   // A suspended studio's portfolio is closed too (it would only lead to a 404).
@@ -61,10 +64,6 @@ export async function ClientRoomPage({ room }: { room: ClientRoom }) {
   const effectiveWatermark = canWatermark && Boolean(delivery.appearance?.watermarkMedia ?? delivery.isWatermarked);
 
   const initialAssets = roomPage?.assets ?? [];
-  const initialTotalSizeBytes = initialAssets.reduce((sum, asset) => {
-    const active = asset.activeVersion || asset.versions?.[0];
-    return sum + (Number(active?.fileSizeBytes) || 0);
-  }, 0);
 
   return (
     <DeliveryRoomClient
@@ -95,9 +94,9 @@ export async function ClientRoomPage({ room }: { room: ClientRoom }) {
       workspace={{ ...branding, whatsappNumber: isLocked ? null : portfolio?.whatsappNumber || null }}
       clientName={roomPage?.clientName ?? null}
       brandingLocation={isLocked ? null : portfolio?.stats?.location || null}
-      initialTotalSizeBytes={initialTotalSizeBytes}
-      initialAssetCount={roomPage?.totalAssetsCount ?? 0}
       initialAssets={initialAssets}
+      initialHasMore={roomPage?.hasMore ?? false}
+      initialTotals={roomPage?.totals ?? null}
       isPasscodeProtected={Boolean(delivery.passcodeHash)}
       isInitiallyUnlocked={!isLocked}
       currentUser={

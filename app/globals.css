@@ -311,6 +311,13 @@ h6,
       0 28px 64px -30px rgba(0, 0, 0, 0.78);
   }
 
+  /* Media cards in grids are opaque (an image fills them): a backdrop blur behind each one is
+     never seen, but the browser still paints it for every card as the grid scrolls. */
+  .media-grid__cell .card {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
   .liquid-glass:not(.fixed):not([class*="fixed"]),
   .modal:not(.fixed):not([class*="fixed"]),
   .card:not(.fixed):not([class*="fixed"]) {
@@ -983,3 +990,13 @@ h6,
   }
 }
 
+/* Someone who asked their system for less transparency gets solid surfaces: no backdrop blur
+   anywhere (it's also the most expensive effect to paint). */
+@media (prefers-reduced-transparency: reduce) {
+  *,
+  *::before,
+  *::after {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}

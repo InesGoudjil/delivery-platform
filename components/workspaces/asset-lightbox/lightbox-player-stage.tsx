@@ -4,7 +4,7 @@ import React from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
-import { CutReviewPlayerRef } from "@/components/video/cut-review-player";
+import type { CutReviewPlayerRef } from "@/components/video/cut-review-player";
 import { MediaReviewStage } from "@/components/media";
 import { parseAspectRatio } from "@/lib/media-ratios";
 import { FeedbackItem } from "./types";

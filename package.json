@@ -28,6 +28,7 @@
     "@tanstack/react-table": "^8.21.3",
     "@upstash/ratelimit": "^2.2.0",
     "@upstash/redis": "^1.41.0",
+    "@vercel/speed-insights": "^2.1.1",
     "@videojs/hlsjs-video": "^10.2.0",
     "@videojs/react": "^10.2.0",
     "class-variance-authority": "^0.7.1",
@@ -57,6 +58,7 @@
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.12",
     "@tailwindcss/postcss": "^4",
+    "vercel": "^68.2.0",
     "@types/node": "^20",
     "@types/pg": "^8.23.1",
     "@types/react": "^19",

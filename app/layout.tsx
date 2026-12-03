@@ -11,7 +11,7 @@ import { PostHogProvider } from "@/lib/posthog/client";
 import { PostHogPageView } from "@/components/posthog/PostHogPageView";
 import { PostHogIdentify } from "@/components/posthog/PostHogIdentify";
 import { PwaRegister } from "@/components/pwa/pwa-register";
-
+import { SpeedInsights } from "@vercel/speed-insights/next"
 const satoshi = localFont({
   // Only the faces the app uses (it never sets Light or a bold italic), as woff2: these are
   // preloaded on every page, so each extra face is ~25 KB everyone downloads.
@@ -119,6 +119,7 @@ export default function RootLayout({
               <MetaPageView />
             </Suspense>
           </PostHogProvider>
+                <SpeedInsights />
         </ThemeProvider>
       </body>
     </html>

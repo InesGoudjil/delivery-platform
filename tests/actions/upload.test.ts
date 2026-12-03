@@ -6,6 +6,8 @@ import {
   discardUploadAction,
   requestDeliveryCoverUploadAction,
   confirmDeliveryCoverUploadAction,
+  requestBrandingImageUploadAction,
+  confirmBrandingImageUploadAction,
 } from "@/app/actions/upload";
 import { updateDeliveryAppearanceAction } from "@/app/actions/deliveries";
 import { POST as streamWebhook } from "@/app/api/webhooks/cloudflare-stream/route";
@@ -70,6 +72,28 @@ describe("app/actions/upload", () => {
     expect(dto).toMatchObject({ workspaceId: WS, placement: "portfolio", contentType: "video/mp4", fileSizeBytes: 1024 });
     expect(dto).not.toHaveProperty("metadata");
     expect(dto).not.toHaveProperty("isPublic");
+  });
+
+  it("passes the thumbnail size through and returns the second upload target", async () => {
+    const thumbnailUpload = { uploadUrl: "https://r2.example/thumb", providerUid: "t", uploadType: "presigned_put", headers: {} };
+    admin.upload.requestAssetUpload.mockResolvedValueOnce({
+      asset: { id: ASSET },
+      assetVersion: { id: VERSION },
+      directUpload: { uploadUrl: "https://r2.example/put", providerUid: "k", uploadType: "presigned_put" },
+      thumbnailUpload,
+    });
+    const photo = { ...request, filename: "still.jpg", contentType: "image/jpeg", assetType: "photo_gallery" as const, thumbnailSizeBytes: 150_000 };
+    const result: any = await requestAssetUploadAction(photo);
+
+    expect(result.thumbnailUpload).toEqual(thumbnailUpload);
+    expect(admin.upload.requestAssetUpload.mock.calls[0][0]).toMatchObject({ thumbnailSizeBytes: 150_000 });
+  });
+
+  it("refuses a thumbnail over 5 MB or an empty one before doing anything", async () => {
+    const photo = { ...request, filename: "still.jpg", contentType: "image/jpeg", assetType: "photo_gallery" as const };
+    expect(await requestAssetUploadAction({ ...photo, thumbnailSizeBytes: 6 * 1024 * 1024 })).toMatchObject({ success: false });
+    expect(await requestAssetUploadAction({ ...photo, thumbnailSizeBytes: 0 })).toMatchObject({ success: false });
+    expect(admin.upload.requestAssetUpload).not.toHaveBeenCalled();
   });
 
   describe("discarding a failed upload", () => {
@@ -233,6 +257,123 @@ describe("app/actions/upload: delivery covers", () => {
       cardSize: "S",
       coverThumbnailUrl: OLD_COVER,
     });
+  });
+});
+
+describe("app/actions/upload: logo and profile photo", () => {
+  const USER = "70000000-0000-4000-8000-0000000000a1";
+  const LOGO = `public/workspaces/${WS}/branding/logo/60000000-0000-4000-8000-0000000000d1/1-brand-logo.jpg`;
+  const OLD_LOGO = `public/workspaces/${WS}/branding/logo/60000000-0000-4000-8000-0000000000d0/1-old-logo.jpg`;
+  const PHOTO = `public/workspaces/${WS}/branding/avatars/${USER}/2-profile-avatar.jpg`;
+  const OLD_PHOTO = `public/workspaces/${WS}/branding/avatars/${USER}/1-profile-avatar.jpg`;
+  const imageRequest = { workspaceId: WS, filename: "brand-logo.jpg", fileSizeBytes: 2048, contentType: "image/jpeg" };
+
+  let services: any;
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    services = {
+      upload: {
+        requestBrandingImageUpload: vi.fn(async () => ({
+          directUpload: { uploadUrl: "https://r2.example/put", providerUid: LOGO, uploadType: "presigned_put" },
+          location: LOGO,
+        })),
+        confirmBrandingImageUpload: vi.fn(async ({ kind }: any) => (kind === "logo" ? LOGO : PHOTO)),
+        deleteProfilePhoto: vi.fn(async () => true),
+      },
+      subscription: { isBrandingAllowed: vi.fn(async () => true) },
+      workspace: { updateWorkspaceBranding: vi.fn(async () => ({})) },
+      profile: {
+        getProfile: vi.fn(async () => ({ id: USER, avatarUrl: OLD_PHOTO })),
+        updateProfile: vi.fn(async () => ({})),
+      },
+    };
+    vi.spyOn(guards, "requireWorkspaceMember").mockResolvedValue({
+      services,
+      workspace: { id: WS, slug: "studio", logoUrl: OLD_LOGO },
+      user: { id: USER },
+      role: "admin",
+    } as any);
+  });
+
+  it("checks the admin role and uploads for the signed-in member; client-chosen ids don't get through", async () => {
+    const result = await requestBrandingImageUploadAction({ ...imageRequest, kind: "avatar", userId: "someone-else", isPublic: false } as any);
+
+    expect(result).toMatchObject({ success: true, location: LOGO });
+    expect(guards.requireWorkspaceMember).toHaveBeenCalledWith(WS, "admin");
+    expect(services.upload.requestBrandingImageUpload).toHaveBeenCalledWith({
+      workspaceId: WS,
+      userId: USER,
+      kind: "avatar",
+      filename: "brand-logo.jpg",
+      fileSizeBytes: 2048,
+      contentType: "image/jpeg",
+    });
+    // A profile photo doesn't need the branding plan.
+    expect(services.subscription.isBrandingAllowed).not.toHaveBeenCalled();
+  });
+
+  it("refuses a logo on a plan without custom branding, before anything is uploaded or saved", async () => {
+    services.subscription.isBrandingAllowed.mockResolvedValue(false);
+
+    expect(await requestBrandingImageUploadAction({ ...imageRequest, kind: "logo" })).toMatchObject({
+      success: false,
+      error: expect.stringContaining("Pro and Studio plans"),
+    });
+    expect(await confirmBrandingImageUploadAction({ workspaceId: WS, kind: "logo", location: LOGO })).toMatchObject({ success: false });
+
+    expect(services.upload.requestBrandingImageUpload).not.toHaveBeenCalled();
+    expect(services.upload.confirmBrandingImageUpload).not.toHaveBeenCalled();
+    expect(services.workspace.updateWorkspaceBranding).not.toHaveBeenCalled();
+  });
+
+  it("does nothing for callers who aren't admins, or for invalid input", async () => {
+    vi.mocked(guards.requireWorkspaceMember).mockRejectedValueOnce(new Error('Forbidden: Requires at least "admin" role permissions.'));
+    expect(await requestBrandingImageUploadAction({ ...imageRequest, kind: "logo" })).toMatchObject({ success: false });
+    vi.mocked(guards.requireWorkspaceMember).mockRejectedValueOnce(new Error("Forbidden"));
+    expect(await confirmBrandingImageUploadAction({ workspaceId: WS, kind: "avatar", location: PHOTO })).toMatchObject({ success: false });
+
+    expect(await requestBrandingImageUploadAction({ ...imageRequest, kind: "cover" } as any)).toMatchObject({ success: false });
+    expect(await requestBrandingImageUploadAction({ ...imageRequest, kind: "logo", workspaceId: "studio" })).toMatchObject({ success: false });
+    expect(await requestBrandingImageUploadAction({ ...imageRequest, kind: "logo", fileSizeBytes: 6 * 1024 * 1024 })).toMatchObject({
+      success: false,
+    });
+    expect(await confirmBrandingImageUploadAction({ workspaceId: WS, kind: "logo", location: "" })).toMatchObject({ success: false });
+
+    expect(services.upload.requestBrandingImageUpload).not.toHaveBeenCalled();
+    expect(services.upload.confirmBrandingImageUpload).not.toHaveBeenCalled();
+    expect(services.workspace.updateWorkspaceBranding).not.toHaveBeenCalled();
+    expect(services.profile.updateProfile).not.toHaveBeenCalled();
+  });
+
+  it("saves the checked logo on the workspace and keeps the old one (emails already sent show it)", async () => {
+    const result = await confirmBrandingImageUploadAction({ workspaceId: WS, kind: "logo", location: LOGO });
+
+    expect(result).toEqual({ success: true, value: LOGO, url: `/api/media/${LOGO}` });
+    expect(services.upload.confirmBrandingImageUpload).toHaveBeenCalledWith({ workspaceId: WS, userId: USER, kind: "logo", location: LOGO });
+    expect(services.workspace.updateWorkspaceBranding).toHaveBeenCalledWith(WS, { logoUrl: LOGO });
+    expect(services.profile.updateProfile).not.toHaveBeenCalled();
+    expect(services.upload.deleteProfilePhoto).not.toHaveBeenCalled();
+  });
+
+  it("saves the checked photo on the caller's own profile and deletes the photo it replaces", async () => {
+    const result = await confirmBrandingImageUploadAction({ workspaceId: WS, kind: "avatar", location: PHOTO });
+
+    expect(result).toMatchObject({ success: true, value: PHOTO });
+    expect(services.profile.updateProfile).toHaveBeenCalledWith(USER, { avatarUrl: PHOTO });
+    expect(services.upload.deleteProfilePhoto).toHaveBeenCalledWith(USER, OLD_PHOTO);
+    expect(services.workspace.updateWorkspaceBranding).not.toHaveBeenCalled();
+  });
+
+  it("saves nothing when the uploaded image is refused", async () => {
+    services.upload.confirmBrandingImageUpload.mockRejectedValueOnce(new Error("This file isn't a valid image."));
+
+    expect(await confirmBrandingImageUploadAction({ workspaceId: WS, kind: "avatar", location: PHOTO })).toEqual({
+      success: false,
+      error: "This file isn't a valid image.",
+    });
+    expect(services.profile.updateProfile).not.toHaveBeenCalled();
+    expect(services.upload.deleteProfilePhoto).not.toHaveBeenCalled();
   });
 });
 

@@ -1,6 +1,6 @@
 import { SupabaseClient } from "@supabase/supabase-js";
 import { Database } from "@/types/database.types";
-import { Delivery, DeliveryStatus, CreateDeliveryDTO, UpdateDeliveryDTO, DeliverySummaryItem } from "@/core/entities/delivery";
+import { Delivery, DeliveryStatus, CreateDeliveryDTO, UpdateDeliveryDTO, DeliverySummaryItem, DeliveryRoomTotals } from "@/core/entities/delivery";
 import { isUnknownColumn } from "@/lib/db-errors";
 import { planLimitMessage } from "@/lib/plan-limits";
 import { IDeliveryRepository } from "./i-delivery-repository";
@@ -113,6 +113,22 @@ export class SupabaseDeliveryRepository implements IDeliveryRepository {
 
     if (error) throw new Error(`Error fetching delivery by shareToken: ${error.message}`);
     return data ? this.mapRowToEntity(data) : null;
+  }
+
+  async getRoomTotals(deliveryId: string, options?: { includeUnconfirmed?: boolean }): Promise<DeliveryRoomTotals> {
+    const { data, error } = await (this.supabase as any).rpc("delivery_room_totals", {
+      p_delivery: deliveryId,
+      p_include_unconfirmed: options?.includeUnconfirmed ?? false,
+    });
+    if (error) throw new Error(`Error counting the room's files: ${error.message}`);
+    const row = (Array.isArray(data) ? data[0] : data) ?? {};
+    return {
+      totalCount: Number(row.total_count) || 0,
+      approvedCount: Number(row.approved_count) || 0,
+      videoCount: Number(row.video_count) || 0,
+      photoCount: Number(row.photo_count) || 0,
+      totalSizeBytes: Number(row.total_size_bytes) || 0,
+    };
   }
 
   async listByWorkspaceId(workspaceId: string): Promise<Delivery[]> {

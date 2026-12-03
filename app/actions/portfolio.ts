@@ -245,9 +245,12 @@ export async function updateBrandingAction(
     }
 
     if (cleanData.avatarUrl !== undefined) {
+      // Removing the photo deletes it from storage too (only the member's own uploaded photos).
+      const previous = (await services.profile.getProfile(user.id))?.avatarUrl ?? null;
       await services.profile.updateProfile(user.id, {
         avatarUrl: cleanData.avatarUrl,
       });
+      if (previous) await services.upload.deleteProfilePhoto(user.id, previous);
     }
 
     const portfolioUpdate: any = {};

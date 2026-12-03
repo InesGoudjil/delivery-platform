@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { isDeliveryCoverKey, isR2KeyInWorkspace, parseStoredMedia, r2KeyWorkspaceId, streamUidOf } from "@/lib/storage/keys";
+import {
+  isDeliveryCoverKey,
+  isProfilePhotoKey,
+  isR2KeyInWorkspace,
+  isWorkspaceLogoKey,
+  parseStoredMedia,
+  r2KeyWorkspaceId,
+  streamUidOf,
+} from "@/lib/storage/keys";
 
 const WS = "2f1a3dfe-1111-4222-8333-444455556666";
 const OTHER = "9b9b9b9b-1111-4222-8333-444455556666";
@@ -96,5 +104,51 @@ describe("delivery covers", () => {
     expect(isDeliveryCoverKey("https://images.example/cover.jpg", WS, DEL)).toBe(false);
     expect(isDeliveryCoverKey(cover, null, DEL)).toBe(false);
     expect(isDeliveryCoverKey(cover, WS, "del_1")).toBe(false);
+  });
+});
+
+describe("branding images", () => {
+  const USER = "5e5e5e5e-1111-4222-8333-444455556666";
+  const OTHER_USER = "6f6f6f6f-1111-4222-8333-444455556666";
+  const logo = `public/workspaces/${WS}/branding/logo/7a7a7a7a-1111-4222-8333-444455556666/1700000000000-logo.jpg`;
+  const photo = `public/workspaces/${WS}/branding/avatars/${USER}/1700000000000-portrait.jpg`;
+
+  it("matches the workspace's logos, as keys or inside public URLs", () => {
+    expect(isWorkspaceLogoKey(logo, WS)).toBe(true);
+    expect(isWorkspaceLogoKey(logo, WS.toUpperCase())).toBe(true);
+    expect(isWorkspaceLogoKey(`https://pub-abc.r2.dev/${logo}`, WS)).toBe(true);
+    expect(isWorkspaceLogoKey(`/api/media/${logo}`, WS)).toBe(true);
+  });
+
+  it("refuses another workspace's logo, photos, private objects, data URLs and path tricks", () => {
+    expect(isWorkspaceLogoKey(logo, OTHER)).toBe(false);
+    expect(isWorkspaceLogoKey(photo, WS)).toBe(false);
+    expect(isWorkspaceLogoKey(`private/workspaces/${WS}/branding/logo/x/1-logo.jpg`, WS)).toBe(false);
+    expect(isWorkspaceLogoKey(`public/workspaces/${WS}/branding/logo/`, WS)).toBe(false);
+    expect(isWorkspaceLogoKey(`public/workspaces/${WS}/branding/logo/../avatars/${USER}/1-x.jpg`, WS)).toBe(false);
+    expect(isWorkspaceLogoKey(`public/workspaces/${WS}/branding/7a7a7a7a-1111-4222-8333-444455556666/1-logo.jpg`, WS)).toBe(false);
+    expect(isWorkspaceLogoKey("data:image/jpeg;base64,/9j/4AAQ", WS)).toBe(false);
+    expect(isWorkspaceLogoKey("https://images.example/logo.png", WS)).toBe(false);
+    expect(isWorkspaceLogoKey(logo, null)).toBe(false);
+  });
+
+  it("matches a member's own photos from any workspace, or from the one given", () => {
+    expect(isProfilePhotoKey(photo, USER)).toBe(true);
+    expect(isProfilePhotoKey(photo, USER.toUpperCase(), WS)).toBe(true);
+    expect(isProfilePhotoKey(`https://pub-abc.r2.dev/${photo}`, USER, WS)).toBe(true);
+    expect(isProfilePhotoKey(`public/workspaces/${OTHER}/branding/avatars/${USER}/1-portrait.jpg`, USER)).toBe(true);
+    expect(isProfilePhotoKey(`public/workspaces/${OTHER}/branding/avatars/${USER}/1-portrait.jpg`, USER, WS)).toBe(false);
+  });
+
+  it("refuses other members' photos, logos, private objects, sign-in pictures and bad ids", () => {
+    expect(isProfilePhotoKey(photo, OTHER_USER)).toBe(false);
+    expect(isProfilePhotoKey(logo, USER)).toBe(false);
+    expect(isProfilePhotoKey(`private/workspaces/${WS}/branding/avatars/${USER}/1-portrait.jpg`, USER)).toBe(false);
+    expect(isProfilePhotoKey(`public/workspaces/${WS}/branding/avatars/${USER}/`, USER)).toBe(false);
+    expect(isProfilePhotoKey(`public/workspaces/${WS}/branding/avatars/${USER}/../../logo/x/1.jpg`, USER)).toBe(false);
+    expect(isProfilePhotoKey("https://lh3.googleusercontent.com/a/photo=s96-c", USER)).toBe(false);
+    expect(isProfilePhotoKey("data:image/jpeg;base64,/9j/4AAQ", USER)).toBe(false);
+    expect(isProfilePhotoKey(photo, "user_1")).toBe(false);
+    expect(isProfilePhotoKey(photo, USER, "studio-a")).toBe(false);
   });
 });

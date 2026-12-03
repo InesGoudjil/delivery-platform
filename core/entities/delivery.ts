@@ -96,6 +96,15 @@ export interface UpdateDeliveryDTO extends Partial<CreateDeliveryDTO> {
   approvedByName?: string | null;
 }
 
+/** What a client room shows for the whole delivery, whichever page of files is loaded. */
+export interface DeliveryRoomTotals {
+  totalCount: number;
+  approvedCount: number;
+  videoCount: number;
+  photoCount: number;
+  totalSizeBytes: number;
+}
+
 export interface DeliverySummaryItem {
   id: string;
   workspaceId: string;

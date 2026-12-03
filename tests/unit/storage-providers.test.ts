@@ -78,6 +78,20 @@ describe("Cloudflare R2: presigned uploads", () => {
     }
   });
 
+  it("files the workspace's logo and a member's photo under the workspace's public branding prefix", async () => {
+    const r2 = r2Provider();
+    const USER = "5e5e5e5e-1111-4222-8333-444455556666";
+    const image = { isPublic: true, deliveryId: undefined, assetType: "image" as const, filename: "Logo.png", contentType: "image/png" };
+
+    const logo = await r2.createDirectUploadUrl(uploadParams({ ...image, placement: "logo" }));
+    expect(logo.providerUid).toMatch(new RegExp(`^public/workspaces/${WS}/branding/logo/${ASSET}/\\d+-Logo\\.png$`));
+    expect(new URL(logo.uploadUrl).pathname).toBe(`/media-public/${logo.providerUid}`);
+
+    const photo = await r2.createDirectUploadUrl(uploadParams({ ...image, placement: "avatar", assetId: USER }));
+    expect(photo.providerUid).toMatch(new RegExp(`^public/workspaces/${WS}/branding/avatars/${USER}/\\d+-Logo\\.png$`));
+    expect(photo.headers).toEqual({ "Content-Type": "image/png" });
+  });
+
   it("files a delivery's cover under the delivery's private cover prefix, apart from its files", async () => {
     const r2 = r2Provider();
     const cover = await r2.createDirectUploadUrl(

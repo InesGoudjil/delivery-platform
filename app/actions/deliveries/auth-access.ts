@@ -4,7 +4,7 @@ import { getClientRoom, roomRefusal, unlockedRoom } from "@/core/security/client
 import { requireDeliveryAccess } from "@/core/security/guards";
 import { grantRoomAccess } from "@/lib/security/delivery-token";
 import { verifyDeliveryPasscode } from "@/lib/security/passcode";
-import { loadRoomAssets } from "@/lib/client-room/content";
+import { loadRoomAssets, ROOM_PAGE_SIZE } from "@/lib/client-room/content";
 import { verifyDeliveryPasscodeSchema, safeValidate } from "@/lib/validations";
 import { normalizeActionError } from "../safe-action";
 import { recordUnlockAttempt } from "./link-activity";
@@ -52,7 +52,8 @@ export async function verifyDeliveryPasscodeAction(shareToken: string, passcode:
       await grantRoomAccess(delivery, delivery.expiresAt);
     }
 
-    const { assets } = await loadRoomAssets(unlockedRoom(room));
+    // The first page, as the room renders it (the page is then re-rendered unlocked by the server).
+    const { assets } = await loadRoomAssets(unlockedRoom(room), { page: 1, limit: ROOM_PAGE_SIZE });
     return { success: true, assets };
   } catch (err: unknown) {
     return { success: false, error: normalizeActionError(err, "Failed to verify passcode.") };

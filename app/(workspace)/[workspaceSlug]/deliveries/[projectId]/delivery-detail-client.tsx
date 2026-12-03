@@ -49,15 +49,13 @@ import { DeliveryProgressBar } from "./_components/delivery-progress-bar";
 import { DeliveryAppearanceCard } from "./_components/delivery-appearance-card";
 import { DeliveryAssetsGallery } from "./_components/delivery-assets-gallery";
 import { DeliveryProjectDetailsCard } from "./_components/delivery-project-details-card";
-import { ShareLinkDialog } from "./_components/share-link-dialog";
-import { ShareLinksDialog } from "./_components/share-links/share-links-dialog";
+import { ShareLinkDialog, ShareLinksDialog } from "./_components/lazy-share-dialogs";
 import { EditDeliveryDialog } from "./_components/edit-delivery-dialog";
 import { PublishPortfolioDialog } from "./_components/publish-portfolio-dialog";
 import { FloatingUploadProgress } from "./_components/floating-upload-progress";
 import { newestUnseenNote, unseenIds } from "@/lib/feedback/new-notes";
 import { addSeenNotes, useSeenNotes } from "@/lib/feedback/seen-store";
-import { AssetLightboxModal } from "@/components/workspaces/asset-lightbox-modal";
-import { DownloadPackageModal } from "@/components/workspaces/download-package-modal";
+import { AssetLightboxModal, DownloadPackageModal } from "@/components/workspaces/lazy-media-modals";
 
 // Shared Types
 import type {

@@ -101,6 +101,8 @@ const SEED = `
   insert into public.notification_logs (workspace_id) values ('${W.a}');
 
   set session_replication_role = origin;
+  -- The storage triggers apply changes to the counter, so start it from a full count.
+  select public.recalculate_workspace_storage(id) from public.workspaces;
 `;
 
 let db: TestDatabase;

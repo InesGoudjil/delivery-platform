@@ -51,6 +51,8 @@ export interface DownloadItem {
   duration?: string | null;
   aspectRatio?: string | null;
   thumbnailUrl?: string | null;
+  /** The original file; the fallback download for photos (never the smaller thumbnail). */
+  rawFileUrl?: string | null;
   downloadUrl: string;
   proxyDownloadUrl?: string | null;
   isApproved?: boolean;
@@ -122,13 +124,13 @@ export function DownloadPackageModal({
 
   const activeItems = fullItems && fullItems.length >= items.length ? fullItems : items;
 
-  // Filter items with valid download URLs (or fallback to thumbnailUrl for still photos)
+  // Filter items with valid download URLs
   const validItems = useMemo(
     () =>
       activeItems
         .map((item) => ({
           ...item,
-          downloadUrl: item.downloadUrl || item.thumbnailUrl || "",
+          downloadUrl: item.downloadUrl || item.rawFileUrl || "",
         }))
         .filter((item) => Boolean(item.downloadUrl)),
     [activeItems]

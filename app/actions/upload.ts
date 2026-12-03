@@ -7,17 +7,22 @@ import { resolveRequestOrigin } from "@/app/actions/deliveries/helpers";
 import { getServerAdminServices } from "@/core/server";
 import { requireDeliveryAccess, requireUser, requireWorkspaceMember } from "@/core/security/guards";
 import { presignPrivateMediaUrl } from "@/lib/media-server";
+import { resolveMediaUrl } from "@/lib/media";
 import type { DeliveryAppearanceSettings } from "@/core/entities/delivery";
 import {
   requestUploadSchema,
   confirmUploadSchema,
   requestDeliveryCoverUploadSchema,
   confirmDeliveryCoverUploadSchema,
+  requestBrandingImageUploadSchema,
+  confirmBrandingImageUploadSchema,
   safeValidate,
   type RequestUploadInput,
   type ConfirmUploadInput,
   type RequestDeliveryCoverUploadInput,
   type ConfirmDeliveryCoverUploadInput,
+  type RequestBrandingImageUploadInput,
+  type ConfirmBrandingImageUploadInput,
 } from "@/lib/validations";
 
 /*
@@ -52,6 +57,7 @@ export async function requestAssetUploadAction(input: RequestUploadInput) {
       height: validated.data.height,
       maxDurationSeconds: validated.data.maxDurationSeconds,
       placement: validated.data.placement,
+      thumbnailSizeBytes: validated.data.thumbnailSizeBytes,
     });
 
     return {
@@ -59,6 +65,7 @@ export async function requestAssetUploadAction(input: RequestUploadInput) {
       asset: result.asset,
       assetVersion: result.assetVersion,
       directUpload: result.directUpload,
+      thumbnailUpload: result.thumbnailUpload ?? null,
     };
   } catch (error: any) {
     return {
@@ -254,6 +261,98 @@ export async function confirmDeliveryCoverUploadAction(input: ConfirmDeliveryCov
     return {
       success: false,
       error: (error instanceof Error && error.message) || "Couldn't save the cover.",
+    };
+  }
+}
+
+/*
+ * The workspace's logo and the signed-in member's profile photo, the same way: the server hands
+ * out a presigned PUT for one public object under the workspace's branding prefix, the browser
+ * uploads to it, and confirming checks the object before the workspace (logo) or the member's
+ * profile (photo) points at it. No data URLs are stored. Workspace admins only, like the rest of
+ * the branding settings; the logo also needs a plan with custom branding. logo_url and
+ * avatar_url aren't protected columns, so these run with the caller's own session.
+ */
+
+const LOGO_NEEDS_BRANDING =
+  "Custom studio logo and accent color branding are available on Pro and Studio plans. Please upgrade your subscription.";
+
+export async function requestBrandingImageUploadAction(input: RequestBrandingImageUploadInput) {
+  try {
+    const validated = safeValidate(requestBrandingImageUploadSchema, input);
+    if (!validated.success) {
+      return { success: false, error: validated.error };
+    }
+
+    const { services, workspace, user } = await requireWorkspaceMember(validated.data.workspaceId, "admin");
+    if (validated.data.kind === "logo" && !(await services.subscription.isBrandingAllowed(workspace.id))) {
+      return { success: false, error: LOGO_NEEDS_BRANDING };
+    }
+
+    const ticket = await services.upload.requestBrandingImageUpload({
+      workspaceId: workspace.id,
+      userId: user.id,
+      kind: validated.data.kind,
+      filename: validated.data.filename,
+      fileSizeBytes: validated.data.fileSizeBytes,
+      contentType: validated.data.contentType,
+    });
+
+    return { success: true, directUpload: ticket.directUpload, location: ticket.location };
+  } catch (error: unknown) {
+    return {
+      success: false,
+      error: (error instanceof Error && error.message) || "Couldn't start the upload.",
+    };
+  }
+}
+
+/**
+ * Called by the browser after its upload finished: checks the uploaded image, saves it as the
+ * workspace's logo or the caller's profile photo, and returns the stored value and a URL to show
+ * it with. A replaced profile photo is deleted; a replaced logo stays, because emails already
+ * sent still show it.
+ */
+export async function confirmBrandingImageUploadAction(input: ConfirmBrandingImageUploadInput) {
+  try {
+    const validated = safeValidate(confirmBrandingImageUploadSchema, input);
+    if (!validated.success) {
+      return { success: false, error: validated.error };
+    }
+
+    const { services, workspace, user } = await requireWorkspaceMember(validated.data.workspaceId, "admin");
+    const kind = validated.data.kind;
+    if (kind === "logo" && !(await services.subscription.isBrandingAllowed(workspace.id))) {
+      return { success: false, error: LOGO_NEEDS_BRANDING };
+    }
+
+    const value = await services.upload.confirmBrandingImageUpload({
+      workspaceId: workspace.id,
+      userId: user.id,
+      kind,
+      location: validated.data.location,
+    });
+
+    if (kind === "logo") {
+      await services.workspace.updateWorkspaceBranding(workspace.id, { logoUrl: value });
+    } else {
+      const previous = (await services.profile.getProfile(user.id))?.avatarUrl ?? null;
+      await services.profile.updateProfile(user.id, { avatarUrl: value });
+      if (previous && previous !== value) {
+        await services.upload.deleteProfilePhoto(user.id, previous);
+      }
+    }
+
+    // Everywhere the logo or photo shows: the workspace shell, settings, the portfolio, client rooms.
+    revalidatePath(`/${workspace.slug}`, "layout");
+    revalidatePath("/p/[handle]", "page");
+    revalidatePath("/deliver/[shareToken]", "page");
+
+    return { success: true, value, url: resolveMediaUrl(value) };
+  } catch (error: unknown) {
+    return {
+      success: false,
+      error: (error instanceof Error && error.message) || "Couldn't save the image.",
     };
   }
 }

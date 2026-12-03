@@ -16,6 +16,9 @@ import { uuidSchema } from "./common";
 /** A single presigned PUT carries at most 5 GiB (R2's single-part limit). */
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024 * 1024;
 
+/** A browser-made photo thumbnail (WebP) is at most 5 MB. */
+export const MAX_THUMBNAIL_UPLOAD_BYTES = 5 * 1024 * 1024;
+
 /** How long a presigned upload URL stays valid. The upload must start within it. */
 export const UPLOAD_URL_TTL_SECONDS = 15 * 60;
 
@@ -143,13 +146,16 @@ export function checkUploadFile(file: {
 /** A cover is a cropped banner image (the crop editor exports a 1920px-wide JPEG). */
 export const MAX_COVER_BYTES = 10 * 1024 * 1024;
 
-/** Formats every browser shows as a banner. */
-const COVER_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp"]);
+/** Formats every browser shows: delivery covers, logos and profile photos. */
+const WEB_IMAGE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp"]);
+
+/** True for a file name or object key with a JPG, PNG or WebP extension. */
+export function hasWebImageExtension(filename: string | null | undefined): boolean {
+  return WEB_IMAGE_EXTENSIONS.has(fileExtension(filename));
+}
 
 /** True for a file name or object key with a cover image extension. */
-export function hasCoverExtension(filename: string | null | undefined): boolean {
-  return COVER_EXTENSIONS.has(fileExtension(filename));
-}
+export const hasCoverExtension = hasWebImageExtension;
 
 /** Checks a delivery cover: a JPG, PNG or WebP image (type matching its extension) of at most 10 MB. */
 export function checkCoverFile(file: { filename: string; declaredType?: string | null; sizeBytes: number }): UploadFileCheck {
@@ -160,6 +166,35 @@ export function checkCoverFile(file: { filename: string; declaredType?: string |
   if (!check.ok) return check;
   if (file.sizeBytes > MAX_COVER_BYTES) {
     return { ok: false, error: "Covers can be at most 10 MB." };
+  }
+  return check;
+}
+
+// ---------------------------------------------------------------------------
+// Branding images: the workspace's logo and a member's profile photo.
+// ---------------------------------------------------------------------------
+
+/** The crop editor exports an 800px square (or 1920px-wide) JPEG: a few hundred KB. */
+export const MAX_BRANDING_IMAGE_BYTES = 5 * 1024 * 1024;
+
+/**
+ * Which branding image: the workspace's logo (workspaces.logo_url) or the signed-in member's
+ * profile photo (user_profiles.avatar_url). Stored as public objects under the workspace's
+ * branding/ prefix, at keys only the server picks (see lib/storage/keys.ts).
+ */
+export const brandingImageKindSchema = z.enum(["logo", "avatar"]);
+
+export type BrandingImageKind = z.infer<typeof brandingImageKindSchema>;
+
+/** Checks a logo or profile photo: a JPG, PNG or WebP image (type matching its extension) of at most 5 MB. */
+export function checkBrandingImageFile(file: { filename: string; declaredType?: string | null; sizeBytes: number }): UploadFileCheck {
+  if (!hasWebImageExtension(file.filename)) {
+    return { ok: false, error: "Logos and photos must be JPG, PNG or WebP images." };
+  }
+  const check = checkUploadFile({ assetType: "photo_gallery", ...file });
+  if (!check.ok) return check;
+  if (file.sizeBytes > MAX_BRANDING_IMAGE_BYTES) {
+    return { ok: false, error: "Logos and photos can be at most 5 MB." };
   }
   return check;
 }
@@ -328,6 +363,11 @@ export const requestUploadSchema = z.object({
   maxDurationSeconds: z.number().int().positive().max(21600).optional(),
   /** For uploads outside a delivery: which flow it comes from (see uploadPlacementSchema). */
   placement: uploadPlacementSchema.optional(),
+  /**
+   * Photos only: the exact size of the WebP thumbnail the browser made and will upload next to
+   * the original. The server reserves a key and signs a second upload for exactly this size.
+   */
+  thumbnailSizeBytes: z.number().int().positive().max(MAX_THUMBNAIL_UPLOAD_BYTES).optional(),
 });
 
 export type RequestUploadInput = z.input<typeof requestUploadSchema>;
@@ -365,3 +405,32 @@ export const confirmDeliveryCoverUploadSchema = z.object({
 });
 
 export type ConfirmDeliveryCoverUploadInput = z.input<typeof confirmDeliveryCoverUploadSchema>;
+
+/** A logo or profile photo: which workspace, which image, and the file the browser is about to upload. */
+export const requestBrandingImageUploadSchema = z.object({
+  workspaceId: uuidSchema,
+  kind: brandingImageKindSchema,
+  filename: z
+    .string()
+    .trim()
+    .min(1, "Filename is required")
+    .max(255, "Filename is too long"),
+  fileSizeBytes: z
+    .number()
+    .int("File size must be a whole number of bytes")
+    .positive("The file is empty")
+    .max(MAX_BRANDING_IMAGE_BYTES, "Logos and photos can be at most 5 MB."),
+  /** The type the browser reports for the file (File.type); must match the extension. */
+  contentType: z.string().trim().max(255).optional().nullable(),
+});
+
+export type RequestBrandingImageUploadInput = z.input<typeof requestBrandingImageUploadSchema>;
+
+/** Confirming a logo or profile photo: where the server said it would be stored (it checks that again). */
+export const confirmBrandingImageUploadSchema = z.object({
+  workspaceId: uuidSchema,
+  kind: brandingImageKindSchema,
+  location: z.string().trim().min(1, "Upload location is required").max(1024),
+});
+
+export type ConfirmBrandingImageUploadInput = z.input<typeof confirmBrandingImageUploadSchema>;

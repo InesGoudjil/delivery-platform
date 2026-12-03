@@ -23,6 +23,7 @@ export {
 
 export {
   loadMoreDeliveryAssetsAction,
+  loadMoreRoomAssetsAction,
   getDeliveryAssetsAction,
   getDeliveryDownloadManifestAction,
   recordClientDownloadAction,
