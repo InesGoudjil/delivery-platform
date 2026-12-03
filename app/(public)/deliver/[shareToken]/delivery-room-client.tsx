@@ -3,8 +3,7 @@
 import { AmbientBackground } from "@/components/ui/ambient-background";
 import { AccentThemeProvider } from "@/components/theme/accent-theme-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { AssetLightboxModal } from "@/components/workspaces/asset-lightbox-modal";
-import { DownloadPackageModal } from "@/components/workspaces/download-package-modal";
+import { AssetLightboxModal, DownloadPackageModal } from "@/components/workspaces/lazy-media-modals";
 
 import { DeliveryPasscodeDialog } from "./_components/delivery-passcode-dialog";
 import { DeliveryRoomHeader } from "./_components/delivery-room-header";
@@ -121,7 +120,7 @@ function DeliveryRoomView(props: DeliveryRoomProps) {
                 {/* Approval Progress & Action Bar */}
                 <DeliveryActionBar
                   brandName={workspace.brandName}
-                  totalAssets={room.assets.length}
+                  totalAssets={room.displayAssetCount}
                   approvedCount={room.approvedCount}
                   allApproved={room.allApproved}
                   isApprovingAll={room.isApprovingAll}
@@ -144,6 +143,11 @@ function DeliveryRoomView(props: DeliveryRoomProps) {
                   onSelectAsset={room.openAssetModal}
                   onToggleApproval={canApprove ? room.handleToggleAssetApproval : undefined}
                   onDownloadAsset={room.handleSingleAssetDownload}
+                  tabCounts={room.tabCounts}
+                  hasMore={room.hasMoreAssets}
+                  isLoadingMore={room.isLoadingMore}
+                  loadMoreFailed={room.loadMoreFailed}
+                  onLoadMore={room.loadMore}
                 />
 
                 {/* Studio Branding Footer */}
@@ -161,7 +165,7 @@ function DeliveryRoomView(props: DeliveryRoomProps) {
             <AssetLightboxModal
               activeItem={room.activeLightboxItem}
               onClose={room.closeAssetModal}
-              onNext={room.filteredAssets.length > 1 ? room.handleNextAsset : undefined}
+              onNext={room.filteredAssets.length > 1 || room.hasMoreAssets ? room.handleNextAsset : undefined}
               onPrev={room.filteredAssets.length > 1 ? room.handlePrevAsset : undefined}
               feedbackList={room.activeAsset?.feedback || []}
               onAddFeedback={room.handleAddFeedback}

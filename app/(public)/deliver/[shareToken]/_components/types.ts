@@ -1,3 +1,7 @@
+import type { DeliveryRoomTotals } from "@/core/entities/delivery";
+
+export type { DeliveryRoomTotals };
+
 export interface AssetVersionItem {
   id: string;
   versionNumber: number;
@@ -89,9 +93,12 @@ export interface DeliveryRoomProps {
   };
   clientName?: string | null;
   brandingLocation?: string | null;
-  initialTotalSizeBytes?: number;
-  initialAssetCount?: number;
+  /** The first page of files (lib/client-room/content.ts ROOM_PAGE_SIZE); more load as the client scrolls. */
   initialAssets: DeliveryAssetItem[];
+  /** More files after the first page. */
+  initialHasMore?: boolean;
+  /** Counts and size for the whole delivery. Null: work them out from initialAssets. */
+  initialTotals?: DeliveryRoomTotals | null;
   isPasscodeProtected: boolean;
   isInitiallyUnlocked: boolean;
   currentUser?: {

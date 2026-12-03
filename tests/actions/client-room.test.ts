@@ -23,6 +23,7 @@ import {
   toggleAssetApprovalAction,
   getDeliveryDownloadManifestAction,
   loadMoreDeliveryAssetsAction,
+  loadMoreRoomAssetsAction,
   recordClientDownloadAction,
 } from "@/app/actions/deliveries";
 
@@ -494,5 +495,36 @@ describe("the demo room", () => {
     demoDeliveryId = null; // the same delivery as an ordinary room: downloads are on
     await loadMoreDeliveryAssetsAction({ shareToken: TOKEN_A, page: 2 });
     expect(presign).toHaveBeenLastCalledWith([], expect.anything(), expect.objectContaining({ allowDownload: true }));
+  });
+});
+
+describe("loading more of the room's files", () => {
+  it("returns the next page, by type, through the room gate", async () => {
+    const result = await loadMoreRoomAssetsAction({ shareToken: TOKEN_A, page: 2, filter: "PHOTOS" });
+    expect(result.success).toBe(true);
+    expect(admin.delivery.getDeliveryWithFullDetails).toHaveBeenCalledWith(
+      delivery,
+      expect.objectContaining({ page: 2, limit: 60, type: "photo_gallery" })
+    );
+  });
+
+  it("returns nothing for an unknown link", async () => {
+    const result = await loadMoreRoomAssetsAction({ shareToken: "not_a_real_token_0000", page: 2 });
+    expect(result.success).toBe(false);
+    expect(admin.delivery.getDeliveryWithFullDetails).not.toHaveBeenCalled();
+  });
+
+  it("returns nothing from a room still locked by its passcode", async () => {
+    delivery = makeDelivery({ passcodeHash: "scrypt$locked" });
+    const result = await loadMoreRoomAssetsAction({ shareToken: TOKEN_A, page: 2 });
+    expect(result.success).toBe(false);
+    expect(admin.delivery.getDeliveryWithFullDetails).not.toHaveBeenCalled();
+  });
+
+  it("returns nothing from an expired room", async () => {
+    delivery = makeDelivery({ expiresAt: new Date(Date.now() - 60_000).toISOString() });
+    const result = await loadMoreRoomAssetsAction({ shareToken: TOKEN_A, page: 2 });
+    expect(result.success).toBe(false);
+    expect(admin.delivery.getDeliveryWithFullDetails).not.toHaveBeenCalled();
   });
 });

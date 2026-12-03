@@ -68,7 +68,7 @@ describe("MediaGrid masonry", () => {
     const html = masonryGrid(4);
     expect(html).toContain('class="media-masonry "');
     expect(html).toContain('<ul class="media-masonry__list" data-size="M">');
-    expect(html.match(/<li class="media-masonry__item /g)).toHaveLength(4);
+    expect(html.match(/<li class="media-grid__cell media-masonry__item /g)).toHaveLength(4);
     expect(html).toContain("--masonry-span:31;--masonry-ratio:1.7777777777777777");
     expect(html).toContain("--masonry-span:92");
     expect(html).toContain("--masonry-span:24");
@@ -86,7 +86,7 @@ describe("MediaGrid masonry", () => {
   it("starts a new grid every MASONRY_CARDS_PER_GRID cards, keeping the order", () => {
     const html = masonryGrid(MASONRY_CARDS_PER_GRID + 10);
     expect(html.match(/<ul class="media-masonry__list"/g)).toHaveLength(2);
-    expect(html.match(/<li class="media-masonry__item /g)).toHaveLength(MASONRY_CARDS_PER_GRID + 10);
+    expect(html.match(/<li class="media-grid__cell media-masonry__item /g)).toHaveLength(MASONRY_CARDS_PER_GRID + 10);
     const secondList = html.split('<ul class="media-masonry__list"')[2];
     expect(secondList).toContain(`>card-${MASONRY_CARDS_PER_GRID + 1}<`);
     expect(secondList).not.toContain(`>card-${MASONRY_CARDS_PER_GRID}<`);
@@ -98,7 +98,7 @@ describe("MediaGrid masonry", () => {
         <MediaCard src="/a.jpg" title="loose" isMasonry />
       </MediaGrid>
     );
-    expect(html).toContain('<li class="media-masonry__item "');
+    expect(html).toContain('<li class="media-grid__cell media-masonry__item "');
     expect(html).toContain("--masonry-span:31");
   });
 });
@@ -114,7 +114,7 @@ describe("MediaGrid regular", () => {
       </MediaGrid>
     );
     expect(html.startsWith(`<ul class="${getMediaGridClasses("S")} "`)).toBe(true);
-    expect(html.match(/<li class="min-w-0 "/g)).toHaveLength(2);
+    expect(html.match(/<li class="media-grid__cell min-w-0 "/g)).toHaveLength(2);
     expect(html).not.toContain("--masonry-span");
     expect(html).toContain(`aspect-ratio:${16 / 9}`);
   });

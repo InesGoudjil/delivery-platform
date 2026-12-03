@@ -10,7 +10,8 @@ import {
   UniversalDialogContent,
 } from "@/components/ui/universal-dialog";
 import { DeleteConfirmDialog } from "@/components/workspaces/delete-confirm-dialog";
-import { CutReviewPlayerRef, isImageSource } from "@/components/video/cut-review-player";
+import type { CutReviewPlayerRef } from "@/components/video/cut-review-player";
+import { isImageSource } from "@/components/video/media-source";
 import { directUploadMediaFile, formatBytes, isUploadCancelled } from "@/components/workspaces/video-uploader";
 import { setActiveVersionAction } from "@/app/actions/deliveries";
 import { formatTimecode } from "@/lib/timecode";

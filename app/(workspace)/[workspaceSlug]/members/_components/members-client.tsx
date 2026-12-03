@@ -57,6 +57,7 @@ import {
   applyRemoveMember,
   applyRevokeInvitation,
 } from "@/lib/swr";
+import { resolveMediaUrl } from "@/lib/media";
 
 interface MembersClientProps {
   workspace: {
@@ -498,7 +499,7 @@ export function MembersClient({
               >
                 <div className="flex items-center gap-3.5">
                   <Avatar size="sm" className="size-10 ring-1 ring-border">
-                    {mem.avatarUrl && <AvatarImage src={mem.avatarUrl} alt={mem.name} />}
+                    {mem.avatarUrl && <AvatarImage src={resolveMediaUrl(mem.avatarUrl)} alt={mem.name} />}
                     <AvatarFallback className="bg-primary text-primary-foreground font-bold text-xs">
                       {initials}
                     </AvatarFallback>

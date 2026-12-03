@@ -41,6 +41,7 @@ import { WorkspaceHeaderSwitcher, WorkspaceHeaderItem } from "./workspace-header
 import { BrandLogo } from "@/components/ui/brand-logo";
 import { InstallPwaMenuItem } from "@/components/pwa/install-pwa-button";
 import { useWorkspace } from "@/lib/swr";
+import { resolveMediaUrl } from "@/lib/media";
 import {
   Typography,
   TypographySpan,
@@ -107,7 +108,8 @@ export function WorkspaceHeader({
   const workspaceSlug = workspace?.slug || "studio";
   const userEmail = user?.email || "pedro@cinespace.pro";
   const userName = profile?.fullName || user?.user_metadata?.full_name || brandName;
-  const avatarUrl = profile?.avatarUrl || user?.user_metadata?.avatar_url || workspace?.logoUrl;
+  // A stored photo or logo (an R2 location, or an older data URL) as a URL the browser can load.
+  const avatarUrl = resolveMediaUrl(profile?.avatarUrl || user?.user_metadata?.avatar_url || workspace?.logoUrl);
   const planName = plan?.name || "Super 8";
 
   const initials = userName

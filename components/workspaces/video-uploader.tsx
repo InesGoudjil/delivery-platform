@@ -18,15 +18,21 @@ import {
   discardUploadAction,
   requestDeliveryCoverUploadAction,
   confirmDeliveryCoverUploadAction,
+  requestBrandingImageUploadAction,
+  confirmBrandingImageUploadAction,
 } from "@/app/actions/upload";
 import { createUploadProgressToast } from "@/lib/upload-toast";
 import { inspectMediaFile } from "@/lib/media-inspector";
+import { makePhotoThumbnail } from "@/lib/image-thumbnail";
 import { aspectRatioValueFromDimensions } from "@/lib/media-ratios";
+import { resolveMediaUrl } from "@/lib/media";
 import {
   UPLOAD_ACCEPT,
   assetTypeForFile,
+  checkBrandingImageFile,
   checkCoverFile,
   checkUploadFile,
+  type BrandingImageKind,
   type UploadPlacement,
 } from "@/lib/validations/upload";
 import {
@@ -135,7 +141,7 @@ export interface DirectUploadTarget {
  */
 export function sendDirectUpload(
   { uploadUrl, uploadType, headers }: DirectUploadTarget,
-  file: File,
+  file: Blob,
   {
     onProgress,
     onXhrCreated,
@@ -266,6 +272,59 @@ async function discardUpload(assetVersionId: string): Promise<void> {
   }
 }
 
+export interface BrandingImageUploadParams {
+  workspaceId: string;
+  /** "logo": the workspace's logo. "avatar": the signed-in member's profile photo. */
+  kind: BrandingImageKind;
+  file: File;
+  onProgress?: (percent: number, loaded: number, total: number) => void;
+  onStatusChange?: (statusText: string) => void;
+}
+
+/**
+ * Uploads the workspace's logo or the signed-in member's profile photo the same way as other
+ * media: the server checks the image and hands out a direct upload URL, the browser sends the
+ * file to Cloudflare, and the server checks the stored image before saving it. Returns the
+ * stored value (an R2 location, never image data) and a URL to show it with.
+ */
+export async function directUploadBrandingImage({
+  workspaceId,
+  kind,
+  file,
+  onProgress,
+  onStatusChange,
+}: BrandingImageUploadParams): Promise<{ value: string; url: string }> {
+  // Same rules the server enforces; fail before uploading anything.
+  const check = checkBrandingImageFile({ filename: file.name, declaredType: file.type, sizeBytes: file.size });
+  if (!check.ok) {
+    throw new Error(check.error);
+  }
+
+  onStatusChange?.("Requesting direct upload token...");
+  const initRes = await requestBrandingImageUploadAction({
+    workspaceId,
+    kind,
+    filename: file.name,
+    fileSizeBytes: file.size,
+    contentType: file.type || undefined,
+  });
+  if (!initRes.success || !initRes.directUpload || !initRes.location) {
+    throw new Error(initRes.error || "Couldn't start the upload.");
+  }
+
+  onStatusChange?.("Uploading directly to Cloudflare...");
+  await sendDirectUpload(initRes.directUpload, file, { onProgress });
+
+  onStatusChange?.("Checking the uploaded image...");
+  const confirmRes = await confirmBrandingImageUploadAction({ workspaceId, kind, location: initRes.location });
+  if (!confirmRes.success || !confirmRes.value) {
+    throw new Error(confirmRes.error || "Couldn't save the image.");
+  }
+
+  onProgress?.(100, file.size, file.size);
+  return { value: confirmRes.value, url: confirmRes.url || resolveMediaUrl(confirmRes.value) };
+}
+
 export async function directUploadMediaFile({
   workspaceId,
   projectId,
@@ -290,6 +349,15 @@ export async function directUploadMediaFile({
   }
   if (signal?.aborted) throw uploadCancelledError();
 
+  // Photos in a delivery, project or portfolio also get a small WebP copy for grids. Made in the
+  // browser alongside the size check; any failure just means no thumbnail (the original is used).
+  const inDelivery = Boolean(projectId) && !["new", "standalone"].includes(projectId.trim().toLowerCase());
+  const wantsThumbnailPlacement = inDelivery || placement === "portfolio" || placement === "project";
+  const thumbnailPromise: Promise<Blob | null> =
+    resolvedType === "photo_gallery" && wantsThumbnailPlacement
+      ? makePhotoThumbnail(file).catch(() => null)
+      : Promise.resolve(null);
+
   // Read the file's pixel size. An explicitly chosen ratio still wins for display; when the
   // browser can't read the file (ProRes, HEIC...) nothing is claimed and the server fills in
   // the shape when it can (Cloudflare Stream, for videos).
@@ -304,6 +372,13 @@ export async function directUploadMediaFile({
   } catch (err) {
     if (isUploadCancelled(err)) throw err;
     // Unknown shape: leave it empty.
+  }
+
+  let thumbnail: Blob | null = null;
+  try {
+    thumbnail = await unlessCancelled(thumbnailPromise, signal);
+  } catch (err) {
+    if (isUploadCancelled(err)) throw err;
   }
 
   onStatusChange?.("Requesting direct upload token...");
@@ -322,6 +397,7 @@ export async function directUploadMediaFile({
     width: dimensions?.width,
     height: dimensions?.height,
     placement,
+    thumbnailSizeBytes: thumbnail ? thumbnail.size : undefined,
   });
   let initRes: Awaited<typeof request>;
   try {
@@ -340,7 +416,18 @@ export async function directUploadMediaFile({
 
   onStatusChange?.(`Uploading directly (${initRes.directUpload.uploadType})...`);
 
-  // 2. Perform direct upload from client to Cloudflare (or mock)
+  // 2. Perform direct upload from client to Cloudflare (or mock). The small thumbnail goes first;
+  // if it fails the upload carries on and the server falls back to the original.
+  if (thumbnail && initRes.thumbnailUpload) {
+    try {
+      await sendDirectUpload(initRes.thumbnailUpload, thumbnail, { signal });
+    } catch (err) {
+      if (isUploadCancelled(err)) {
+        void discardUpload(assetVersionId);
+        throw err;
+      }
+    }
+  }
   try {
     await sendDirectUpload(initRes.directUpload, file, { onProgress, onXhrCreated, signal });
   } catch (err) {

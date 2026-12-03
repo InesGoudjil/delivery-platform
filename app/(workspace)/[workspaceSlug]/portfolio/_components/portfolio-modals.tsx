@@ -21,7 +21,7 @@ import {
   ZoomButtonOverlay,
 } from "@/components/workspaces/media-card";
 
-import { AssetLightboxModal } from "@/components/workspaces/asset-lightbox-modal";
+import { AssetLightboxModal } from "@/components/workspaces/lazy-media-modals";
 import {
   UniversalDialogRoot,
   UniversalDialogContent,

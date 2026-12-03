@@ -2,12 +2,14 @@
 
 import { presignDeliveryAssets } from "@/lib/media-server";
 import { resolveThumbnailUrl, resolveMediaUrl } from "@/lib/media";
-import { mapRoomAssets } from "@/lib/client-room/content";
+import { mapRoomAssets, loadRoomAssets, roomAssetType, ROOM_PAGE_SIZE } from "@/lib/client-room/content";
+import { requireClientRoom } from "@/core/security/client-room";
 import { flagNewNotes, newNoteIds } from "@/lib/feedback/new-notes";
 import { assetInDelivery } from "@/lib/client-room/scope";
 import { isStoredShareLink } from "@/core/entities/share-link";
 import {
   loadMoreDeliveryAssetsSchema,
+  loadMoreRoomAssetsSchema,
   getDeliveryDownloadManifestSchema,
   recordClientDownloadSchema,
   safeValidate,
@@ -46,6 +48,26 @@ function formatDuration(seconds?: number | null): string | null {
   const mins = Math.floor(seconds / 60);
   const secs = Math.round(seconds % 60);
   return `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
+}
+
+/**
+ * The client room's next page of files, shaped and signed exactly like the first page
+ * (loadRoomAssets): the room renders ROOM_PAGE_SIZE files and asks for more as the client scrolls.
+ * The room gate runs again, so a locked, expired or revoked room returns nothing.
+ */
+export async function loadMoreRoomAssetsAction(params: { shareToken: string; page: number; filter?: "ALL" | "VIDEOS" | "PHOTOS" }) {
+  try {
+    const validated = safeValidate(loadMoreRoomAssetsSchema, params);
+    if (!validated.success) return { success: false as const, error: validated.error };
+    const { shareToken, page, filter } = validated.data;
+
+    const room = await requireClientRoom(shareToken, "view");
+    const result = await loadRoomAssets(room, { page, limit: ROOM_PAGE_SIZE, type: roomAssetType(filter) });
+    return { success: true as const, assets: result.assets, hasMore: result.hasMore, totals: result.totals };
+  } catch (err: unknown) {
+    log.error({ err }, "loadMoreRoomAssetsAction error");
+    return { success: false as const, error: normalizeActionError(err, "Couldn't load more files.") };
+  }
 }
 
 export async function loadMoreDeliveryAssetsAction(params: {

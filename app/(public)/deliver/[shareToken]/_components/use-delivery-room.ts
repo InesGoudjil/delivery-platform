@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { resolveMediaUrl, resolveThumbnailUrl } from "@/lib/media";
@@ -12,6 +12,7 @@ import {
   approveAllAssetsAction,
   unapproveAllAssetsAction,
   recordClientDownloadAction,
+  loadMoreRoomAssetsAction,
 } from "@/app/actions/deliveries";
 import {
   toggleFeedbackResolvedAction,
@@ -28,16 +29,47 @@ import type {
   FeedbackItem,
   FeedbackReplyItem,
   AssetFilterTab,
+  DeliveryRoomTotals,
 } from "./types";
+
+/** One filter tab's files, in display order, and how far its pages have been loaded. */
+interface TabList {
+  ids: string[];
+  page: number;
+  hasMore: boolean;
+  loaded: boolean;
+}
+
+const TAB_FILTER = { all: "ALL", video: "VIDEOS", photo: "PHOTOS" } as const;
+
+/** Stored asset types are only "video" and "photo_gallery": anything that isn't a video is a photo. */
+function inTab(asset: DeliveryAssetItem, tab: AssetFilterTab): boolean {
+  if (tab === "all") return true;
+  return (asset.type === "video") === (tab === "video");
+}
+
+/** Totals from the files at hand, for rooms rendered without server totals. */
+function totalsOf(assets: DeliveryAssetItem[]): DeliveryRoomTotals {
+  return {
+    totalCount: assets.length,
+    approvedCount: assets.filter((a) => a.isApproved).length,
+    videoCount: assets.filter((a) => a.type === "video").length,
+    photoCount: assets.filter((a) => a.type !== "video").length,
+    totalSizeBytes: assets.reduce((sum, a) => {
+      const v = a.activeVersion || a.versions?.[0];
+      return sum + (Number(v?.fileSizeBytes) || 0);
+    }, 0),
+  };
+}
 
 export function useDeliveryRoom({
   delivery,
   workspace,
   clientName,
   brandingLocation,
-  initialTotalSizeBytes = 0,
-  initialAssetCount = 0,
   initialAssets,
+  initialHasMore = false,
+  initialTotals = null,
   isPasscodeProtected,
   isInitiallyUnlocked,
   currentUser,
@@ -53,16 +85,35 @@ export function useDeliveryRoom({
 
   // Delivery data state
   const [deliveryStatus, setDeliveryStatus] = useState(delivery.status);
-  const [assets, setAssets] = useState<DeliveryAssetItem[]>(() => {
-    if (
-      delivery.status === "approved" &&
-      initialAssets.length > 0 &&
-      initialAssets.every((a) => !a.isApproved)
-    ) {
-      return initialAssets.map((a) => ({ ...a, isApproved: true }));
-    }
-    return initialAssets;
-  });
+  // An approved delivery whose files were never marked (older rooms) shows every file approved.
+  // In the demo room a visitor's approve-all / unapprove-all stays in the browser. Either way, the
+  // files of later pages get the same state (null: as the server sent them).
+  const approvalOverride = useRef<boolean | null>(
+    delivery.status === "approved" && initialAssets.length > 0 && initialAssets.every((a) => !a.isApproved)
+      ? true
+      : null
+  );
+  const withOverride = (list: DeliveryAssetItem[]) =>
+    approvalOverride.current === null ? list : list.map((a) => ({ ...a, isApproved: approvalOverride.current! }));
+
+  const [assets, setAssets] = useState<DeliveryAssetItem[]>(() => withOverride(initialAssets));
+
+  // The whole delivery's counts and size: the room only holds the pages loaded so far.
+  const [totals] = useState<DeliveryRoomTotals>(() => initialTotals ?? totalsOf(initialAssets));
+  const [approvedCount, setApprovedCount] = useState(() =>
+    approvalOverride.current ? totals.totalCount : totals.approvedCount
+  );
+
+  // Pages: "all" starts with the server's first page; a type tab loads its own pages once it's
+  // opened while "all" still has more (when everything is loaded, tabs filter in the browser).
+  const [lists, setLists] = useState<Record<AssetFilterTab, TabList>>(() => ({
+    all: { ids: initialAssets.map((a) => a.id), page: 1, hasMore: initialHasMore, loaded: true },
+    video: { ids: [], page: 0, hasMore: true, loaded: false },
+    photo: { ids: [], page: 0, hasMore: true, loaded: false },
+  }));
+  const [loadingTab, setLoadingTab] = useState<AssetFilterTab | null>(null);
+  const [loadMoreFailed, setLoadMoreFailed] = useState(false);
+  const loadingTabs = useRef(new Set<AssetFilterTab>());
   const [activeAssetId, setActiveAssetId] = useState<string | null>(null);
   const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
 
@@ -104,24 +155,11 @@ export function useDeliveryRoom({
   // Find active asset
   const activeAsset = assets.find((a) => a.id === activeAssetId) || null;
 
-  // Check if all assets are approved
+  // Every file approved: counted over the whole delivery, not only the loaded pages.
   const allApproved =
-    assets.length > 0
-      ? assets.every((a) => a.isApproved)
-      : deliveryStatus === "approved";
+    totals.totalCount > 0 ? approvedCount >= totals.totalCount : deliveryStatus === "approved";
 
-  const approvedCount = assets.filter((a) => a.isApproved).length;
-
-  // Calculate total asset size strictly based on the assets present on this delivery alone
-  const currentTotalSizeBytes = assets.reduce((acc, a) => {
-    const v = a.activeVersion || a.versions?.[0];
-    return acc + (Number(v?.fileSizeBytes) || 0);
-  }, 0);
-
-  const totalSizeBytes =
-    currentTotalSizeBytes > 0
-      ? currentTotalSizeBytes
-      : (initialTotalSizeBytes || 0);
+  const totalSizeBytes = totals.totalSizeBytes;
 
   const formattedTotalSize = (() => {
     if (totalSizeBytes <= 0) return "0 MB";
@@ -150,7 +188,7 @@ export function useDeliveryRoom({
   // local-time reading gave the two different days near midnight (a hydration mismatch).
   const formattedDate = formatRoomDate(delivery.deliveryDate || delivery.createdAt);
 
-  const displayAssetCount = assets.length > 0 ? assets.length : (initialAssetCount || 0);
+  const displayAssetCount = Math.max(totals.totalCount, assets.length);
 
   const isExpired = delivery.expiresAt ? new Date(delivery.expiresAt).getTime() < Date.now() : false;
   const expiryLabel = (() => {
@@ -184,23 +222,74 @@ export function useDeliveryRoom({
     ) ||
     "";
 
-  const filteredAssets = assets.filter((a) => {
-    if (assetTab === "all") return true;
-    const isVid =
-      a.type === "video" ||
-      a.type === "film" ||
-      a.type === "clip" ||
-      a.type === "trailer";
-    if (assetTab === "video") return isVid;
-    if (assetTab === "photo") return !isVid;
-    return true;
-  });
+  // The tab's own pages while "all" is still partial; otherwise "all", filtered here.
+  const allLoaded = !lists.all.hasMore;
+  const usesTabList = assetTab !== "all" && !allLoaded && lists[assetTab].loaded;
+  const assetsById = new Map(assets.map((a) => [a.id, a]));
+  const pick = (ids: string[]) => ids.flatMap((id) => assetsById.get(id) ?? []);
+  const filteredAssets = usesTabList
+    ? pick(lists[assetTab].ids)
+    : pick(lists.all.ids).filter((a) => inTab(a, assetTab));
+  // The list the grid is showing, and whether the server has more of it.
+  const pagingTab: AssetFilterTab = assetTab !== "all" && !allLoaded ? assetTab : "all";
+  const hasMoreAssets = lists[pagingTab].hasMore;
+  const isLoadingMore = loadingTab !== null;
+
+  /** The next page of the list on screen. Pages already loaded by another tab are not refetched. */
+  const loadMore = useCallback(async () => {
+    const tab = pagingTab;
+    const list = lists[tab];
+    if ((list.loaded && !list.hasMore) || loadingTabs.current.has(tab)) return;
+    loadingTabs.current.add(tab);
+    setLoadingTab(tab);
+    setLoadMoreFailed(false);
+    const page = list.loaded ? list.page + 1 : 1;
+    try {
+      const res = await loadMoreRoomAssetsAction({ shareToken: delivery.shareToken, page, filter: TAB_FILTER[tab] });
+      if (!res.success) {
+        setLoadMoreFailed(true);
+        toast.error(res.error || "Couldn't load more files.");
+        return;
+      }
+      const incoming = withOverride(res.assets);
+      // Files already here keep their state (approvals and comments made in this visit).
+      setAssets((prev) => {
+        const known = new Set(prev.map((a) => a.id));
+        return [...prev, ...incoming.filter((a) => !known.has(a.id))];
+      });
+      setLists((prev) => {
+        const current = prev[tab];
+        const seen = new Set(current.ids);
+        return {
+          ...prev,
+          [tab]: {
+            ids: [...current.ids, ...incoming.map((a) => a.id).filter((id) => !seen.has(id))],
+            page,
+            hasMore: res.hasMore,
+            loaded: true,
+          },
+        };
+      });
+    } catch {
+      setLoadMoreFailed(true);
+      toast.error("Couldn't load more files. Check your connection and try again.");
+    } finally {
+      loadingTabs.current.delete(tab);
+      setLoadingTab(null);
+    }
+  }, [pagingTab, lists, delivery.shareToken]);
+
+  // A type tab opened while "all" is partial loads its own first page.
+  useEffect(() => {
+    if (assetTab !== "all" && !allLoaded && !lists[assetTab].loaded) void loadMore();
+  }, [assetTab, allLoaded, lists, loadMore]);
 
   // Unlock callback: show the files right away, then re-render the room from the server
   // (the locked page carries no description, comments setting or cover).
   const handleUnlockSuccess = (unlockedAssets: DeliveryAssetItem[]) => {
     if (unlockedAssets && unlockedAssets.length > 0) {
       setAssets(unlockedAssets);
+      setLists((prev) => ({ ...prev, all: { ...prev.all, ids: unlockedAssets.map((a) => a.id) } }));
     }
     setIsLocked(false);
     router.refresh();
@@ -212,14 +301,14 @@ export function useDeliveryRoom({
     if (!asset) return;
     const nextApproved = !asset.isApproved;
     const prevStatus = deliveryStatus;
-    const nextAllApproved =
-      assets.length > 0 &&
-      assets.every((a) => (a.id === assetId ? nextApproved : a.isApproved));
+    const delta = nextApproved ? 1 : -1;
+    const nextAllApproved = totals.totalCount > 0 && approvedCount + delta >= totals.totalCount;
 
     // Optimistic UI
     setAssets((prev) =>
       prev.map((a) => (a.id === assetId ? { ...a, isApproved: nextApproved } : a))
     );
+    setApprovedCount((c) => Math.max(0, c + delta));
     setDeliveryStatus(nextAllApproved ? "approved" : "in_review");
 
     if (keepLocal) {
@@ -258,6 +347,7 @@ export function useDeliveryRoom({
       setAssets((prev) =>
         prev.map((a) => (a.id === assetId ? { ...a, isApproved: asset!.isApproved } : a))
       );
+      setApprovedCount((c) => Math.max(0, c - delta));
       setDeliveryStatus(prevStatus);
       toast.error(message);
     }
@@ -267,10 +357,13 @@ export function useDeliveryRoom({
   const handleApproveAll = async () => {
     const prevAssets = assets;
     const prevStatus = deliveryStatus;
+    const prevApproved = approvedCount;
     setAssets((prev) => prev.map((a) => ({ ...a, isApproved: true })));
+    setApprovedCount(totals.totalCount);
     setDeliveryStatus("approved");
 
     if (keepLocal) {
+      approvalOverride.current = true;
       toast.success("All delivery cuts approved & locked!");
       return;
     }
@@ -283,11 +376,13 @@ export function useDeliveryRoom({
         void mutatePrefix([`/deliver/${delivery.shareToken}`, "/api/deliveries"]);
       } else {
         setAssets(prevAssets);
+        setApprovedCount(prevApproved);
         setDeliveryStatus(prevStatus);
         toast.error(res.error || "Failed to approve all cuts.");
       }
     } catch {
       setAssets(prevAssets);
+      setApprovedCount(prevApproved);
       setDeliveryStatus(prevStatus);
       toast.error("Couldn't save that. Check your connection and try again.");
     } finally {
@@ -298,10 +393,13 @@ export function useDeliveryRoom({
   const handleUnapproveAll = async () => {
     const prevAssets = assets;
     const prevStatus = deliveryStatus;
+    const prevApproved = approvedCount;
     setAssets((prev) => prev.map((a) => ({ ...a, isApproved: false })));
+    setApprovedCount(0);
     setDeliveryStatus("in_review");
 
     if (keepLocal) {
+      approvalOverride.current = false;
       toast.info("Project approval undone — cuts returned to review");
       return;
     }
@@ -314,11 +412,13 @@ export function useDeliveryRoom({
         void mutatePrefix([`/deliver/${delivery.shareToken}`, "/api/deliveries"]);
       } else {
         setAssets(prevAssets);
+        setApprovedCount(prevApproved);
         setDeliveryStatus(prevStatus);
         toast.error(res.error || "Failed to undo approval.");
       }
     } catch {
       setAssets(prevAssets);
+      setApprovedCount(prevApproved);
       setDeliveryStatus(prevStatus);
       toast.error("Couldn't save that. Check your connection and try again.");
     } finally {
@@ -689,16 +789,8 @@ export function useDeliveryRoom({
     }
 
     const targetVer = versionOverride || asset.activeVersion || asset.versions[0];
-    const isPhoto =
-      asset.type === "photo" ||
-      asset.type === "photo_gallery" ||
-      asset.type === "still" ||
-      asset.type === "image";
-    const dlUrl = resolveMediaUrl(
-      targetVer?.downloadUrl ||
-        targetVer?.rawFileUrl ||
-        (isPhoto ? targetVer?.thumbnailUrl : "")
-    );
+    // The original only: a photo's thumbnail is a small preview, not the file.
+    const dlUrl = resolveMediaUrl(targetVer?.downloadUrl || targetVer?.rawFileUrl);
 
     if (!dlUrl) {
       toast.error("No master file available for download.");
@@ -741,18 +833,36 @@ export function useDeliveryRoom({
     ? filteredAssets.findIndex((a) => a.id === activeAsset.id)
     : -1;
 
+  // Next past the last loaded file waits for the next page, then moves on (see the effect below).
+  const pendingNext = useRef(false);
+
   const handleNextAsset = () => {
+    // Close to the end of what's loaded: fetch the next page before it's needed.
+    if (hasMoreAssets && currentAssetIndex >= filteredAssets.length - 3) void loadMore();
     if (currentAssetIndex >= 0 && currentAssetIndex < filteredAssets.length - 1) {
       openAssetModal(filteredAssets[currentAssetIndex + 1]);
+    } else if (hasMoreAssets) {
+      pendingNext.current = true;
     } else if (filteredAssets.length > 0) {
       openAssetModal(filteredAssets[0]);
     }
   };
 
+  useEffect(() => {
+    if (!pendingNext.current || isLoadingMore) return;
+    pendingNext.current = false;
+    if (currentAssetIndex >= 0 && currentAssetIndex < filteredAssets.length - 1) {
+      openAssetModal(filteredAssets[currentAssetIndex + 1]);
+    }
+    // Runs when a page arrives (or fails); openAssetModal only sets state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filteredAssets.length, isLoadingMore]);
+
   const handlePrevAsset = () => {
     if (currentAssetIndex > 0) {
       openAssetModal(filteredAssets[currentAssetIndex - 1]);
-    } else if (filteredAssets.length > 0) {
+    } else if (!hasMoreAssets && filteredAssets.length > 0) {
+      // Wraps to the last file only when it's loaded.
       openAssetModal(filteredAssets[filteredAssets.length - 1]);
     }
   };
@@ -822,10 +932,9 @@ export function useDeliveryRoom({
       duration: durationStr,
       aspectRatio: a.aspectRatio,
       thumbnailUrl: thumbUrl,
-      downloadUrl:
-        resolveMediaUrl(
-          activeVer?.downloadUrl || activeVer?.rawFileUrl
-        ) || (isPhoto ? thumbUrl : ""),
+      // The original only: a photo's thumbnail is a small preview, not the file.
+      downloadUrl: resolveMediaUrl(activeVer?.downloadUrl || activeVer?.rawFileUrl) || "",
+      rawFileUrl: resolveMediaUrl(activeVer?.rawFileUrl) || null,
       proxyDownloadUrl: (activeVer as any)?.proxyDownloadUrl || null,
       isApproved: a.isApproved,
     };
@@ -855,6 +964,11 @@ export function useDeliveryRoom({
     expiryLabel,
     heroCoverUrl,
     filteredAssets,
+    hasMoreAssets,
+    isLoadingMore,
+    loadMoreFailed,
+    loadMore,
+    tabCounts: { all: totals.totalCount, video: totals.videoCount, photo: totals.photoCount },
     isGlobalDownloadUnlocked,
     activeLightboxItem,
     packageModalItems,

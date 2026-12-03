@@ -1,16 +1,21 @@
 import { describe, expect, it } from "vitest";
 import {
+  MAX_BRANDING_IMAGE_BYTES,
   MAX_UPLOAD_BYTES,
   UPLOAD_ACCEPT,
   assetTypeForFile,
   bytesMatchAssetType,
+  checkBrandingImageFile,
   checkUploadFile,
+  confirmBrandingImageUploadSchema,
   confirmUploadSchema,
   contentTypeForUpload,
   isStandalonePortfolioUpload,
+  requestBrandingImageUploadSchema,
   requestUploadSchema,
   sniffMediaKind,
 } from "@/lib/validations/upload";
+import { updateBrandingSchema } from "@/lib/validations/portfolio";
 
 /** Bytes from ASCII strings and byte arrays, padded so sniffing has enough to look at. */
 function bytes(...parts: Array<string | number[]>): Uint8Array {
@@ -205,5 +210,48 @@ describe("upload request input", () => {
     } as any);
     expect(parsed).toEqual({ assetVersionId: "50000000-0000-4000-8000-0000000000a1" });
     expect(confirmUploadSchema.safeParse({ assetVersionId: "not-a-uuid" }).success).toBe(false);
+  });
+});
+
+describe("branding images (logo and profile photo)", () => {
+  const WS = "2f1a3dfe-1111-4222-8333-444455556666";
+
+  it("takes JPG, PNG and WebP images of at most 5 MB, with a type matching the extension", () => {
+    expect(checkBrandingImageFile({ filename: "logo.jpg", declaredType: "image/jpeg", sizeBytes: 300_000 })).toMatchObject({
+      ok: true,
+      contentType: "image/jpeg",
+    });
+    expect(checkBrandingImageFile({ filename: "logo.png", declaredType: "", sizeBytes: 1 })).toMatchObject({ ok: true, contentType: "image/png" });
+    expect(checkBrandingImageFile({ filename: "logo.webp", sizeBytes: MAX_BRANDING_IMAGE_BYTES }).ok).toBe(true);
+
+    for (const filename of ["logo.svg", "logo.gif", "logo.heic", "logo.html", "logo"]) {
+      expect(checkBrandingImageFile({ filename, sizeBytes: 100 })).toMatchObject({ ok: false, error: expect.stringContaining("JPG, PNG or WebP") });
+    }
+    expect(checkBrandingImageFile({ filename: "logo.jpg", declaredType: "text/html", sizeBytes: 100 }).error).toContain("doesn't match");
+    expect(checkBrandingImageFile({ filename: "logo.jpg", sizeBytes: 0 }).error).toBe("The file is empty.");
+    expect(checkBrandingImageFile({ filename: "logo.jpg", sizeBytes: MAX_BRANDING_IMAGE_BYTES + 1 }).error).toContain("5 MB");
+  });
+
+  it("accepts only a workspace id, which image, and the file's name, size and type", () => {
+    const request = { workspaceId: WS, kind: "logo", filename: "logo.jpg", fileSizeBytes: 1024, contentType: "image/jpeg" };
+    expect(requestBrandingImageUploadSchema.safeParse(request).success).toBe(true);
+    expect(requestBrandingImageUploadSchema.safeParse({ ...request, kind: "avatar" }).success).toBe(true);
+    expect(requestBrandingImageUploadSchema.safeParse({ ...request, kind: "cover" }).success).toBe(false);
+    expect(requestBrandingImageUploadSchema.safeParse({ ...request, workspaceId: "studio-a" }).success).toBe(false);
+    expect(requestBrandingImageUploadSchema.safeParse({ ...request, fileSizeBytes: MAX_BRANDING_IMAGE_BYTES + 1 }).success).toBe(false);
+
+    expect(confirmBrandingImageUploadSchema.safeParse({ workspaceId: WS, kind: "avatar", location: "public/workspaces/x" }).success).toBe(true);
+    expect(confirmBrandingImageUploadSchema.safeParse({ workspaceId: WS, kind: "avatar", location: " " }).success).toBe(false);
+  });
+
+  it("lets the branding settings remove a logo or photo, never store one", () => {
+    expect(updateBrandingSchema.safeParse({ logoUrl: null, avatarUrl: null }).success).toBe(true);
+    expect(updateBrandingSchema.safeParse({ brandName: "Studio" }).success).toBe(true);
+    for (const value of ["data:image/jpeg;base64,/9j/4AAQ", "https://images.example/logo.png", `public/workspaces/${WS}/branding/logo/x/1.jpg`]) {
+      const logo = updateBrandingSchema.safeParse({ logoUrl: value });
+      expect(logo.success).toBe(false);
+      expect(updateBrandingSchema.safeParse({ avatarUrl: value }).success).toBe(false);
+      expect(JSON.stringify(logo.error?.issues)).toContain("Upload logos and photos from the branding settings.");
+    }
   });
 });

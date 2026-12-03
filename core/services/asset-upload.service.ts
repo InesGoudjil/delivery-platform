@@ -17,23 +17,30 @@ import { env } from "@/lib/env";
 import { createScopedLogger } from "@/lib/logger";
 import {
   isDeliveryCoverKey,
+  isProfilePhotoKey,
   isR2KeyInWorkspace,
   isStreamUid,
   isUuid,
+  isWorkspaceLogoKey,
   parseStoredMedia,
   streamUidOf,
 } from "@/lib/storage/keys";
 import {
+  MAX_BRANDING_IMAGE_BYTES,
   MAX_COVER_BYTES,
+  MAX_THUMBNAIL_UPLOAD_BYTES,
   MAX_UPLOAD_BYTES,
   SNIFF_BYTES,
   bytesMatchAssetType,
+  checkBrandingImageFile,
   checkCoverFile,
   checkUploadFile,
   contentTypeForUpload,
   hasCoverExtension,
+  hasWebImageExtension,
   isStandalonePortfolioUpload,
   sniffMediaKind,
+  type BrandingImageKind,
   type UploadPlacement,
 } from "@/lib/validations/upload";
 import type { SubscriptionService } from "./subscription.service";
@@ -51,6 +58,10 @@ const log = createScopedLogger({ service: "AssetUploadService" });
  *   3. confirmUploadCompleted takes just the version id. It reads the stored location from
  *      the row written in step 1, checks the uploaded object (exists, size, content type,
  *      real video/image bytes), and only then makes the version the file's active one.
+ *
+ * Delivery covers (requestDeliveryCoverUpload) and branding images (requestBrandingImageUpload:
+ * the workspace's logo, a member's profile photo) take the same three steps without a file
+ * record: the confirm step checks the object before anything points at it.
  *
  * File-location columns are written only by the service role (see
  * 20261111120300_protect_file_locations.sql), so callers run this service with
@@ -81,6 +92,12 @@ export interface RequestAssetUploadDTO {
    * "portfolio" makes the new file a standalone portfolio piece. Ignored for deliveries.
    */
   placement?: UploadPlacement;
+  /**
+   * Photos only: exact size of the WebP thumbnail the browser made. When the upload is a
+   * delivery, project or portfolio photo, a thumbnail key is reserved and a second presigned
+   * upload is returned (`thumbnailUpload`). Confirm keeps it only if it really arrived.
+   */
+  thumbnailSizeBytes?: number;
 }
 
 export interface RequestVideoUploadDTO extends RequestAssetUploadDTO {}
@@ -89,6 +106,8 @@ export interface RequestUploadResult {
   asset: Asset;
   assetVersion: AssetVersion;
   directUpload: DirectUploadResult;
+  /** Where to PUT the thumbnail, when one was reserved (same as `directUpload.thumbnailUpload`). */
+  thumbnailUpload?: DirectUploadResult["thumbnailUpload"];
 }
 
 export type RequestVideoUploadResult = RequestUploadResult;
@@ -119,6 +138,30 @@ export interface ConfirmDeliveryCoverDTO {
   location: string;
 }
 
+export interface RequestBrandingImageUploadDTO {
+  workspaceId: string;
+  /** The signed-in member. A profile photo is theirs: its key carries their id. */
+  userId: string;
+  kind: BrandingImageKind;
+  filename: string;
+  fileSizeBytes: number;
+  /** File.type as the browser reports it. Must match the extension. */
+  contentType?: string | null;
+}
+
+export interface BrandingImageUploadTicket {
+  directUpload: DirectUploadResult;
+  /** Where the image will be stored; the browser hands it back to confirm the upload. */
+  location: string;
+}
+
+export interface ConfirmBrandingImageDTO {
+  workspaceId: string;
+  userId: string;
+  kind: BrandingImageKind;
+  location: string;
+}
+
 /** The uploaded file was refused: its object is deleted and the version marked failed. */
 export class UploadRejectedError extends Error {
   constructor(message: string) {
@@ -135,6 +178,28 @@ const STREAM_INGEST_URL_TTL_SECONDS = 24 * 60 * 60;
 const MAX_THUMBNAIL_BYTES = 5 * 1024 * 1024;
 
 const THUMBNAIL_ERROR = "The thumbnail must be an image uploaded to this workspace.";
+
+/** A key made for a browser-made photo thumbnail: ".../thumbnails/<timestamp>-auto.webp". */
+function isAutoThumbnailKey(key: string | null | undefined): boolean {
+  return typeof key === "string" && /\/thumbnails\/\d+-auto\.webp$/.test(key);
+}
+
+function dirOfKey(key: string): string {
+  return key.slice(0, key.lastIndexOf("/"));
+}
+
+/**
+ * The thumbnail key reserved for a pending version at request time: its thumbnail value is an
+ * "-auto.webp" key in a "thumbnails" folder right next to the original. Null for anything else
+ * (a raw-file fallback, a Stream thumbnail, a picked image).
+ */
+function reservedThumbnailKey(version: Pick<AssetVersion, "rawFileUrl" | "thumbnailUrl">): string | null {
+  const raw = parseStoredMedia(version.rawFileUrl);
+  const thumb = parseStoredMedia(version.thumbnailUrl);
+  if (raw?.kind !== "r2" || thumb?.kind !== "r2") return null;
+  if (!isAutoThumbnailKey(thumb.key) || dirOfKey(thumb.key) !== `${dirOfKey(raw.key)}/thumbnails`) return null;
+  return thumb.key;
+}
 
 function normalizeAssetType(type: string | null | undefined): AssetType {
   return type === "photo_gallery" || type === "photo" || type === "still" || type === "image"
@@ -172,6 +237,16 @@ function storedValueForKey(key: string): string {
   const domain = r2PublicDomain();
   if (parsed?.kind === "r2" && parsed.visibility === "public" && domain) return `${domain}/${parsed.key}`;
   return key;
+}
+
+/** True for a logo of this workspace, or (kind "avatar") a profile photo of this member uploaded to it. */
+function isBrandingImageOf(
+  value: string,
+  dto: { workspaceId: string; userId: string; kind: BrandingImageKind }
+): boolean {
+  return dto.kind === "avatar"
+    ? isProfilePhotoKey(value, dto.userId, dto.workspaceId)
+    : isWorkspaceLogoKey(value, dto.workspaceId);
 }
 
 function isMockLocation(value: string | null | undefined): boolean {
@@ -284,6 +359,15 @@ export class AssetUploadService {
           ? undefined
           : dto.placement;
     const storageAssetType: StorageAssetType = assetType === "photo_gallery" ? "image" : "video";
+    // Thumbnails: only photos in a delivery, a showcase project or the portfolio. Covers, hero
+    // and branding images are shown full size.
+    const thumbnailSize = dto.thumbnailSizeBytes;
+    const wantsThumbnail =
+      assetType === "photo_gallery" &&
+      Number.isSafeInteger(thumbnailSize) &&
+      (thumbnailSize as number) > 0 &&
+      (thumbnailSize as number) <= MAX_THUMBNAIL_UPLOAD_BYTES &&
+      (!isPublic || placement === "portfolio" || placement === "project");
 
     // 7. The file record
     let asset: Asset;
@@ -323,6 +407,7 @@ export class AssetUploadService {
         maxDurationSeconds: dto.maxDurationSeconds,
         isPublic,
         placement,
+        thumbnailSizeBytes: wantsThumbnail ? dto.thumbnailSizeBytes : undefined,
       });
 
       // 9. Where the file will be, recorded now. Confirm uses only this.
@@ -331,6 +416,7 @@ export class AssetUploadService {
         isPublic,
         assetType,
         isPortfolio,
+        wantsThumbnail,
       });
 
       const assetVersion = await this.assetVersionRepo.create({
@@ -352,6 +438,7 @@ export class AssetUploadService {
         asset,
         assetVersion,
         directUpload,
+        thumbnailUpload: directUpload.thumbnailUpload,
       };
     } catch (err) {
       // Don't leave behind an empty file created for this upload.
@@ -801,6 +888,131 @@ export class AssetUploadService {
     }
   }
 
+  /**
+   * The workspace's logo or a member's profile photo, through the same direct upload as other
+   * media: checks the image (JPG, PNG or WebP, at most 5 MB) and the storage quota, and returns
+   * a presigned PUT for one new public object under the workspace's branding prefix. A logo gets
+   * a new id for every upload; a profile photo goes under the member's own user id. Nothing
+   * points at the object until confirmBrandingImageUpload has checked it.
+   */
+  async requestBrandingImageUpload(dto: RequestBrandingImageUploadDTO): Promise<BrandingImageUploadTicket> {
+    const workspace = isUuid(dto.workspaceId) ? await this.workspaceRepo.findById(dto.workspaceId) : null;
+    if (!workspace) {
+      throw new Error("Workspace not found.");
+    }
+    if (!isUuid(dto.userId)) {
+      throw new Error("Sign in again to upload an image.");
+    }
+
+    const fileCheck = checkBrandingImageFile({
+      filename: dto.filename,
+      declaredType: dto.contentType,
+      sizeBytes: dto.fileSizeBytes,
+    });
+    if (!fileCheck.ok) {
+      throw new Error(fileCheck.error);
+    }
+
+    await this.assertWithinQuota(workspace.id, workspace.storageUsedBytes || 0, dto.fileSizeBytes);
+
+    const isPhoto = dto.kind === "avatar";
+    const directUpload = await this.storageProvider.createDirectUploadUrl({
+      workspaceId: workspace.id,
+      assetId: isPhoto ? dto.userId : randomUUID(),
+      versionNumber: 1,
+      assetTitle: isPhoto ? "Profile photo" : "Studio logo",
+      assetType: "image",
+      fileSizeBytes: dto.fileSizeBytes,
+      filename: dto.filename,
+      contentType: fileCheck.contentType,
+      isPublic: true,
+      placement: dto.kind,
+    });
+
+    const providerUid = (directUpload.providerUid || "").trim();
+    if (directUpload.uploadUrl.startsWith("/api/mock-upload/")) {
+      // Local development without Cloudflare.
+      const location = `/api/mock-upload/${providerUid}`;
+      if (!isMockLocation(location)) throw new Error("Storage returned an unexpected upload location.");
+      return { directUpload, location };
+    }
+    if (!isBrandingImageOf(providerUid, { ...dto, workspaceId: workspace.id })) {
+      throw new Error("Storage returned an unexpected upload location.");
+    }
+    return { directUpload, location: providerUid };
+  }
+
+  /**
+   * Checks an uploaded logo or profile photo before anything points at it. The location must be
+   * a logo of this workspace, or a profile photo of this member uploaded to this workspace, and
+   * the object must be there, at most 5 MB, stored with the image type of its extension, and
+   * start with real JPG, PNG or WebP bytes (not HTML or SVG). A refused object is deleted.
+   * Returns the value to store: the public URL when there is a public domain, else the key.
+   */
+  async confirmBrandingImageUpload(dto: ConfirmBrandingImageDTO): Promise<string> {
+    const value = (dto.location ?? "").trim();
+    if (isMockLocation(value) && process.env.NODE_ENV !== "production") {
+      // Local development without Cloudflare: nothing to inspect.
+      return value;
+    }
+
+    const parsed = parseStoredMedia(value);
+    if (parsed?.kind !== "r2" || !isBrandingImageOf(parsed.key, dto)) {
+      // Not this workspace's logo or this member's photo: never touched, not even to delete it.
+      throw new UploadRejectedError("This upload can't be verified. Upload the image again.");
+    }
+    const key = parsed.key;
+
+    const expectedType = hasWebImageExtension(key) ? contentTypeForUpload("photo_gallery", key) : null;
+    if (!expectedType) {
+      throw await this.rejectObject(key, "Logos and photos must be JPG, PNG or WebP images.", "Branding image");
+    }
+
+    if (typeof this.storageProvider.headObject !== "function" || typeof this.storageProvider.readObjectStart !== "function") {
+      throw new Error("Uploads can't be checked right now. Please try again later.");
+    }
+
+    const head = await this.storageProvider.headObject(key);
+    if (!head) {
+      throw new Error("The uploaded image wasn't found. Please upload it again.");
+    }
+    if (head.sizeBytes <= 0) {
+      throw await this.rejectObject(key, "The uploaded image is empty. Please upload it again.", "Branding image");
+    }
+    if (head.sizeBytes > MAX_BRANDING_IMAGE_BYTES) {
+      throw await this.rejectObject(key, "Logos and photos can be at most 5 MB.", "Branding image");
+    }
+    if (normalizedContentType(head.contentType) !== expectedType) {
+      throw await this.rejectObject(key, "The uploaded image has the wrong content type. Please upload it again.", "Branding image");
+    }
+
+    const kind = sniffMediaKind(await this.storageProvider.readObjectStart(key, SNIFF_BYTES));
+    if (kind !== "jpeg" && kind !== "png" && kind !== "webp") {
+      throw await this.rejectObject(key, "This file isn't a valid image.", "Branding image");
+    }
+
+    return storedValueForKey(key);
+  }
+
+  /**
+   * Deletes a profile photo the member no longer uses. Only their own photos are deleted (keys
+   * carrying their user id, from any workspace); anything else (a sign-in provider's picture, a
+   * logo, another member's photo, an older data URL) is left alone. Never throws.
+   */
+  async deleteProfilePhoto(userId: string, value: string | null | undefined): Promise<boolean> {
+    const parsed = parseStoredMedia(value);
+    if (parsed?.kind !== "r2" || !isProfilePhotoKey(parsed.key, userId)) {
+      return false;
+    }
+    try {
+      await this.storageProvider.deleteAsset(parsed.key);
+      return true;
+    } catch (err) {
+      log.warn({ err, userId }, "Old profile photo deletion failed");
+      return false;
+    }
+  }
+
   // ---------------------------------------------------------------------------
 
   private async requireDeliveryInWorkspace(deliveryId: string, workspaceId: string): Promise<string> {
@@ -835,6 +1047,8 @@ export class AssetUploadService {
       assetType: AssetType;
       /** Whether the file is a standalone portfolio piece; its R2 key must say so. */
       isPortfolio: boolean;
+      /** Whether a thumbnail upload was asked for (and so should be reserved). */
+      wantsThumbnail?: boolean;
     }
   ): { rawFileUrl: string; hlsManifestUrl: string | null; thumbnailUrl: string | null } {
     const providerUid = (directUpload.providerUid || "").trim();
@@ -870,10 +1084,25 @@ export class AssetUploadService {
       throw new Error("Storage returned an unexpected upload location.");
     }
     const rawFileUrl = storedValueForKey(parsed.key);
+
+    // The reserved thumbnail key, if the provider handed one out and it sits next to the original.
+    let thumbnailUrl: string | null = isPhoto ? rawFileUrl : null;
+    const reserved = parseStoredMedia((directUpload.thumbnailUpload?.providerUid || "").trim());
+    if (
+      isPhoto &&
+      context.wantsThumbnail &&
+      reserved?.kind === "r2" &&
+      reserved.visibility === parsed.visibility &&
+      isR2KeyInWorkspace(reserved.key, context.workspaceId) &&
+      isAutoThumbnailKey(reserved.key) &&
+      dirOfKey(reserved.key) === `${dirOfKey(parsed.key)}/thumbnails`
+    ) {
+      thumbnailUrl = storedValueForKey(reserved.key);
+    }
     return {
       rawFileUrl,
       hlsManifestUrl: null,
-      thumbnailUrl: isPhoto ? rawFileUrl : null,
+      thumbnailUrl,
     };
   }
 
@@ -922,7 +1151,8 @@ export class AssetUploadService {
       sizeBytes: head.sizeBytes,
       durationSeconds: null,
       hlsManifestUrl: null,
-      thumbnailUrl: assetType === "photo_gallery" ? version.rawFileUrl : version.thumbnailUrl ?? null,
+      thumbnailUrl:
+        assetType === "photo_gallery" ? await this.verifiedPhotoThumbnail(asset, version) : version.thumbnailUrl ?? null,
       status: "ready",
     };
 
@@ -956,6 +1186,41 @@ export class AssetUploadService {
     }
 
     return verified;
+  }
+
+  /**
+   * The thumbnail a confirmed photo is shown with: the browser-made one when it reached storage
+   * intact (exists, at most 5 MB, really WebP), otherwise the original, as before thumbnails.
+   * Never throws: a missing or bad thumbnail must not fail the upload.
+   */
+  private async verifiedPhotoThumbnail(asset: Asset, version: AssetVersion): Promise<string> {
+    const fallback = version.rawFileUrl;
+    const key = reservedThumbnailKey(version);
+    if (!key || !isR2KeyInWorkspace(key, asset.workspaceId)) return fallback;
+    if (typeof this.storageProvider.headObject !== "function" || typeof this.storageProvider.readObjectStart !== "function") {
+      return fallback;
+    }
+
+    let usable = false;
+    try {
+      const head = await this.storageProvider.headObject(key);
+      if (!head) return fallback; // never uploaded; nothing to clean up
+      if (head.sizeBytes > 0 && head.sizeBytes <= MAX_THUMBNAIL_UPLOAD_BYTES && normalizedContentType(head.contentType) === "image/webp") {
+        const firstBytes = await this.storageProvider.readObjectStart(key, SNIFF_BYTES);
+        usable = sniffMediaKind(firstBytes) === "webp";
+      }
+    } catch (err) {
+      log.warn({ err, assetVersionId: version.id }, "Couldn't check an uploaded thumbnail; using the original");
+      return fallback;
+    }
+    if (usable) return version.thumbnailUrl as string;
+
+    try {
+      await this.storageProvider.deleteAsset(key);
+    } catch (err) {
+      log.warn({ err, assetVersionId: version.id }, "Couldn't delete an unusable thumbnail");
+    }
+    return fallback;
   }
 
   private async verifyStreamUpload(asset: Asset, version: AssetVersion, uid: string): Promise<VerifiedUpload> {
@@ -994,9 +1259,12 @@ export class AssetUploadService {
    * the version failed (it never became active) and returns the error to throw.
    */
   private async rejectUpload(version: AssetVersion, location: string | null, message: string): Promise<UploadRejectedError> {
-    if (location) {
+    // The thumbnail reserved at request time goes too, but only for a location this version owns.
+    const reserved = location ? reservedThumbnailKey(version) : null;
+    for (const target of [location, reserved]) {
+      if (!target) continue;
       try {
-        await this.storageProvider.deleteAsset(location);
+        await this.storageProvider.deleteAsset(target);
       } catch (err) {
         log.warn({ err, assetVersionId: version.id }, "Couldn't delete a rejected upload");
       }
@@ -1012,12 +1280,17 @@ export class AssetUploadService {
 
   /** Refuses an uploaded cover: deletes its object (one of the delivery's covers) and returns the error to throw. */
   private async rejectCover(key: string, message: string): Promise<UploadRejectedError> {
+    return this.rejectObject(key, message, "Cover");
+  }
+
+  /** Deletes a refused upload's object (no file record) and returns the error to throw. */
+  private async rejectObject(key: string, message: string, what: string): Promise<UploadRejectedError> {
     try {
       await this.storageProvider.deleteAsset(key);
     } catch (err) {
-      log.warn({ err }, "Couldn't delete a rejected cover upload");
+      log.warn({ err }, `Couldn't delete a rejected ${what.toLowerCase()} upload`);
     }
-    log.warn({ reason: message }, "Cover upload rejected");
+    log.warn({ reason: message }, `${what} upload rejected`);
     return new UploadRejectedError(message);
   }
 

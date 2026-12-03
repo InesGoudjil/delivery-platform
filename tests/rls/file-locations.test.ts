@@ -63,6 +63,8 @@ const SEED = `
     ('${V.b1}', '${A.b1}', 1, '${KEY_B}', 100, 'ready', true);
 
   set session_replication_role = origin;
+  -- The storage triggers apply changes to the counter, so start it from a full count.
+  select public.recalculate_workspace_storage(id) from public.workspaces;
 `;
 
 let db: TestDatabase;

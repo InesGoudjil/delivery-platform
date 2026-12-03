@@ -104,7 +104,7 @@ export function MediaGridItem({ ratio = 16 / 9, className = "", style, children,
 
   if (!isMasonry) {
     return (
-      <li className={`min-w-0 ${className}`} style={style} {...props}>
+      <li className={`media-grid__cell min-w-0 ${className}`} style={style} {...props}>
         {children}
       </li>
     );
@@ -118,7 +118,7 @@ export function MediaGridItem({ ratio = 16 / 9, className = "", style, children,
   } as React.CSSProperties;
 
   return (
-    <li className={`media-masonry__item ${className}`} style={cellStyle} {...props}>
+    <li className={`media-grid__cell media-masonry__item ${className}`} style={cellStyle} {...props}>
       <MasonryCellContext.Provider value={true}>{children}</MasonryCellContext.Provider>
     </li>
   );

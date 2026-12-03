@@ -16,6 +16,8 @@ function build(
     clientEmail?: string | null;
     /** The primary link's short code lookup. Only asked while short links are on. */
     primaryShortCode?: () => Promise<string | null>;
+    /** The workspace's stored logo; left out: an outside https URL. */
+    logoUrl?: string | null;
   } = {}
 ) {
   const sent: Array<{ to: unknown; subject: string; html: string; text?: string; fromName?: string; replyTo?: string }> = [];
@@ -25,7 +27,7 @@ function build(
     slug: "syncopy",
     brandName: "Syncopy Films",
     ownerId: OWNER,
-    logoUrl: "https://cdn.test/logo.png",
+    logoUrl: options.logoUrl === undefined ? "https://cdn.test/logo.png" : options.logoUrl,
     accentColor: "#123456",
   };
   const delivery: Record<string, unknown> = {
@@ -122,6 +124,32 @@ describe("client emails from a filmmaker (library 30)", () => {
     expect(sent[0].html).toContain("https://cdn.test/logo.png");
     expect(sent[0].html).toContain("#123456");
     expect(sent[0].html).not.toContain("Delivered with CineSpace");
+  });
+
+  it("shows a logo stored in R2 by its absolute public URL, and leaves out logos email can't load", async () => {
+    const LOGO = `public/workspaces/${WS}/branding/logo/60000000-0000-4000-8000-0000000000d1/1-brand-logo.jpg`;
+    const send = async (logoUrl: string) => {
+      const { service, sent } = build({ plan: "studio", logoUrl });
+      await service.sendDeliveryEmail({ deliveryId: DEL, recipientEmail: "client@studio.test", origin: "https://app.test" });
+      return sent[0].html;
+    };
+
+    vi.stubEnv("NEXT_PUBLIC_CLOUDFLARE_R2_PUBLIC_DOMAIN", "https://media.test");
+    try {
+      expect(await send(LOGO)).toContain(`<img src="https://media.test/${LOGO}"`);
+      expect(await send(`https://media.test/${LOGO}`)).toContain(`<img src="https://media.test/${LOGO}"`);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    // Without a public domain: the app's own media route, as an absolute URL.
+    expect(await send(LOGO)).toContain(`<img src="https://app.test/api/media/${LOGO}"`);
+
+    // Older data-URL logos (email clients don't show them) and private objects stay out.
+    for (const logoUrl of ["data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ", `private/workspaces/${WS}/deliveries/${DEL}/cover/c/1-x.jpg`]) {
+      const html = await send(logoUrl);
+      expect(html).not.toContain("<img");
+      expect(html).not.toContain("base64");
+    }
   });
 
   it("says a passcode is needed without ever putting the passcode in the email", async () => {

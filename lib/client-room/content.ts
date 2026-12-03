@@ -3,6 +3,7 @@ import type { ClientRoom } from "@/core/security/client-room";
 import { isStoredShareLink } from "@/core/entities/share-link";
 import { hasMinRole, type WorkspaceRoleLevel } from "@/core/security/guards";
 import type { DeliveryWithDetails } from "@/core/services/delivery.service";
+import type { DeliveryRoomTotals } from "@/core/entities/delivery";
 import { readGuestAuthorKeyHash } from "@/lib/security/delivery-token";
 import { presignDeliveryAssets, presignPrivateMediaUrl } from "@/lib/media-server";
 import type { DeliveryAssetItem } from "@/app/(public)/deliver/[shareToken]/_components/types";
@@ -91,23 +92,71 @@ export function mapRoomAssets(assets: DeliveryWithDetails["assets"], viewer: Roo
   });
 }
 
+/** Files per page in the client room: the first page renders with the room, more as the client scrolls. */
+export const ROOM_PAGE_SIZE = 60;
+
+export type RoomAssetFilter = "ALL" | "VIDEOS" | "PHOTOS";
+
+/** The room's filter tabs as stored asset types (assets.type is only "video" or "photo_gallery"). */
+export function roomAssetType(filter: RoomAssetFilter | undefined): string | undefined {
+  if (filter === "VIDEOS") return "video";
+  if (filter === "PHOTOS") return "photo_gallery";
+  return undefined;
+}
+
 export interface RoomAssetsPage {
   assets: DeliveryAssetItem[];
   clientName: string | null;
   totalAssetsCount: number;
   approvedAssetsCount: number;
   hasMore: boolean;
+  /** For the whole delivery, whichever page is loaded. */
+  totals: DeliveryRoomTotals;
 }
 
-/** The room's files, signed for this viewer. Only call after the gate let them in. */
+const NO_TOTALS: DeliveryRoomTotals = { totalCount: 0, approvedCount: 0, videoCount: 0, photoCount: 0, totalSizeBytes: 0 };
+
+/** What the loaded files add up to: the fallback when the database can't count (older schema). */
+function totalsOf(assets: DeliveryAssetItem[]): DeliveryRoomTotals {
+  return assets.reduce<DeliveryRoomTotals>(
+    (t, asset) => {
+      const active = asset.activeVersion || asset.versions?.[0];
+      return {
+        totalCount: t.totalCount + 1,
+        approvedCount: t.approvedCount + (asset.isApproved ? 1 : 0),
+        videoCount: t.videoCount + (asset.type === "video" ? 1 : 0),
+        photoCount: t.photoCount + (asset.type === "photo_gallery" ? 1 : 0),
+        totalSizeBytes: t.totalSizeBytes + (Number(active?.fileSizeBytes) || 0),
+      };
+    },
+    { ...NO_TOTALS }
+  );
+}
+
+/**
+ * The room's files, signed for this viewer. Only call after the gate let them in.
+ * With `limit`, one page (in display order, optionally one type); without, every file.
+ */
 export async function loadRoomAssets(
   room: ClientRoom,
   options?: { page?: number; limit?: number; type?: string }
 ): Promise<RoomAssetsPage> {
-  if (!room.canView) return { assets: [], clientName: null, totalAssetsCount: 0, approvedAssetsCount: 0, hasMore: false };
+  if (!room.canView) {
+    return { assets: [], clientName: null, totalAssetsCount: 0, approvedAssetsCount: 0, hasMore: false, totals: NO_TOTALS };
+  }
 
-  const details = await room.services.delivery.getDeliveryWithFullDetails(room.delivery, options);
-  const viewer = await roomViewer(room);
+  const paged = options?.limit !== undefined;
+  const [details, viewer, counted] = await Promise.all([
+    room.services.delivery.getDeliveryWithFullDetails(room.delivery, options),
+    roomViewer(room),
+    // Only a page is loaded: count the whole delivery in the database. Members see every file.
+    // If the count fails (a database without delivery_room_totals yet), the loaded page stands in.
+    paged
+      ? Promise.resolve()
+          .then(() => room.services.delivery.getRoomTotals(room.delivery, { includeUnconfirmed: Boolean(room.member) }))
+          .catch(() => null)
+      : Promise.resolve(null),
+  ]);
   const mapped = mapRoomAssets(details?.assets ?? [], viewer);
   const assets = await presignDeliveryAssets(mapped, room.services.storage, {
     workspaceId: room.delivery.workspaceId,
@@ -117,12 +166,14 @@ export async function loadRoomAssets(
     downloadTicketLink: !room.member && isStoredShareLink(room.link) ? room.link : undefined,
   });
 
+  const totals = counted ?? totalsOf(assets);
   return {
     assets,
     clientName: details?.client?.name ?? null,
     totalAssetsCount: details?.totalAssetsCount ?? assets.length,
     approvedAssetsCount: details?.approvedAssetsCount ?? assets.filter((a) => a.isApproved).length,
     hasMore: details?.hasMore ?? false,
+    totals,
   };
 }
 

@@ -16,11 +16,18 @@ export const updatePortfolioSchema = z.object({
 
 export type UpdatePortfolioInput = z.infer<typeof updatePortfolioSchema>;
 
+/**
+ * A new logo or profile photo is uploaded to storage and saved by confirmBrandingImageUploadAction
+ * (app/actions/upload.ts), after the server has checked the image. Here they can only be removed
+ * (null): no image data or outside URLs end up in workspaces.logo_url or user_profiles.avatar_url.
+ */
+const removeImageOnly = z.null("Upload logos and photos from the branding settings.");
+
 export const updateBrandingSchema = z.object({
   brandName: z.string().trim().min(1, "Studio brand name cannot be empty").max(100).optional(),
   accentColor: hexColorSchema.optional(),
-  logoUrl: z.string().trim().nullable().optional(),
-  avatarUrl: z.string().trim().nullable().optional(),
+  logoUrl: removeImageOnly.optional(),
+  avatarUrl: removeImageOnly.optional(),
   bio: z.string().trim().max(3000).nullable().optional(),
   coverAssetUrl: z.string().trim().nullable().optional(),
   heroCover: z.any().optional(),

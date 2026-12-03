@@ -1,8 +1,28 @@
 "use client";
 
-import React from "react";
-import { CutReviewPlayer, type CutReviewPlayerRef, isImageSource } from "@/components/video/cut-review-player";
-import { CutImageViewer, type CutImageViewerRef } from "@/components/image";
+import React, { lazy, Suspense } from "react";
+import { Loader2 } from "lucide-react";
+import type { CutReviewPlayerRef } from "@/components/video/cut-review-player";
+import type { CutImageViewerRef } from "@/components/image";
+import { isImageSource } from "@/components/video/media-source";
+
+// Loaded when the stage first shows a video or a photo: the video player (video.js and hls.js,
+// about 300 KB) isn't part of the page that opens it, and a photo never loads it.
+const CutReviewPlayer = lazy(() =>
+  import("@/components/video/cut-review-player").then((m) => ({ default: m.CutReviewPlayer }))
+);
+const CutImageViewer = lazy(() =>
+  import("@/components/image/cut-image-viewer").then((m) => ({ default: m.CutImageViewer }))
+);
+
+/** What the stage shows while the player or the viewer is loading. */
+function StageLoading({ className }: { className?: string }) {
+  return (
+    <div className={`relative flex w-full h-full min-h-48 items-center justify-center bg-black ${className ?? ""}`}>
+      <Loader2 className="w-6 h-6 animate-spin text-white/50" aria-label="Loading" />
+    </div>
+  );
+}
 
 export interface MediaReviewFeedbackItem {
   id: string;
@@ -84,6 +104,7 @@ export function MediaReviewStage({
       }));
 
     return (
+      <Suspense fallback={<StageLoading className={className} />}>
       <CutImageViewer
         ref={imageViewerRef}
         src={src}
@@ -99,6 +120,7 @@ export function MediaReviewStage({
         showHud={showHud}
         onAspectRatioDetected={onAspectRatioDetected}
       />
+      </Suspense>
     );
   }
 
@@ -112,6 +134,7 @@ export function MediaReviewStage({
   }));
 
   return (
+    <Suspense fallback={<StageLoading className={className} />}>
     <CutReviewPlayer
       ref={videoPlayerRef}
       src={src}
@@ -130,5 +153,6 @@ export function MediaReviewStage({
       autoPlay={autoPlay}
       onAspectRatioDetected={onAspectRatioDetected}
     />
+    </Suspense>
   );
 }

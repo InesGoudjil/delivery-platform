@@ -11,6 +11,23 @@
  * list is a plain stack sized by each card's ratio.
  */
 @layer components {
+  /*
+   * Every MediaGrid cell, masonry or not. The browser skips layout and paint for cards that are
+   * off screen, so a room of hundreds of files scrolls like a room of twenty. Paint is clipped to
+   * the cell plus overflow-clip-margin, which leaves room for the hover shadow and the tilt.
+   * `auto` remembers a card's real height once it has been shown; before that, a regular cell
+   * counts as 300px tall (masonry cells get their height from the grid or their ratio).
+   */
+  .media-grid__cell {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 300px;
+    overflow-clip-margin: 3rem;
+  }
+
+  .media-masonry__item.media-grid__cell {
+    contain-intrinsic-block-size: auto none;
+  }
+
   .media-masonry {
     container: media-masonry / inline-size;
   }

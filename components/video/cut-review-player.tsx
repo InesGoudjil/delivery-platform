@@ -29,18 +29,9 @@ import {
 import { WatermarkOverlay } from "@/components/ui/watermark-overlay";
 import { cn } from "@/lib/utils";
 
-export function isImageSource(url?: string): boolean {
-  if (!url) return false;
-  const clean = url.toLowerCase().split("?")[0];
-  return (
-    clean.endsWith(".jpg") ||
-    clean.endsWith(".jpeg") ||
-    clean.endsWith(".png") ||
-    clean.endsWith(".webp") ||
-    clean.endsWith(".avif") ||
-    clean.includes("unsplash.com")
-  );
-}
+import { isImageSource } from "./media-source";
+
+export { isImageSource };
 
 export interface CutCommentMarker {
   id: string;

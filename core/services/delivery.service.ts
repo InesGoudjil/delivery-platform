@@ -1,4 +1,4 @@
-import { Delivery, DeliveryLinkSettings, DeliveryStatus, CreateDeliveryDTO, UpdateDeliveryDTO, DeliverySummaryItem } from "@/core/entities/delivery";
+import { Delivery, DeliveryLinkSettings, DeliveryStatus, CreateDeliveryDTO, UpdateDeliveryDTO, DeliverySummaryItem, DeliveryRoomTotals } from "@/core/entities/delivery";
 import { Client } from "@/core/entities/client";
 import { Asset, AssetVersion } from "@/core/entities/asset";
 import { Feedback } from "@/core/entities/feedback";
@@ -217,6 +217,15 @@ export class DeliveryService {
       hasMore,
       assets: enrichedAssets,
     };
+  }
+
+  /**
+   * Counts and size of the files a client room shows, for the whole delivery (the room loads its
+   * files a page at a time). Guests only see files with a confirmed version; members see all.
+   */
+  async getRoomTotals(delivery: Pick<Delivery, "id">, options?: { includeUnconfirmed?: boolean }): Promise<DeliveryRoomTotals> {
+    if (!this.deliveryRepo.getRoomTotals) throw new Error("Room totals aren't available on this repository.");
+    return this.deliveryRepo.getRoomTotals(delivery.id, options);
   }
 
   async getDeliveryAssetsPage(
@@ -505,7 +514,11 @@ export class DeliveryService {
     let coverUrl = options?.coverAssetUrl || null;
     if (!coverUrl && assets.length > 0) {
       const activeVer = await this.assetVersionRepo.findActiveVersion(assets[0].id);
-      coverUrl = activeVer?.thumbnailUrl || activeVer?.rawFileUrl || null;
+      // A photo's thumbnail is a small grid image; a cover is a large banner, so use the full file.
+      coverUrl =
+        assets[0].type === "photo_gallery"
+          ? activeVer?.rawFileUrl || activeVer?.thumbnailUrl || null
+          : activeVer?.thumbnailUrl || activeVer?.rawFileUrl || null;
     }
 
     const showcaseProject = await this.projectRepo.create({

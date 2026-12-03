@@ -17,7 +17,7 @@ import { usePortfolioModal } from "./portfolio-context";
 import { Button } from "@/components/ui/button";
 import { submitPortfolioInquiryAction } from "@/app/actions/inquiries";
 import { TurnstileWidget, isCaptchaEnabled, type TurnstileHandle } from "@/components/security/turnstile-widget";
-import { AssetLightboxModal } from "@/components/workspaces/asset-lightbox-modal";
+import { AssetLightboxModal } from "@/components/workspaces/lazy-media-modals";
 import { detectAspectRatioFromDimensions } from "@/lib/media-ratios";
 import {
   UniversalDialogRoot,

@@ -373,8 +373,10 @@ export function UploadProjectModal({
             ? (result.assetVersion?.rawFileUrl || "")
             : (result.assetVersion?.rawFileUrl || result.assetVersion?.hlsManifestUrl || "");
 
-          if (!primaryCoverUrl && resolvedThumbUrl) {
-            primaryCoverUrl = resolvedThumbUrl;
+          // A photo's thumbnail is a small grid image; a project cover is a large banner, so use the full file.
+          const coverCandidate = isImage ? resolvedMediaUrl || resolvedThumbUrl : resolvedThumbUrl;
+          if (!primaryCoverUrl && coverCandidate) {
+            primaryCoverUrl = coverCandidate;
           }
 
           uploadedAssets.push({
