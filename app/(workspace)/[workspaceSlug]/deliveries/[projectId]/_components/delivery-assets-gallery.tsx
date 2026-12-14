@@ -132,6 +132,26 @@ export function DeliveryAssetsGallery({
     [filteredItems, onReorderAssets]
   );
 
+  const handleMoveUp = useCallback(
+    (id: string) => {
+      if (!onReorderAssets) return;
+      const idx = filteredItemIds.indexOf(id);
+      if (idx <= 0) return;
+      onReorderAssets(moveIdToIndex(filteredItemIds, id, idx - 1));
+    },
+    [filteredItemIds, onReorderAssets]
+  );
+
+  const handleMoveDown = useCallback(
+    (id: string) => {
+      if (!onReorderAssets) return;
+      const idx = filteredItemIds.indexOf(id);
+      if (idx === -1 || idx >= filteredItemIds.length - 1) return;
+      onReorderAssets(moveIdToIndex(filteredItemIds, id, idx + 1));
+    },
+    [filteredItemIds, onReorderAssets]
+  );
+
   const handleMoveToFront = useCallback(
     (id: string) => {
       if (!onReorderAssets) return;
@@ -169,19 +189,19 @@ export function DeliveryAssetsGallery({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-3.5 sm:gap-4">
         <div>
           <TypographyKicker className="text-xs font-bold text-primary uppercase tracking-widest block">
             Deliverables
           </TypographyKicker>
-          <TypographyH2 className="text-3xl font-black font-heading tracking-tight text-foreground uppercase border-none pb-0">
+          <TypographyH2 className="text-2xl sm:text-3xl font-black font-heading tracking-tight text-foreground uppercase border-none pb-0">
             PROJECT ASSETS
           </TypographyH2>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 w-full md:w-auto">
           {/* Filter Tabs */}
-          <div className="flex items-center gap-1.5 bg-card/60 p-1 rounded-full border border-border/40 backdrop-blur-md">
+          <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 bg-card/60 p-1 rounded-full border border-border/40 backdrop-blur-md w-full sm:w-auto">
             {(["ALL", "VIDEOS", "PHOTOS"] as const).map((tab) => (
               <Button
                 key={tab}
@@ -189,7 +209,7 @@ export function DeliveryAssetsGallery({
                 variant={filterTab === tab ? "secondary" : "ghost"}
                 size="sm"
                 onClick={() => setFilterTab(tab)}
-                className={`rounded-full px-3.5 py-1 text-xs font-semibold cursor-pointer transition-all ${
+                className={`rounded-full px-3 sm:px-3.5 py-1.5 sm:py-1 h-auto text-xs font-semibold cursor-pointer transition-all touch-manipulation ${
                   filterTab === tab
                     ? "bg-primary text-primary-foreground shadow-sm hover:bg-primary/90"
                     : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
@@ -200,42 +220,44 @@ export function DeliveryAssetsGallery({
             ))}
           </div>
 
-          {/* Arrange & Quick Sort Controls */}
-          <MediaArrangeControls
-            canArrange={canArrange}
-            isArrangeMode={isArrangeMode}
-            onToggleArrangeMode={() => setIsArrangeMode((prev) => !prev)}
-            sortOptions={sortOptions}
-            onApplySort={handleApplySort}
-            isSaving={isReordering}
-            variant="delivery"
-          />
+          {/* Arrange, Sort & Trash Row */}
+          <div className="flex items-center justify-between sm:justify-end gap-2 flex-wrap">
+            <MediaArrangeControls
+              canArrange={canArrange}
+              isArrangeMode={isArrangeMode}
+              onToggleArrangeMode={() => setIsArrangeMode((prev) => !prev)}
+              sortOptions={sortOptions}
+              onApplySort={handleApplySort}
+              isSaving={isReordering}
+              variant="delivery"
+            />
 
-          {/* Trash Bin Trigger Button */}
-          {onOpenTrash && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={onOpenTrash}
-              className="rounded-full bg-card/40 hover:bg-muted border border-border hover:border-amber-500/30 text-xs font-bold text-foreground transition-all cursor-pointer gap-2"
-              title="Open Workspace Trash"
-            >
-              <Trash2 className="size-3.5 text-amber-400" />
-              <TypographySpan>Trash</TypographySpan>
-            </Button>
-          )}
+            {/* Trash Bin Trigger Button */}
+            {onOpenTrash && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onOpenTrash}
+                className="rounded-full bg-card/40 hover:bg-muted border border-border hover:border-amber-500/30 text-xs font-bold text-foreground transition-all cursor-pointer gap-1.5 px-3 sm:px-3.5 py-1.5 min-h-8 h-auto whitespace-nowrap shrink-0 touch-manipulation"
+                title="Open Workspace Trash"
+              >
+                <Trash2 className="size-3.5 text-amber-400 shrink-0" />
+                <TypographySpan>Trash</TypographySpan>
+              </Button>
+            )}
 
-          {/* Floating ✓ Asset added pill badge */}
-          {showAssetAddedBadge && (
-            <Badge
-              variant="secondary"
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold shadow-lg animate-in fade-in duration-200"
-            >
-              <Check className="size-3.5 stroke-[3]" />
-              <TypographySpan>Asset added</TypographySpan>
-            </Badge>
-          )}
+            {/* Floating ✓ Asset added pill badge */}
+            {showAssetAddedBadge && (
+              <Badge
+                variant="secondary"
+                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold shadow-lg animate-in fade-in duration-200 whitespace-nowrap"
+              >
+                <Check className="size-3.5 stroke-[3]" />
+                <TypographySpan>Asset added</TypographySpan>
+              </Badge>
+            )}
+          </div>
         </div>
       </div>
 
@@ -374,6 +396,8 @@ export function DeliveryAssetsGallery({
                     <SortableQuickMoveButtons
                       index={idx}
                       total={filteredItems.length}
+                      onMoveUp={() => handleMoveUp(item.id)}
+                      onMoveDown={() => handleMoveDown(item.id)}
                       onMoveToFront={() => handleMoveToFront(item.id)}
                       onMoveToEnd={() => handleMoveToEnd(item.id)}
                     />

@@ -23,7 +23,7 @@ import {
   useSortable,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { ArrowDownToLine, ArrowUpToLine, GripVertical } from "lucide-react";
+import { ArrowDownToLine, ArrowUpToLine, ChevronDown, ChevronUp, GripVertical } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { MediaGrid, MediaGridItem } from "./media-grid";
@@ -99,7 +99,7 @@ export function SortableMediaGrid({
       activationConstraint: { distance: 6 },
     }),
     useSensor(TouchSensor, {
-      activationConstraint: { delay: 180, tolerance: 8 },
+      activationConstraint: { delay: 220, tolerance: 8 },
     }),
     useSensor(KeyboardSensor, {
       coordinateGetter: sortableKeyboardCoordinates,
@@ -256,7 +256,9 @@ export function SortableMediaGridItem({
         className={`${
           isDragging ? "opacity-35" : ""
         } ${
-          enabled && isArrangeMode ? "cursor-grab active:cursor-grabbing touch-none select-none" : ""
+          enabled && isArrangeMode
+            ? "cursor-grab active:cursor-grabbing touch-pan-y sm:touch-none select-none"
+            : ""
         } ${className}`.trim()}
         {...wholeCardDragProps}
         {...props}
@@ -296,7 +298,7 @@ export function SortableDragHandle({
             onClick={(e) => e.stopPropagation()}
             {...item.attributes}
             {...item.listeners}
-            className={`size-7 rounded-lg bg-black/60 backdrop-blur-md border border-white/20 text-zinc-300 hover:text-white hover:bg-white/20 hover:border-white/40 flex items-center justify-center transition-all cursor-grab active:cursor-grabbing touch-none opacity-0 group-hover:opacity-100 max-sm:opacity-100 shadow-md ${className}`}
+            className={`hidden sm:flex size-7 rounded-lg bg-black/60 backdrop-blur-md border border-white/20 text-zinc-300 hover:text-white hover:bg-white/20 hover:border-white/40 items-center justify-center transition-all cursor-grab active:cursor-grabbing touch-none opacity-0 group-hover:opacity-100 shadow-md ${className}`}
           >
             <GripVertical className="size-3.5" />
           </Button>
@@ -316,24 +318,30 @@ export function SortableOrderBadge({ index }: { index: number }) {
   if (!item || !item.enabled || !item.isArrangeMode) return null;
 
   return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-primary text-primary-foreground px-2.5 py-0.5 text-[11px] font-bold tabular-nums shadow-md ring-1 ring-black/20">
-      <GripVertical className="size-3 opacity-80" />
+    <span className="inline-flex items-center gap-1 rounded-full bg-primary text-primary-foreground px-2.5 py-1 sm:py-0.5 text-xs sm:text-[11px] font-bold tabular-nums shadow-md ring-1 ring-black/20 touch-none">
+      <GripVertical className="size-3.5 sm:size-3 opacity-85" />
       #{index + 1}
     </span>
   );
 }
 
 /**
- * Quick Move-to-front / Move-to-end buttons shown in Arrange Mode for fast jumps in large galleries.
+ * Quick move buttons shown in Arrange Mode:
+ * - Move up / Move down (1 step, great on mobile touch where dragging across tall cards is awkward)
+ * - Move to front / Move to end (fast jumps in large galleries)
  */
 export function SortableQuickMoveButtons({
   index,
   total,
+  onMoveUp,
+  onMoveDown,
   onMoveToFront,
   onMoveToEnd,
 }: {
   index: number;
   total: number;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
   onMoveToFront: () => void;
   onMoveToEnd: () => void;
 }) {
@@ -342,13 +350,64 @@ export function SortableQuickMoveButtons({
 
   const isFirst = index === 0;
   const isLast = index >= total - 1;
+  const btnClass =
+    "size-8 sm:size-7 rounded-lg bg-black/75 backdrop-blur-md border-white/20 text-zinc-200 hover:text-white hover:bg-primary hover:border-primary disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer shadow-md touch-manipulation";
 
   return (
     <div
       className="flex items-center gap-1"
       onPointerDown={(e) => e.stopPropagation()}
+      onTouchStart={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
     >
+      {onMoveUp && (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-xs"
+                disabled={isFirst}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onMoveUp();
+                }}
+                aria-label="Move earlier"
+                className={btnClass}
+              >
+                <ChevronUp className="size-4 sm:size-3.5" />
+              </Button>
+            }
+          />
+          <TooltipContent>Move earlier</TooltipContent>
+        </Tooltip>
+      )}
+
+      {onMoveDown && (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-xs"
+                disabled={isLast}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onMoveDown();
+                }}
+                aria-label="Move later"
+                className={btnClass}
+              >
+                <ChevronDown className="size-4 sm:size-3.5" />
+              </Button>
+            }
+          />
+          <TooltipContent>Move later</TooltipContent>
+        </Tooltip>
+      )}
+
       <Tooltip>
         <TooltipTrigger
           render={
@@ -362,7 +421,7 @@ export function SortableQuickMoveButtons({
                 onMoveToFront();
               }}
               aria-label="Move to front"
-              className="size-7 rounded-lg bg-black/75 backdrop-blur-md border-white/20 text-zinc-200 hover:text-white hover:bg-primary hover:border-primary disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer shadow-md"
+              className={btnClass}
             >
               <ArrowUpToLine className="size-3.5" />
             </Button>
@@ -384,7 +443,7 @@ export function SortableQuickMoveButtons({
                 onMoveToEnd();
               }}
               aria-label="Move to end"
-              className="size-7 rounded-lg bg-black/75 backdrop-blur-md border-white/20 text-zinc-200 hover:text-white hover:bg-primary hover:border-primary disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer shadow-md"
+              className={btnClass}
             >
               <ArrowDownToLine className="size-3.5" />
             </Button>

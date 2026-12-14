@@ -115,14 +115,18 @@ export function MediaCard({
 
       {/* Top Left Slots (Badges) */}
       {topLeft && (
-        <div className="absolute top-3 left-3 z-10 flex items-center gap-1.5 flex-wrap">
+        <div
+          className={`absolute top-2.5 left-2.5 sm:top-3 sm:left-3 z-10 flex items-center gap-1.5 flex-wrap ${
+            topRight ? "max-w-[calc(100%-8.5rem)] sm:max-w-[calc(100%-9.5rem)]" : ""
+          }`.trim()}
+        >
           {topLeft}
         </div>
       )}
 
       {/* Top Right Slots (Actions, Counters) */}
       {topRight && (
-        <div className="absolute top-3 right-3 z-10 flex items-center gap-1.5">
+        <div className="absolute top-2.5 right-2.5 sm:top-3 sm:right-3 z-10 flex items-center gap-1 sm:gap-1.5">
           {topRight}
         </div>
       )}

@@ -27,8 +27,6 @@ import {
   Card,
   CardHeader,
   CardTitle,
-  CardDescription,
-  CardAction,
   CardContent,
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -163,6 +161,26 @@ export function ShowcaseGrid({
     [activeTab, filteredProjects, onReorderItems, showFlash]
   );
 
+  const handleMoveUp = useCallback(
+    (id: string) => {
+      if (!onReorderItems) return;
+      const idx = allTabIds.indexOf(id);
+      if (idx <= 0) return;
+      onReorderItems(activeTab, moveIdToIndex(allTabIds, id, idx - 1));
+    },
+    [activeTab, allTabIds, onReorderItems]
+  );
+
+  const handleMoveDown = useCallback(
+    (id: string) => {
+      if (!onReorderItems) return;
+      const idx = allTabIds.indexOf(id);
+      if (idx === -1 || idx >= allTabIds.length - 1) return;
+      onReorderItems(activeTab, moveIdToIndex(allTabIds, id, idx + 1));
+    },
+    [activeTab, allTabIds, onReorderItems]
+  );
+
   const handleMoveToFront = useCallback(
     (id: string) => {
       if (!onReorderItems) return;
@@ -228,8 +246,8 @@ export function ShowcaseGrid({
           "0 20px 40px -20px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.1)",
       }}
     >
-      <CardHeader className="flex-col sm:flex-row sm:items-center justify-between gap-4 pb-0">
-        <div className="space-y-3">
+      <CardHeader className="flex flex-col sm:flex-row sm:items-end justify-between gap-3.5 pb-0">
+        <div className="space-y-3 w-full sm:w-auto">
           <CardTitle className="p-0 border-none">
             <TypographyH4 className="text-sm font-bold text-white font-heading tracking-wide">
               Portfolio work — shown to visitors
@@ -237,14 +255,14 @@ export function ShowcaseGrid({
           </CardTitle>
 
           {/* Filter Pills: Films | Stills | Projects */}
-          <div className="inline-flex items-center bg-[#0c0c0e]/90 p-1 rounded-full border border-white/10 gap-1">
+          <div className="grid grid-cols-3 sm:inline-flex items-center bg-[#0c0c0e]/90 p-1 rounded-full border border-white/10 gap-1 w-full sm:w-auto">
             {(["films", "stills", "projects"] as const).map((tab) => (
               <Button
                 key={tab}
                 size="sm"
                 variant={activeTab === tab ? "default" : "ghost"}
                 onClick={() => setActiveTab(tab)}
-                className={`px-5 py-1.5 h-auto rounded-full text-xs font-bold capitalize transition-all cursor-pointer ${
+                className={`px-3 sm:px-5 py-1.5 h-auto rounded-full text-xs font-bold capitalize transition-all cursor-pointer touch-manipulation ${
                   activeTab === tab
                     ? "bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm"
                     : "text-zinc-400 hover:text-white hover:bg-transparent"
@@ -258,7 +276,7 @@ export function ShowcaseGrid({
 
         {/* Arrange, Quick Sort, and Workspace Trash Actions */}
         {(canArrange || onOpenTrash) && (
-          <CardAction className="self-start sm:self-auto flex flex-wrap items-center gap-2">
+          <div className="w-full sm:w-auto flex items-center justify-between sm:justify-end gap-2 flex-wrap">
             <MediaArrangeControls
               canArrange={canArrange}
               isArrangeMode={isArrangeMode}
@@ -277,9 +295,9 @@ export function ShowcaseGrid({
                       variant="outline"
                       size="sm"
                       onClick={onOpenTrash}
-                      className="flex items-center gap-2 px-4 py-1.5 h-auto rounded-full bg-white/5 hover:bg-white/10 border-white/10 hover:border-amber-500/30 text-xs font-bold text-zinc-300 hover:text-white transition-all cursor-pointer"
+                      className="flex items-center gap-1.5 px-3 sm:px-4 py-1.5 min-h-8 h-auto rounded-full bg-white/5 hover:bg-white/10 border-white/10 hover:border-amber-500/30 text-xs font-bold text-zinc-300 hover:text-white transition-all cursor-pointer whitespace-nowrap shrink-0 touch-manipulation"
                     >
-                      <Trash2 className="size-3.5 text-amber-400" />
+                      <Trash2 className="size-3.5 text-amber-400 shrink-0" />
                       <TypographySpan>Trash</TypographySpan>
                     </Button>
                   }
@@ -287,7 +305,7 @@ export function ShowcaseGrid({
                 <TooltipContent>Open Workspace Trash (30-day safety retention)</TooltipContent>
               </Tooltip>
             )}
-          </CardAction>
+          </div>
         )}
       </CardHeader>
 
@@ -377,6 +395,8 @@ export function ShowcaseGrid({
                     <SortableQuickMoveButtons
                       index={idx}
                       total={filteredProjects.length}
+                      onMoveUp={() => handleMoveUp(item.id)}
+                      onMoveDown={() => handleMoveDown(item.id)}
                       onMoveToFront={() => handleMoveToFront(item.id)}
                       onMoveToEnd={() => handleMoveToEnd(item.id)}
                     />
