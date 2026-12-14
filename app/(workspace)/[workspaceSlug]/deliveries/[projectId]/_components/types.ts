@@ -55,6 +55,7 @@ export interface GalleryItem {
   hlsUrl?: string | null;
   videoUrl?: string;
   feedback?: FeedbackItem[];
+  createdAt?: string;
 }
 
 export interface AppearanceSettings {
@@ -113,6 +114,7 @@ export interface DeliveryDetailClientProps {
     versions: AssetVersionItem[];
     activeVersion?: AssetVersionItem | null;
     feedback?: FeedbackItem[];
+    createdAt?: string;
   }>;
   initialTotalAssetsCount?: number;
   initialApprovedCount?: number;

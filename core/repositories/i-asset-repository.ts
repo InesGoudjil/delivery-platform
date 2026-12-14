@@ -80,6 +80,8 @@ export interface IAssetRepository {
   archive(id: string): Promise<Asset>;
   restore(id: string): Promise<Asset>;
   update(id: string, data: Partial<Asset>): Promise<Asset>;
+  /** Persists a new display order for delivery assets (deliveryId set) or standalone portfolio assets (deliveryId null). */
+  reorderAssets(scope: { workspaceId: string; deliveryId: string | null }, orderedIds: string[]): Promise<void>;
   /** Sets the aspect ratio only when none is stored (the uploader couldn't read the shape). True if it did. */
   setAspectRatioIfUnset(assetId: string, aspectRatio: string): Promise<boolean>;
   delete(id: string): Promise<void>;

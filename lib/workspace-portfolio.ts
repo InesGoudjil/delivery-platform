@@ -72,6 +72,7 @@ export async function loadWorkspacePortfolioItems(
       description: p.description,
       isFeatured,
       projectAssets,
+      createdAt: p.createdAt,
     };
   });
 
@@ -93,6 +94,7 @@ export async function loadWorkspacePortfolioItems(
       mediaUrl: resolveMediaUrl(rawMedia || resolvedThumb),
       aspectRatio: asset.aspectRatio || undefined,
       isFeatured,
+      createdAt: asset.createdAt,
     };
   });
 

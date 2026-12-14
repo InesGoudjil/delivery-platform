@@ -54,3 +54,11 @@ export const reorderFeaturedItemsSchema = z.object({
 });
 
 export type ReorderFeaturedItemsInput = z.infer<typeof reorderFeaturedItemsSchema>;
+
+export const reorderPortfolioItemsSchema = z.object({
+  portfolioId: z.string().trim().min(1, "Portfolio ID is required"),
+  kind: z.enum(["projects", "assets"]),
+  itemIds: z.array(z.string().trim().min(1)).min(1, "At least one item ID is required").max(2000),
+});
+
+export type ReorderPortfolioItemsInput = z.infer<typeof reorderPortfolioItemsSchema>;

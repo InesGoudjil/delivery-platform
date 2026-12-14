@@ -1,19 +1,28 @@
 "use client";
 
 import { useWorkspaceRole } from "@/components/providers/workspace-role-provider";
-import React, { useState, useTransition, useCallback } from "react";
-import { Star, Play, Film, Image as ImageIcon, FolderKanban, Maximize2, Trash2, Pencil, Loader2, CheckCircle2, Sparkles } from "lucide-react";
+import React, { useState, useTransition, useCallback, useMemo } from "react";
+import { Film, Image as ImageIcon, FolderKanban, Trash2, Pencil, Loader2, CheckCircle2, Sparkles } from "lucide-react";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import {
   MediaCard,
-  MediaGrid,
   MediaBadge,
   HeroBadge,
-  PlayButtonOverlay,
-  ZoomButtonOverlay,
-  MediaGridItem,
+  SortableMediaGrid,
+  SortableMediaGridItem,
+  SortableDragHandle,
+  SortableOrderBadge,
+  SortableQuickMoveButtons,
+  MediaArrangeControls,
+  MediaArrangeBanner,
   masonryRatio,
 } from "@/components/workspaces/media-card";
+import {
+  moveIdToIndex,
+  sortItemsByPreset,
+  type MediaSortOption,
+  type MediaSortPreset,
+} from "@/lib/media-order";
 import {
   Card,
   CardHeader,
@@ -46,7 +55,16 @@ interface ShowcaseGridProps {
   onOpenTrash?: () => void;
   heroAssetId?: string | null;
   onSetAsHero?: (item: PortfolioItem) => void;
+  onReorderItems?: (tab: "films" | "stills" | "projects", orderedIds: string[]) => Promise<void> | void;
+  isReordering?: boolean;
 }
+
+const PORTFOLIO_SORT_OPTIONS: MediaSortOption[] = [
+  { id: "title-asc", label: "Title (A–Z)" },
+  { id: "title-desc", label: "Title (Z–A)" },
+  { id: "newest", label: "Newest first" },
+  { id: "oldest", label: "Oldest first" },
+];
 
 export function ShowcaseGrid({
   portfolioId,
@@ -63,12 +81,15 @@ export function ShowcaseGrid({
   onOpenTrash,
   heroAssetId,
   onSetAsHero,
+  onReorderItems,
+  isReordering = false,
 }: ShowcaseGridProps) {
   const { canEdit } = useWorkspaceRole();
   const [isPending, startTransition] = useTransition();
 
   // Filter tabs matching Screenshot 4: "Films", "Stills", "Projects"
   const [activeTab, setActiveTab] = useState<"films" | "stills" | "projects">("films");
+  const [isArrangeMode, setIsArrangeMode] = useState(false);
   const [localFeaturedIds, setLocalFeaturedIds] = useState<string[]>(initialFeaturedIds);
   const [itemToDelete, setItemToDelete] = useState<PortfolioItem | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -122,6 +143,41 @@ export function ShowcaseGrid({
   const visibleProjects = filteredProjects.slice(0, currentVisibleCount);
   const hasMore = filteredProjects.length > currentVisibleCount;
   const remainingCount = Math.max(0, filteredProjects.length - currentVisibleCount);
+
+  const visibleProjectIds = useMemo(() => visibleProjects.map((p) => p.id), [visibleProjects]);
+  const allTabIds = useMemo(() => filteredProjects.map((p) => p.id), [filteredProjects]);
+  const itemsById = useMemo(() => new Map(filteredProjects.map((p) => [p.id, p])), [filteredProjects]);
+  const canArrange = canEdit && Boolean(onReorderItems) && filteredProjects.length > 1;
+
+  const handleApplySort = useCallback(
+    (preset: MediaSortPreset) => {
+      if (!onReorderItems) return;
+      const sorted = sortItemsByPreset(filteredProjects, preset, {
+        getTitle: (item) => item.title || "",
+        getCreatedAt: (item) => item.createdAt,
+      });
+      onReorderItems(activeTab, sorted.map((p) => p.id));
+      const label = PORTFOLIO_SORT_OPTIONS.find((o) => o.id === preset)?.label ?? "custom order";
+      showFlash(`Sorted ${activeTab} by ${label}`);
+    },
+    [activeTab, filteredProjects, onReorderItems, showFlash]
+  );
+
+  const handleMoveToFront = useCallback(
+    (id: string) => {
+      if (!onReorderItems) return;
+      onReorderItems(activeTab, moveIdToIndex(allTabIds, id, 0));
+    },
+    [activeTab, allTabIds, onReorderItems]
+  );
+
+  const handleMoveToEnd = useCallback(
+    (id: string) => {
+      if (!onReorderItems) return;
+      onReorderItems(activeTab, moveIdToIndex(allTabIds, id, allTabIds.length - 1));
+    },
+    [activeTab, allTabIds, onReorderItems]
+  );
 
   const handleLoadMore = useCallback(() => {
     setIsLoadingMore(true);
@@ -200,43 +256,98 @@ export function ShowcaseGrid({
           </div>
         </div>
 
-        {/* Workspace Trash Button in CardAction */}
-        {onOpenTrash && (
-          <CardAction className="self-start sm:self-auto">
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={onOpenTrash}
-                    className="flex items-center gap-2 px-4 py-2 h-auto rounded-full bg-white/5 hover:bg-white/10 border-white/10 hover:border-amber-500/30 text-xs font-bold text-zinc-300 hover:text-white transition-all cursor-pointer"
-                  >
-                    <Trash2 className="size-3.5 text-amber-400" />
-                    <TypographySpan>Trash</TypographySpan>
-                  </Button>
-                }
-              />
-              <TooltipContent>Open Workspace Trash (30-day safety retention)</TooltipContent>
-            </Tooltip>
+        {/* Arrange, Quick Sort, and Workspace Trash Actions */}
+        {(canArrange || onOpenTrash) && (
+          <CardAction className="self-start sm:self-auto flex flex-wrap items-center gap-2">
+            <MediaArrangeControls
+              canArrange={canArrange}
+              isArrangeMode={isArrangeMode}
+              onToggleArrangeMode={() => setIsArrangeMode((prev) => !prev)}
+              sortOptions={PORTFOLIO_SORT_OPTIONS}
+              onApplySort={handleApplySort}
+              isSaving={isReordering}
+              variant="portfolio"
+            />
+            {onOpenTrash && (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={onOpenTrash}
+                      className="flex items-center gap-2 px-4 py-1.5 h-auto rounded-full bg-white/5 hover:bg-white/10 border-white/10 hover:border-amber-500/30 text-xs font-bold text-zinc-300 hover:text-white transition-all cursor-pointer"
+                    >
+                      <Trash2 className="size-3.5 text-amber-400" />
+                      <TypographySpan>Trash</TypographySpan>
+                    </Button>
+                  }
+                />
+                <TooltipContent>Open Workspace Trash (30-day safety retention)</TooltipContent>
+              </Tooltip>
+            )}
           </CardAction>
         )}
       </CardHeader>
 
-      <CardContent className="pt-2">
+      <CardContent className="pt-2 space-y-4">
+        <MediaArrangeBanner
+          isArrangeMode={canArrange && isArrangeMode}
+          isSaving={isReordering}
+          hasMore={hasMore}
+          itemCount={visibleProjects.length}
+        />
+
         {/* Showcase Grid / Masonry */}
-        <MediaGrid isMasonry={gridIsMasonry} cardSize={cardSize}>
-        {visibleProjects.map((item) => {
+        <SortableMediaGrid
+          itemIds={visibleProjectIds}
+          enabled={canArrange}
+          isArrangeMode={canArrange && isArrangeMode}
+          onReorder={(ids) => onReorderItems?.(activeTab, ids)}
+          isMasonry={gridIsMasonry}
+          cardSize={cardSize}
+          renderDragOverlay={(activeId) => {
+            const activeItem = itemsById.get(activeId);
+            if (!activeItem) return null;
+            const overlayRatio = gridIsMasonry
+              ? masonryRatio({ aspectRatio: activeItem.aspectRatio, type: activeItem.type })
+              : numericRatio ?? PROJECT_COVER_RATIO;
+            return (
+              <MediaCard
+                title={activeItem.title}
+                subtitle={activeItem.category}
+                showInfo={appearance.showClientInfo}
+                showSubtitle={appearance.showClientInfo}
+                src={activeItem.thumbnailUrl}
+                type={activeItem.type}
+                aspectRatio={activeItem.aspectRatio}
+                numericRatio={overlayRatio}
+                isMasonry={false}
+                thumbnailScale={appearance.thumbnailScale}
+                tiltIntensity={0}
+                glareIntensity={0}
+                topLeft={<MediaBadge type={activeItem.type} />}
+                footerMode="overlay"
+              />
+            );
+          }}
+        >
+        {visibleProjects.map((item, idx) => {
           const isFeatured = featuredIds.includes(item.id);
           const isHero = heroAssetId ? heroAssetId === item.id : false;
-          const isVideo = item.type === "film" || item.type === "project";
+          const activeArrange = canArrange && isArrangeMode;
 
           return (
-            <MediaGridItem key={item.id} ratio={masonryRatio({ aspectRatio: item.aspectRatio, type: item.type })}>
+            <SortableMediaGridItem
+              key={item.id}
+              id={item.id}
+              ratio={masonryRatio({ aspectRatio: item.aspectRatio, type: item.type })}
+            >
               <MediaCard
                 title={item.title}
                 subtitle={item.category}
+                className={activeArrange ? "ring-1 ring-primary/30 hover:border-primary/60" : ""}
                 showInfo={appearance.showClientInfo}
                 showSubtitle={appearance.showClientInfo}
                 src={item.thumbnailUrl}
@@ -245,19 +356,32 @@ export function ShowcaseGrid({
                 numericRatio={numericRatio}
                 isMasonry={gridIsMasonry}
                 thumbnailScale={appearance.thumbnailScale}
-                onClick={() => onSelectItem(item)}
+                onClick={activeArrange ? undefined : () => onSelectItem(item)}
                 isHero={isHero}
                 isFeatured={isFeatured}
-                tiltIntensity={4}
-                glareIntensity={0.12}
+                tiltIntensity={activeArrange ? 0 : 4}
+                glareIntensity={activeArrange ? 0 : 0.12}
                 topLeft={
-                  <>
-                    <MediaBadge type={item.type} />
-                    {isHero && <HeroBadge />}
-                  </>
+                  activeArrange ? (
+                    <SortableOrderBadge index={idx} />
+                  ) : (
+                    <>
+                      <SortableDragHandle label={`Drag to reorder ${item.title}`} />
+                      <MediaBadge type={item.type} />
+                      {isHero && <HeroBadge />}
+                    </>
+                  )
                 }
                 topRight={
-                  <>
+                  activeArrange ? (
+                    <SortableQuickMoveButtons
+                      index={idx}
+                      total={filteredProjects.length}
+                      onMoveToFront={() => handleMoveToFront(item.id)}
+                      onMoveToEnd={() => handleMoveToEnd(item.id)}
+                    />
+                  ) : (
+                    <>
                     {onSetAsHero && (
                       <Tooltip>
                         <TooltipTrigger
@@ -355,15 +479,16 @@ export function ShowcaseGrid({
                         <TooltipContent>Delete {item.type === "project" ? "project" : "asset"}</TooltipContent>
                       </Tooltip>
                     )}
-                  </>
+                    </>
+                  )
                 }
                 // centerAction={isVideo ? <PlayButtonOverlay /> : <ZoomButtonOverlay />}
                 footerMode="overlay"
               />
-            </MediaGridItem>
+            </SortableMediaGridItem>
           );
         })}
-        </MediaGrid>
+        </SortableMediaGrid>
 
         {filteredProjects.length === 0 && (
           <div className="py-16 text-center space-y-3 bg-[#0c0c0e]/40 rounded-xl border border-white/5 my-2">

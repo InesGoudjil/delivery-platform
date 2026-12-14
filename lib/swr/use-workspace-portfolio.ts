@@ -8,6 +8,7 @@ import {
 } from "@/app/actions/portfolio";
 import { PortfolioItem, ProjectAsset } from "@/core/entities/portfolio";
 import { SelectableCoverAsset } from "@/lib/portfolio-data";
+import { reorderSubsetInFullList } from "@/lib/media-order";
 
 /**
  * Derives flat SelectableCoverAsset list from all portfolio items (projects + standalone).
@@ -174,6 +175,19 @@ export function applyToggleFeaturedItem(
     ...current,
     items,
     featuredIds,
+  };
+}
+
+/**
+ * Optimistically reorders portfolio items while keeping items outside `orderedIds` in place.
+ */
+export function applyReorderPortfolioItems(
+  current: WorkspacePortfolioData,
+  orderedIds: string[]
+): WorkspacePortfolioData {
+  return {
+    ...current,
+    items: reorderSubsetInFullList(current.items, orderedIds),
   };
 }
 

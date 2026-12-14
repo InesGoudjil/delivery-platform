@@ -433,6 +433,73 @@ export class SupabaseAssetRepository implements IAssetRepository {
     return this.mapRowToEntity(updated);
   }
 
+  async reorderAssets(
+    scope: { workspaceId: string; deliveryId: string | null },
+    orderedIds: string[]
+  ): Promise<void> {
+    if (orderedIds.length === 0) return;
+
+    const { error: rpcError } = await (this.supabase as any).rpc("reorder_assets", {
+      p_workspace_id: scope.workspaceId,
+      p_delivery_id: scope.deliveryId,
+      p_asset_ids: orderedIds,
+    });
+
+    if (!rpcError) return;
+
+    const missingRpc =
+      rpcError.code === "PGRST202" ||
+      rpcError.code === "42883" ||
+      /reorder_assets/i.test(rpcError.message ?? "");
+
+    if (!missingRpc) {
+      throw new Error(`Error reordering assets: ${rpcError.message}`);
+    }
+
+    // Fallback when migration 20261218120000 hasn't been applied yet:
+    // Fetch all scoped IDs so unloaded tail items are also assigned sequential positions after orderedIds.
+    const existing = scope.deliveryId
+      ? await this.listByDeliveryId(scope.deliveryId, { workspaceId: scope.workspaceId })
+      : await this.listPortfolioAssets(scope.workspaceId);
+
+    const existingIdSet = new Set(existing.map((a) => a.id));
+    const seen = new Set<string>();
+    const fullOrder: string[] = [];
+
+    for (const id of orderedIds) {
+      if (existingIdSet.has(id) && !seen.has(id)) {
+        seen.add(id);
+        fullOrder.push(id);
+      }
+    }
+    for (const asset of existing) {
+      if (!seen.has(asset.id)) {
+        seen.add(asset.id);
+        fullOrder.push(asset.id);
+      }
+    }
+
+    const now = new Date().toISOString();
+    const results = await Promise.all(
+      fullOrder.map((id, index) => {
+        let q = (this.supabase as any)
+          .from("assets")
+          .update({ sort_order: index, updated_at: now })
+          .eq("id", id)
+          .eq("workspace_id", scope.workspaceId);
+        if (scope.deliveryId) {
+          q = q.eq("delivery_id", scope.deliveryId);
+        } else {
+          q = q.is("delivery_id", null).eq("is_portfolio", true);
+        }
+        return q;
+      })
+    );
+
+    const firstError = results.find((r) => r.error)?.error;
+    if (firstError) throw new Error(`Error reordering assets: ${firstError.message}`);
+  }
+
   async setAspectRatioIfUnset(assetId: string, aspectRatio: string): Promise<boolean> {
     const { data, error } = await (this.supabase as any)
       .from("assets")

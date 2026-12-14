@@ -11,6 +11,7 @@ import {
   updateBrandingSchema,
   toggleFeaturedItemSchema,
   reorderFeaturedItemsSchema,
+  reorderPortfolioItemsSchema,
   safeValidate,
   type UpdatePortfolioInput,
   type UpdateBrandingInput,
@@ -195,6 +196,56 @@ export async function toggleFeaturedProjectAction(
   isFeatured: boolean
 ) {
   return toggleFeaturedItemAction(portfolioId, projectId, "project", isFeatured);
+}
+
+/**
+ * Persists a custom order for portfolio showcase projects (`kind: "projects"`)
+ * or standalone portfolio films/stills (`kind: "assets"`).
+ */
+export async function reorderPortfolioItemsAction(
+  portfolioId: string,
+  kind: "projects" | "assets",
+  itemIds: string[]
+) {
+  try {
+    const validated = safeValidate(reorderPortfolioItemsSchema, {
+      portfolioId,
+      kind,
+      itemIds,
+    });
+    if (!validated.success) {
+      return { success: false, error: validated.error };
+    }
+
+    const { services } = await requireUser();
+
+    const portfolio = await services.portfolio.getPortfolioById(validated.data.portfolioId);
+    if (!portfolio) {
+      return { success: false, error: "Portfolio not found." };
+    }
+
+    await requireWorkspaceMember(portfolio.workspaceId, "editor");
+
+    if (validated.data.kind === "projects") {
+      await services.project.reorderProjects(portfolio.id, validated.data.itemIds);
+    } else {
+      await services.asset.reorderAssets(
+        { workspaceId: portfolio.workspaceId, deliveryId: null },
+        validated.data.itemIds
+      );
+    }
+
+    if (portfolio.slug) {
+      revalidatePath(`/${portfolio.slug}/portfolio`);
+      revalidatePath(`/p/${portfolio.slug}`);
+    }
+    revalidatePath("/[workspaceSlug]/portfolio", "page");
+    revalidatePath("/p/[handle]", "page");
+
+    return { success: true };
+  } catch (error: any) {
+    return { success: false, error: error.message || "Failed to reorder portfolio items." };
+  }
 }
 
 export async function updateBrandingAction(

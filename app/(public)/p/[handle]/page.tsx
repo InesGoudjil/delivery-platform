@@ -156,7 +156,8 @@ export default async function PublicPortfolioPage({ params }: PageProps) {
   }
 
   const realProjects: PortfolioProject[] = [];
-  const realAssets: PortfolioAsset[] = [];
+  const standalonePortfolioAssets: PortfolioAsset[] = [];
+  const projectLinkedAssets: PortfolioAsset[] = [];
 
   // 3. The files linked to every project and the active version of every file, in a few queries
   //    for the whole page (not a few per project and one per file).
@@ -199,7 +200,7 @@ export default async function PublicPortfolioPage({ params }: PageProps) {
         tc = `${mins}:${secs < 10 ? "0" : ""}${secs}`;
       }
 
-      realAssets.push({
+      projectLinkedAssets.push({
         id: a.id,
         kind: isStill ? "still" : "film",
         cat: p.clientName || p.category || p.title,
@@ -216,7 +217,7 @@ export default async function PublicPortfolioPage({ params }: PageProps) {
 
     const projectCover =
       (await publicMediaUrl(p.coverAssetUrl, storage, workspaceId)) ||
-      (projectAssetIds.length > 0 ? realAssets.find((a) => a.id === projectAssetIds[0])?.image : "") ||
+      (projectAssetIds.length > 0 ? projectLinkedAssets.find((a) => a.id === projectAssetIds[0])?.image : "") ||
       "/images/hero.jpg";
 
     realProjects.push({
@@ -234,7 +235,7 @@ export default async function PublicPortfolioPage({ params }: PageProps) {
     });
   }
 
-  // 4. Standalone pieces (explicitly marked as portfolio pieces)
+  // 4. Standalone pieces (explicitly marked as portfolio pieces, in curated sort_order)
   for (const a of standaloneAssets) {
     const activeVersion = pieceVersions.get(a.id) ?? null;
     const isStill = a.type === "photo_gallery" || a.category === "still";
@@ -255,7 +256,7 @@ export default async function PublicPortfolioPage({ params }: PageProps) {
       tc = `${mins}:${secs < 10 ? "0" : ""}${secs}`;
     }
 
-    realAssets.push({
+    standalonePortfolioAssets.push({
       id: a.id,
       kind: isStill ? "still" : "film",
       cat: a.category || (isStill ? "Stills" : "Films"),
@@ -268,6 +269,9 @@ export default async function PublicPortfolioPage({ params }: PageProps) {
       resolution: isStill ? "High Res" : "HD 60fps",
     });
   }
+
+  // Standalone pieces come first in their curated editor order, followed by project-linked assets.
+  const realAssets: PortfolioAsset[] = [...standalonePortfolioAssets, ...projectLinkedAssets];
 
   // 7. Real Experience from Database Entity
   const realExperiences: PortfolioExperienceItem[] = (

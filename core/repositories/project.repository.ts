@@ -179,17 +179,37 @@ export class SupabaseProjectRepository implements IProjectRepository {
   }
 
   async reorderProjects(portfolioId: string, projectIdsInOrder: string[]): Promise<void> {
-    const updates = projectIdsInOrder.map((id, index) => ({
-      id,
-      portfolio_id: portfolioId,
-      display_order: index,
-      updated_at: new Date().toISOString(),
-    }));
+    if (projectIdsInOrder.length === 0) return;
 
-    const { error } = await (this.supabase as any)
-      .from("projects")
-      .upsert(updates);
+    const { error: rpcError } = await (this.supabase as any).rpc("reorder_portfolio_projects", {
+      p_portfolio_id: portfolioId,
+      p_project_ids: projectIdsInOrder,
+    });
 
-    if (error) throw new Error(`Failed to reorder projects: ${error.message}`);
+    if (!rpcError) return;
+
+    const missingRpc =
+      rpcError.code === "PGRST202" ||
+      rpcError.code === "42883" ||
+      /reorder_portfolio_projects/i.test(rpcError.message ?? "");
+
+    if (!missingRpc) {
+      throw new Error(`Failed to reorder projects: ${rpcError.message}`);
+    }
+
+    // Fallback when migration 20261218120000 hasn't been applied yet: update scoped rows directly.
+    const now = new Date().toISOString();
+    const results = await Promise.all(
+      projectIdsInOrder.map((id, index) =>
+        (this.supabase as any)
+          .from("projects")
+          .update({ display_order: index, updated_at: now })
+          .eq("id", id)
+          .eq("portfolio_id", portfolioId)
+      )
+    );
+
+    const firstError = results.find((r) => r.error)?.error;
+    if (firstError) throw new Error(`Failed to reorder projects: ${firstError.message}`);
   }
 }
