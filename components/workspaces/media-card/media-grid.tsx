@@ -99,12 +99,12 @@ export function useMasonryCell(): boolean {
  * One card's place in a MediaGrid (a list item). In masonry, `ratio` sets how many rows the
  * card spans; work it out with masonryRatio().
  */
-export function MediaGridItem({ ratio = 16 / 9, className = "", style, children, ...props }: MediaGridItemProps) {
+export function MediaGridItem({ ref, ratio = 16 / 9, className = "", style, children, ...props }: MediaGridItemProps) {
   const { isMasonry } = useContext(MediaGridContext);
 
   if (!isMasonry) {
     return (
-      <li className={`media-grid__cell min-w-0 ${className}`} style={style} {...props}>
+      <li ref={ref} className={`media-grid__cell min-w-0 ${className}`} style={style} {...props}>
         {children}
       </li>
     );
@@ -118,15 +118,22 @@ export function MediaGridItem({ ratio = 16 / 9, className = "", style, children,
   } as React.CSSProperties;
 
   return (
-    <li className={`media-grid__cell media-masonry__item ${className}`} style={cellStyle} {...props}>
+    <li ref={ref} className={`media-grid__cell media-masonry__item ${className}`} style={cellStyle} {...props}>
       <MasonryCellContext.Provider value={true}>{children}</MasonryCellContext.Provider>
     </li>
   );
 }
 
-/** Children that aren't MediaGridItems get one (default ratio), so every child is a list item. */
+MediaGridItem.isMediaGridItem = true;
+
+/** Children that aren't MediaGridItems (or wrappers marked with isMediaGridItem) get one, so every child is a list item. */
 function asGridItem(child: React.ReactNode): React.ReactNode {
-  if (React.isValidElement(child) && child.type === MediaGridItem) return child;
+  if (
+    React.isValidElement(child) &&
+    (child.type === MediaGridItem || (child.type as { isMediaGridItem?: boolean })?.isMediaGridItem)
+  ) {
+    return child;
+  }
   return <MediaGridItem key={React.isValidElement(child) ? child.key : undefined}>{child}</MediaGridItem>;
 }
 

@@ -59,6 +59,7 @@ export interface MediaGridProps extends React.HTMLAttributes<HTMLElement> {
 }
 
 export interface MediaGridItemProps extends React.LiHTMLAttributes<HTMLLIElement> {
+  ref?: React.Ref<HTMLLIElement>;
   /** Width ÷ height of the card, used in masonry only (see masonryRatio). */
   ratio?: number;
   children?: React.ReactNode;

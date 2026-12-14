@@ -6,3 +6,4 @@ export { permanentDeleteAssetAction } from "./permanent-delete-asset";
 export { listTrashAssetsAction, emptyTrashAction } from "./trash";
 export { updateAssetAction } from "./update-asset";
 export { setActiveVersionAction } from "./versions";
+export { reorderDeliveryAssetsAction } from "./reorder-assets";

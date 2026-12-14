@@ -131,4 +131,5 @@ export interface PortfolioItem {
   aspectRatio?: string;
   isFeatured?: boolean;
   projectAssets?: ProjectAsset[];
+  createdAt?: string;
 }

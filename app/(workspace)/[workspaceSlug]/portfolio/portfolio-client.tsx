@@ -16,6 +16,7 @@ import {
   deleteAssetAction,
   updateAssetAction,
   updatePortfolioAction,
+  reorderPortfolioItemsAction,
 } from "@/app/actions/portfolio";
 import {
   useWorkspacePortfolio,
@@ -24,8 +25,10 @@ import {
   applyRemoveProjectAsset,
   applyUpdatePortfolioItem,
   applyToggleFeaturedItem,
+  applyReorderPortfolioItems,
   deriveAvailableCoverAssets,
 } from "@/lib/swr";
+import { reorderSubsetInFullList } from "@/lib/media-order";
 import { EditAssetDialog, type EditableAssetItem } from "@/components/workspaces/edit-asset-dialog";
 import { useModals } from "@/components/modals";
 import { PortfolioHero } from "./_components/portfolio-hero";
@@ -96,6 +99,7 @@ export function PortfolioClient({
 
   const { setShowTrashModal } = useModals();
   const [isPending, startTransition] = useTransition();
+  const [isReordering, setIsReordering] = useState(false);
 
   const derivedAvailableAssets = React.useMemo(
     () => deriveAvailableCoverAssets(projects),
@@ -652,6 +656,44 @@ export function PortfolioClient({
     }
   };
 
+  const handleReorderItems = React.useCallback(
+    async (tab: "films" | "stills" | "projects", subsetOrderedIds: string[]) => {
+      if (!canEdit || subsetOrderedIds.length === 0) return;
+
+      const previousItems = projects;
+      const nextItems = reorderSubsetInFullList(previousItems, subsetOrderedIds);
+      const kind: "projects" | "assets" = tab === "projects" ? "projects" : "assets";
+      const kindIds = nextItems
+        .filter((item) => (kind === "projects" ? item.type === "project" : item.type !== "project"))
+        .map((item) => item.id);
+
+      setIsReordering(true);
+      mutate(
+        (curr) =>
+          curr
+            ? applyReorderPortfolioItems(curr, subsetOrderedIds)
+            : { items: nextItems, featuredIds },
+        { revalidate: false }
+      );
+
+      try {
+        const res = await reorderPortfolioItemsAction(portfolio.id, kind, kindIds);
+        if (!res.success) {
+          throw new Error(res.error || "Failed to save new portfolio order.");
+        }
+      } catch (err: any) {
+        mutate(
+          (curr) => (curr ? { ...curr, items: previousItems } : { items: previousItems, featuredIds }),
+          { revalidate: false }
+        );
+        toast.error(err?.message || "Failed to save portfolio order.");
+      } finally {
+        setIsReordering(false);
+      }
+    },
+    [canEdit, projects, featuredIds, mutate, portfolio.id]
+  );
+
   return (
     <TooltipProvider delay={150}>
       <div className="w-full space-y-6 animate-in fade-in duration-200">
@@ -710,6 +752,8 @@ export function PortfolioClient({
           onOpenTrash={() => setShowTrashModal(true)}
           heroAssetId={heroCover.assetId}
           onSetAsHero={canEdit ? handleSetAsHero : undefined}
+          onReorderItems={canEdit ? handleReorderItems : undefined}
+          isReordering={isReordering}
         />
 
       {/* 6. Universal Asset Lightbox Modal (Stills & Films) */}

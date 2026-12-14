@@ -15,6 +15,7 @@ import {
   updateAssetAction,
   updateDeliveryAppearanceAction,
   loadMoreDeliveryAssetsAction,
+  reorderDeliveryAssetsAction,
 } from "@/app/actions/deliveries";
 import { SiloDialog, type SiloDialogMode } from "@/components/silo/silo-dialog";
 import { ArchivedProject } from "@/components/silo/archived-project";
@@ -35,8 +36,10 @@ import {
   applyToggleApproval,
   applyApproveAll,
   applyUpdateAsset,
+  applyReorderDeliveryAssets,
   mutatePrefix,
 } from "@/lib/swr";
+import { reorderSubsetInFullList } from "@/lib/media-order";
 import { EditAssetDialog, type EditableAssetItem } from "@/components/workspaces/edit-asset-dialog";
 import { useModals } from "@/components/modals";
 import { DeleteConfirmDialog } from "@/components/workspaces/delete-confirm-dialog";
@@ -91,6 +94,7 @@ type GalleryOptimisticAction =
   | { type: "unapprove-all" }
   | { type: "toggle-approval"; id: string; isApproved: boolean }
   | { type: "delete"; id: string }
+  | { type: "reorder"; orderedIds: string[] }
   | {
       type: "update";
       item: { id: string; title: string; aspectRatio?: string; src?: string };
@@ -179,10 +183,11 @@ export function DeliveryDetailClient({
   // 2. Asset Editing State (Replaces isOpen + item duplication)
   const [editingAssetItem, setEditingAssetItem] = useState<EditableAssetItem | null>(null);
 
-  // 3. Ephemeral Uploading State
+  // 3. Ephemeral Uploading & Reordering State
   const [showUploader, setShowUploader] = useState(false);
   const [showAssetAddedBadge, setShowAssetAddedBadge] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<UploadProgressState | null>(null);
+  const [isReordering, setIsReordering] = useState(false);
 
   // 4. Initial Gallery Items Derivation from Server Props
   const initialItems: GalleryItem[] = useMemo(() => {
@@ -230,6 +235,7 @@ export function DeliveryDetailClient({
               resolveMediaUrl(activeVer?.rawFileUrl) ||
               (isPhoto ? undefined : "https://files.vidstack.io/sprite-fight/hls/stream.m3u8"),
             feedback: a.feedback || [],
+            createdAt: a.createdAt || activeVer?.createdAt,
           };
         })
       : [];
@@ -293,6 +299,8 @@ export function DeliveryDetailClient({
           );
         case "delete":
           return prev.filter((item) => item.id !== action.id);
+        case "reorder":
+          return reorderSubsetInFullList(prev, action.orderedIds);
         case "update":
           return prev.map((i) =>
             i.id === action.item.id
@@ -1220,6 +1228,51 @@ export function DeliveryDetailClient({
     }
   };
 
+  const handleReorderAssets = useCallback(
+    async (subsetOrderedIds: string[]) => {
+      if (!canEdit || subsetOrderedIds.length === 0) return;
+
+      const previousItems = loadedItems;
+      const nextItems = reorderSubsetInFullList(previousItems, subsetOrderedIds);
+      const nextIds = nextItems.map((i) => i.id);
+
+      setLoadedItems(nextItems);
+      setIsReordering(true);
+
+      startTransition(() => {
+        setOptimisticItems({ type: "reorder", orderedIds: nextIds });
+      });
+
+      mutate(
+        (curr) =>
+          curr
+            ? applyReorderDeliveryAssets(curr, nextIds)
+            : { items: nextItems, totalCount: totalAssetsCountState, hasMore },
+        { revalidate: false }
+      );
+
+      try {
+        const res = await reorderDeliveryAssetsAction(project.id, nextIds, workspace.slug);
+        if (!res.success) {
+          throw new Error(res.error || "Failed to save new asset order.");
+        }
+      } catch (err: any) {
+        setLoadedItems(previousItems);
+        mutate(
+          (curr) =>
+            curr
+              ? { ...curr, items: previousItems }
+              : { items: previousItems, totalCount: totalAssetsCountState, hasMore },
+          { revalidate: false }
+        );
+        toast.error(err?.message || "Failed to save asset order.");
+      } finally {
+        setIsReordering(false);
+      }
+    },
+    [canEdit, loadedItems, mutate, project.id, workspace.slug, totalAssetsCountState, hasMore, setOptimisticItems]
+  );
+
   // Its files aren't here: the gallery would look empty, and nothing on this page could be used.
   if (isInSilo(projectMeta)) {
     const siloMetadata = (project as any).siloMetadata as { bytes?: number; files?: number } | null | undefined;
@@ -1349,6 +1402,8 @@ export function DeliveryDetailClient({
           onDeleteAsset={canEdit ? handleDeleteAsset : undefined}
           onEditAsset={canEdit ? handleOpenEditAsset : undefined}
           onOpenTrash={() => setShowTrashModal(true)}
+          onReorderAssets={canEdit ? handleReorderAssets : undefined}
+          isReordering={isReordering}
         />
 
         {/* 6. Project Details Card */}

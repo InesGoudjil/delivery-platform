@@ -34,3 +34,11 @@ export const updateAssetOptionsSchema = z.object({
 });
 
 export type UpdateAssetOptionsInput = z.infer<typeof updateAssetOptionsSchema>;
+
+export const reorderDeliveryAssetsSchema = z.object({
+  deliveryId: z.string().trim().min(1, "Delivery ID is required"),
+  assetIds: z.array(z.string().trim().min(1)).min(1, "At least one asset ID is required").max(2000),
+  workspaceSlug: z.string().trim().optional(),
+});
+
+export type ReorderDeliveryAssetsInput = z.infer<typeof reorderDeliveryAssetsSchema>;

@@ -28,6 +28,13 @@
     contain-intrinsic-block-size: auto none;
   }
 
+  /* While drag-reordering or in Arrange mode, disable content-visibility skipping so
+     dnd-kit can measure every cell's real bounding rect accurately. */
+  .media-grid--arranging .media-grid__cell {
+    content-visibility: visible;
+    contain-intrinsic-block-size: auto none;
+  }
+
   .media-masonry {
     container: media-masonry / inline-size;
   }

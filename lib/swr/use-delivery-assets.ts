@@ -5,6 +5,7 @@ import { useServerSeededData } from "./server-data";
 import { getDeliveryAssetsAction } from "@/app/actions/deliveries";
 import type { GalleryItem } from "@/app/(workspace)/[workspaceSlug]/deliveries/[projectId]/_components/types";
 import { resolveMediaUrl } from "@/lib/media";
+import { reorderSubsetInFullList } from "@/lib/media-order";
 
 export interface DeliveryAssetsData {
   items: GalleryItem[];
@@ -174,6 +175,19 @@ export function applyUpdateAsset(
           }
         : item
     ),
+  };
+}
+
+/**
+ * Optimistically reorders delivery assets while keeping any items not in `orderedIds` in place.
+ */
+export function applyReorderDeliveryAssets(
+  current: DeliveryAssetsData,
+  orderedIds: string[]
+): DeliveryAssetsData {
+  return {
+    ...current,
+    items: reorderSubsetInFullList(current.items, orderedIds),
   };
 }
 

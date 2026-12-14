@@ -1,19 +1,28 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useMemo } from "react";
 import { toast } from "sonner";
-import { Check, Video, ImageIcon, Play, Trash2, Pencil, Download, Loader2, CheckCircle2, MessageSquare } from "lucide-react";
+import { Check, Trash2, Pencil, Download, Loader2, CheckCircle2, MessageSquare } from "lucide-react";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import {
   MediaCard,
-  MediaGrid,
   MediaBadge,
   VersionBadge,
-  PlayButtonOverlay,
-  ZoomButtonOverlay,
-  MediaGridItem,
+  SortableMediaGrid,
+  SortableMediaGridItem,
+  SortableDragHandle,
+  SortableOrderBadge,
+  SortableQuickMoveButtons,
+  MediaArrangeControls,
+  MediaArrangeBanner,
   masonryRatio,
 } from "@/components/workspaces/media-card";
+import {
+  moveIdToIndex,
+  sortItemsByPreset,
+  type MediaSortOption,
+  type MediaSortPreset,
+} from "@/lib/media-order";
 import { getDownloadFilename, triggerDirectDownload } from "@/lib/download";
 import {
   Card,
@@ -52,7 +61,19 @@ interface DeliveryAssetsGalleryProps {
   onDeleteAsset?: (item: GalleryItem) => Promise<void> | void;
   onEditAsset?: (item: GalleryItem) => void;
   onOpenTrash?: () => void;
+  onReorderAssets?: (orderedIds: string[]) => Promise<void> | void;
+  isReordering?: boolean;
 }
+
+const DELIVERY_SORT_OPTIONS: MediaSortOption[] = [
+  { id: "title-asc", label: "Title (A–Z)" },
+  { id: "title-desc", label: "Title (Z–A)" },
+  { id: "newest", label: "Newest first" },
+  { id: "oldest", label: "Oldest first" },
+  { id: "approved-first", label: "Approved first" },
+  { id: "videos-first", label: "Videos first" },
+  { id: "photos-first", label: "Photos first" },
+];
 
 export function DeliveryAssetsGallery({
   items,
@@ -69,8 +90,11 @@ export function DeliveryAssetsGallery({
   onDeleteAsset,
   onEditAsset,
   onOpenTrash,
+  onReorderAssets,
+  isReordering = false,
 }: DeliveryAssetsGalleryProps) {
   const [filterTab, setFilterTab] = useState<"ALL" | "VIDEOS" | "PHOTOS">("ALL");
+  const [isArrangeMode, setIsArrangeMode] = useState(false);
   const [itemToDelete, setItemToDelete] = useState<GalleryItem | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
@@ -79,6 +103,50 @@ export function DeliveryAssetsGallery({
     if (filterTab === "PHOTOS") return item.type === "photo";
     return true;
   });
+
+  const filteredItemIds = useMemo(() => filteredItems.map((i) => i.id), [filteredItems]);
+  const itemsById = useMemo(() => new Map(filteredItems.map((i) => [i.id, i])), [filteredItems]);
+  const canArrange = Boolean(onReorderAssets) && filteredItems.length > 1;
+
+  const sortOptions = useMemo(
+    () =>
+      filterTab === "ALL"
+        ? DELIVERY_SORT_OPTIONS
+        : DELIVERY_SORT_OPTIONS.filter((o) => o.id !== "videos-first" && o.id !== "photos-first"),
+    [filterTab]
+  );
+
+  const handleApplySort = useCallback(
+    (preset: MediaSortPreset) => {
+      if (!onReorderAssets) return;
+      const sorted = sortItemsByPreset(filteredItems, preset, {
+        getTitle: (item) => item.title || "",
+        getCreatedAt: (item) => item.createdAt || item.versions?.[0]?.createdAt,
+        isApproved: (item) => item.status === "approved",
+        isVideo: (item) => item.type === "video",
+      });
+      onReorderAssets(sorted.map((i) => i.id));
+      const label = DELIVERY_SORT_OPTIONS.find((o) => o.id === preset)?.label ?? "custom order";
+      toast.success(`Sorted by ${label}`);
+    },
+    [filteredItems, onReorderAssets]
+  );
+
+  const handleMoveToFront = useCallback(
+    (id: string) => {
+      if (!onReorderAssets) return;
+      onReorderAssets(moveIdToIndex(filteredItemIds, id, 0));
+    },
+    [filteredItemIds, onReorderAssets]
+  );
+
+  const handleMoveToEnd = useCallback(
+    (id: string) => {
+      if (!onReorderAssets) return;
+      onReorderAssets(moveIdToIndex(filteredItemIds, id, filteredItemIds.length - 1));
+    },
+    [filteredItemIds, onReorderAssets]
+  );
 
   const handleInfiniteLoadMore = useCallback(() => {
     if (isLoadingMore || !hasMore || !onLoadMore) return;
@@ -111,7 +179,7 @@ export function DeliveryAssetsGallery({
           </TypographyH2>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           {/* Filter Tabs */}
           <div className="flex items-center gap-1.5 bg-card/60 p-1 rounded-full border border-border/40 backdrop-blur-md">
             {(["ALL", "VIDEOS", "PHOTOS"] as const).map((tab) => (
@@ -131,6 +199,17 @@ export function DeliveryAssetsGallery({
               </Button>
             ))}
           </div>
+
+          {/* Arrange & Quick Sort Controls */}
+          <MediaArrangeControls
+            canArrange={canArrange}
+            isArrangeMode={isArrangeMode}
+            onToggleArrangeMode={() => setIsArrangeMode((prev) => !prev)}
+            sortOptions={sortOptions}
+            onApplySort={handleApplySort}
+            isSaving={isReordering}
+            variant="delivery"
+          />
 
           {/* Trash Bin Trigger Button */}
           {onOpenTrash && (
@@ -160,9 +239,55 @@ export function DeliveryAssetsGallery({
         </div>
       </div>
 
+      <MediaArrangeBanner
+        isArrangeMode={canArrange && isArrangeMode}
+        isSaving={isReordering}
+        hasMore={hasMore}
+        itemCount={filteredItems.length}
+      />
+
       {/* Masonry / Responsive Asset Grid */}
-      <MediaGrid isMasonry={isMasonry} cardSize={cardSize}>
-        {filteredItems.map((item) => {
+      <SortableMediaGrid
+        itemIds={filteredItemIds}
+        enabled={canArrange}
+        isArrangeMode={canArrange && isArrangeMode}
+        onReorder={(ids) => onReorderAssets?.(ids)}
+        isMasonry={isMasonry}
+        cardSize={cardSize}
+        renderDragOverlay={(activeId) => {
+          const activeItem = itemsById.get(activeId);
+          if (!activeItem) return null;
+          const overlayRatio = isMasonry
+            ? masonryRatio({ aspectRatio: activeItem.aspectRatio, type: activeItem.type })
+            : aspectRatioSetting === "16:9"
+            ? 16 / 9
+            : aspectRatioSetting === "1:1"
+            ? 1
+            : aspectRatioSetting === "9:16"
+            ? 9 / 16
+            : 16 / 9;
+          return (
+            <MediaCard
+              title={activeItem.title}
+              showInfo={showCardInfo}
+              showTitle={showCardInfo}
+              showSubtitle={false}
+              src={activeItem.src}
+              type={activeItem.type}
+              aspectRatio={activeItem.aspectRatio}
+              numericRatio={overlayRatio}
+              isMasonry={false}
+              thumbnailScale={thumbnailScale}
+              textAlign="center"
+              footerMode="overlay"
+              tiltIntensity={0}
+              glareIntensity={0}
+              topLeft={<MediaBadge type={activeItem.type} />}
+            />
+          );
+        }}
+      >
+        {filteredItems.map((item, idx) => {
           const numericRatio =
             isMasonry
               ? undefined
@@ -174,21 +299,20 @@ export function DeliveryAssetsGallery({
               ? 9 / 16
               : 16 / 9;
 
-          const aspectLabel =
-            typeof item.aspectRatio === "object" && item.aspectRatio !== null
-              ? (item.aspectRatio as any)?.shortLabel ||
-                (item.aspectRatio as any)?.id ||
-                (item.aspectRatio as any)?.cssRatio ||
-                "16:9"
-              : item.aspectRatio || "16:9";
           const unseen = unseenCount?.(item) ?? 0;
+          const activeArrange = canArrange && isArrangeMode;
 
           return (
-            <MediaGridItem key={item.id} ratio={masonryRatio({ aspectRatio: item.aspectRatio, type: item.type })}>
+            <SortableMediaGridItem
+              key={item.id}
+              id={item.id}
+              ratio={masonryRatio({ aspectRatio: item.aspectRatio, type: item.type })}
+            >
               <MediaCard
                 title={item.title}
-                // subtitle={`Aspect: ${aspectLabel}`}
-                className={item.type === "video" ? "max-sm:rounded-none" : ""}
+                className={`${item.type === "video" ? "max-sm:rounded-none" : ""} ${
+                  activeArrange ? "ring-1 ring-primary/30 hover:border-primary/60" : ""
+                }`.trim()}
                 containerClassName={item.type === "video" ? "max-sm:rounded-none" : ""}
                 showInfo={showCardInfo}
                 showTitle={showCardInfo}
@@ -199,7 +323,7 @@ export function DeliveryAssetsGallery({
                 numericRatio={numericRatio}
                 isMasonry={isMasonry}
                 thumbnailScale={thumbnailScale}
-                onClick={() => onSelectItem(item)}
+                onClick={activeArrange ? undefined : () => onSelectItem(item)}
                 textAlign="center"
                 footerMode="overlay"
                 watermarkMedia={
@@ -207,42 +331,54 @@ export function DeliveryAssetsGallery({
                     ? { enabled: true, text: "WATERMARK ACTIVE", opacity: 0.16 }
                     : undefined
                 }
-                tiltIntensity={3}
-                glareIntensity={0.1}
+                tiltIntensity={activeArrange ? 0 : 3}
+                glareIntensity={activeArrange ? 0 : 0.1}
                 topLeft={
-                  <>
-                    {unseen > 0 && onOpenUnseen && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onOpenUnseen(item);
-                        }}
-                        aria-label={`${unseen} new, open client ${unseen === 1 ? "note" : "notes"} on ${item.title}`}
-                        className="relative inline-flex h-7 items-center gap-1.5 rounded-full bg-white px-2.5 text-xs font-bold text-zinc-950 shadow-md ring-1 ring-black/20 cursor-pointer transition-transform duration-100 active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100 after:absolute after:-inset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-                      >
-                        <MessageSquare className="size-3.5" />
-                        {unseen > 99 ? "99+" : unseen} new
-                      </button>
-                    )}
-                    <MediaBadge type={item.type} />
-                    <VersionBadge
-                      versionNumber={item.versionNumber || 1}
-                      totalVersions={item.totalVersions}
-                    />
-                    {item.status === "approved" && (
-                      <Badge
-                        variant="sage"
-                        className="bg-emerald-500/80 border-emerald-400/50 text-black hover:text-black opacity-100"
-                        // className="text-[9px] bg-green-950 px-1.5 py-0.5 font-bold uppercase rounded-md shadow-md border-none"
-                      >
-                              <Check className="size-3.5 stroke-[2.5]" color="white"/>
-                      </Badge>
-                    )}
-                  </>
+                  activeArrange ? (
+                    <SortableOrderBadge index={idx} />
+                  ) : (
+                    <>
+                      <SortableDragHandle label={`Drag to reorder ${item.title}`} />
+                      {unseen > 0 && onOpenUnseen && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenUnseen(item);
+                          }}
+                          aria-label={`${unseen} new, open client ${unseen === 1 ? "note" : "notes"} on ${item.title}`}
+                          className="relative inline-flex h-7 items-center gap-1.5 rounded-full bg-white px-2.5 text-xs font-bold text-zinc-950 shadow-md ring-1 ring-black/20 cursor-pointer transition-transform duration-100 active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100 after:absolute after:-inset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                        >
+                          <MessageSquare className="size-3.5" />
+                          {unseen > 99 ? "99+" : unseen} new
+                        </button>
+                      )}
+                      <MediaBadge type={item.type} />
+                      <VersionBadge
+                        versionNumber={item.versionNumber || 1}
+                        totalVersions={item.totalVersions}
+                      />
+                      {item.status === "approved" && (
+                        <Badge
+                          variant="sage"
+                          className="bg-emerald-500/80 border-emerald-400/50 text-black hover:text-black opacity-100"
+                        >
+                          <Check className="size-3.5 stroke-[2.5]" color="white" />
+                        </Badge>
+                      )}
+                    </>
+                  )
                 }
                 topRight={
-                  <>
+                  activeArrange ? (
+                    <SortableQuickMoveButtons
+                      index={idx}
+                      total={filteredItems.length}
+                      onMoveToFront={() => handleMoveToFront(item.id)}
+                      onMoveToEnd={() => handleMoveToEnd(item.id)}
+                    />
+                  ) : (
+                    <>
                     {onToggleApproval && (
                       <Tooltip>
                         <TooltipTrigger
@@ -352,7 +488,8 @@ export function DeliveryAssetsGallery({
                         <TooltipContent>Move asset to trash</TooltipContent>
                       </Tooltip>
                     )}
-                  </>
+                    </>
+                  )
                 }
                 // centerAction={item.type === "video" ? <PlayButtonOverlay /> : <ZoomButtonOverlay />}
                 bottomRight={
@@ -366,10 +503,10 @@ export function DeliveryAssetsGallery({
                   ) : undefined
                 }
               />
-            </MediaGridItem>
+            </SortableMediaGridItem>
           );
         })}
-      </MediaGrid>
+      </SortableMediaGrid>
 
       {/* Empty Filter State */}
       {filteredItems.length === 0 && (

@@ -94,6 +94,13 @@ export class AssetService {
     return this.assetRepo.toggleApproval(assetId, isApproved);
   }
 
+  async reorderAssets(
+    scope: { workspaceId: string; deliveryId: string | null },
+    orderedIds: string[]
+  ): Promise<void> {
+    return this.assetRepo.reorderAssets(scope, orderedIds);
+  }
+
   async getVersionById(versionId: string): Promise<AssetVersion | null> {
     return this.assetVersionRepo.findById(versionId);
   }
