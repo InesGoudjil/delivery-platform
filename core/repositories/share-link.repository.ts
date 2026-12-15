@@ -239,6 +239,44 @@ export class SupabaseShareLinkRepository {
     if (error) throw new Error(`Error deleting share link: ${error.message}`);
   }
 
+  /** Soft-deletes several non-primary links of one workspace. Returns how many changed. */
+  async softDeleteMany(
+    workspaceId: string,
+    links: Array<{ id: string; revokedAt: string | null }>
+  ): Promise<number> {
+    if (links.length === 0) return 0;
+    const now = new Date().toISOString();
+    const alreadyRevoked = links.filter((link) => link.revokedAt !== null).map((link) => link.id);
+    const unrevoked = links.filter((link) => link.revokedAt === null).map((link) => link.id);
+    let deleted = 0;
+
+    if (alreadyRevoked.length > 0) {
+      const { data, error } = await this.db
+        .from("share_links")
+        .update({ deleted_at: now, updated_at: now })
+        .eq("workspace_id", workspaceId)
+        .eq("is_primary", false)
+        .in("id", alreadyRevoked)
+        .select("id");
+      if (error) throw new Error(`Error deleting share links: ${error.message}`);
+      deleted += (data ?? []).length;
+    }
+
+    if (unrevoked.length > 0) {
+      const { data, error } = await this.db
+        .from("share_links")
+        .update({ deleted_at: now, revoked_at: now, updated_at: now })
+        .eq("workspace_id", workspaceId)
+        .eq("is_primary", false)
+        .in("id", unrevoked)
+        .select("id");
+      if (error) throw new Error(`Error deleting share links: ${error.message}`);
+      deleted += (data ?? []).length;
+    }
+
+    return deleted;
+  }
+
   /** Makes the link its delivery's primary link, in one transaction (set_primary_share_link). */
   async setPrimary(linkId: string): Promise<void> {
     const { error } = await this.db.rpc("set_primary_share_link", { p_link_id: linkId });

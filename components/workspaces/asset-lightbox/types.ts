@@ -111,6 +111,8 @@ export interface AssetLightboxModalProps {
   // Management Actions
   onDeleteAsset?: (item: any) => Promise<void> | void;
   onEditAsset?: (item: any) => void;
+  canDeleteVersion?: boolean;
+  onVersionDeleted?: (assetId: string, deletedVersionId: string, activeVersionId: string) => void;
   authorName?: string;
   triggerToast?: (msg: string) => void;
 

@@ -8,6 +8,7 @@ import {
   emptyTrashAction as rawEmptyTrash,
   updateAssetAction as rawUpdateAsset,
   setActiveVersionAction as rawSetActiveVersion,
+  deleteAssetVersionAction as rawDeleteAssetVersion,
   reorderDeliveryAssetsAction as rawReorderDeliveryAssets,
   type DeleteAssetOptions,
   type UpdateAssetInput,
@@ -57,6 +58,14 @@ export async function setActiveVersionAction(
   options?: { deliveryId?: string; workspaceSlug?: string }
 ) {
   return rawSetActiveVersion(assetId, versionId, options);
+}
+
+export async function deleteAssetVersionAction(
+  assetId: string,
+  versionId: string,
+  options?: { deliveryId?: string; workspaceSlug?: string }
+) {
+  return rawDeleteAssetVersion(assetId, versionId, options);
 }
 
 export async function reorderDeliveryAssetsAction(

@@ -84,6 +84,7 @@ beforeEach(() => {
       update: vi.fn(async (link: ShareLink, patch: any) => ({ ...link, ...patch })),
       listForWorkspace: vi.fn(async () => [stored]),
       updateMany: vi.fn(async (_ws: string, links: ShareLink[]) => links.length),
+      removeMany: vi.fn(async (_ws: string, links: ShareLink[]) => links.filter((l) => !l.isPrimary).length),
     },
     subscription: {
       getShareLinksPerDeliveryLimit: vi.fn(async () => plan.linksPerDelivery),
@@ -188,12 +189,21 @@ describe("bulkUpdateShareLinksAction", () => {
     expect(days).toBeGreaterThan(29.9);
     expect(days).toBeLessThanOrEqual(30);
   });
+  it("deletes non-primary links in bulk", async () => {
+    const primary = makeLink({ id: "c0000000-0000-4000-8000-0000000000a2", isPrimary: true });
+    services.shareLink.listForWorkspace.mockResolvedValue([stored, primary]);
+
+    const result = await bulkUpdateShareLinksAction("studio-a", { linkIds: [stored.id, primary.id], action: "delete" });
+    expect(result).toEqual({ success: true, changed: 1 });
+    expect(services.shareLink.removeMany).toHaveBeenCalledWith(WS, [stored, primary]);
+  });
 });
 
 describe("ShareLinkService rules", () => {
   const repo = () => ({
     update: vi.fn(async (_id: string, patch: any) => ({ ...makeLink(), ...patch })),
     softDelete: vi.fn(async () => undefined),
+    softDeleteMany: vi.fn(async (_ws: string, links: Array<{ id: string; revokedAt: string | null }>) => links.length),
     setPrimary: vi.fn(async () => undefined),
     updateMany: vi.fn(async (_ws: string, ids: string[]) => ids.length),
   });
@@ -202,13 +212,17 @@ describe("ShareLinkService rules", () => {
     const writer = repo();
     const service = new ShareLinkService(repo() as any, writer as any);
     const primary = makeLink({ isPrimary: true });
+    const secondary = makeLink({ id: "c0000000-0000-4000-8000-0000000000a2" });
     expect(() => service.revoke(primary)).toThrow(PRIMARY_LINK_REFUSAL);
     await expect(service.remove(primary)).rejects.toThrow(PRIMARY_LINK_REFUSAL);
     expect(() => service.update(primary, { revokedAt: now })).toThrow(PRIMARY_LINK_REFUSAL);
     expect(writer.update).not.toHaveBeenCalled();
 
-    await service.updateMany(WS, [primary, makeLink({ id: "c0000000-0000-4000-8000-0000000000a2" })], { revokedAt: now });
-    expect(writer.updateMany).toHaveBeenCalledWith(WS, ["c0000000-0000-4000-8000-0000000000a2"], { revokedAt: now });
+    await service.updateMany(WS, [primary, secondary], { revokedAt: now });
+    expect(writer.updateMany).toHaveBeenCalledWith(WS, [secondary.id], { revokedAt: now });
+
+    await service.removeMany(WS, [primary, secondary]);
+    expect(writer.softDeleteMany).toHaveBeenCalledWith(WS, [{ id: secondary.id, revokedAt: null }]);
   });
 
   it("deletes a link softly: the row stays, marked deleted", async () => {

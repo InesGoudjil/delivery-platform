@@ -358,12 +358,12 @@ export async function listShareLinkActivityAction(
 }
 
 /**
- * The Links page's bulk actions, on links of one workspace: turn off (not main links), extend by
- * 7 days (within what the plan allows; links that never expire stay that way) or downloads off.
+ * The Links page's bulk actions, on links of one workspace: turn off or delete (not main links),
+ * extend by 7 days (within what the plan allows; links that never expire stay that way) or downloads off.
  */
 export async function bulkUpdateShareLinksAction(
   workspaceSlug: string,
-  input: { linkIds: string[]; action: "revoke" | "extend" | "downloads_off" }
+  input: { linkIds: string[]; action: "revoke" | "extend" | "downloads_off" | "delete" }
 ): Promise<{ success: true; changed: number } | Failure> {
   try {
     const validated = safeValidate(shareLinkBulkActionSchema, input);
@@ -387,6 +387,8 @@ export async function bulkUpdateShareLinksAction(
       changed = await services.shareLink.updateMany(workspace.id, links.filter((link) => link.canDownload), {
         canDownload: false,
       });
+    } else if (action === "delete") {
+      changed = await services.shareLink.removeMany(workspace.id, links);
     } else {
       const now = Date.now();
       const extended = await services.subscription.isExtendedLinkExpiryAllowed(workspace.id);

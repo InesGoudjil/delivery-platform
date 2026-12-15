@@ -7,6 +7,7 @@ import {
   emptyTrashAction,
   updateAssetAction,
   setActiveVersionAction,
+  deleteAssetVersionAction,
 } from "@/app/actions/assets";
 import { deleteDeliveryAction } from "@/app/actions/deliveries";
 import * as guards from "@/core/security/guards";
@@ -322,6 +323,75 @@ describe("app/actions/assets", () => {
       expect(result.success).toBe(false);
       expect(mockServices.asset.detachAllFromDelivery).not.toHaveBeenCalled();
       expect(mockServices.delivery.deleteDelivery).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("deleteAssetVersionAction", () => {
+    const v1 = {
+      id: "ver_1",
+      assetId: "asset_123",
+      versionNumber: 1,
+      rawFileUrl: "private/workspaces/ws_test/v1.mp4",
+      thumbnailUrl: "private/workspaces/ws_test/thumb-v1.jpg",
+      isActiveVersion: false,
+    };
+    const v2 = {
+      id: "ver_2",
+      assetId: "asset_123",
+      versionNumber: 2,
+      rawFileUrl: "private/workspaces/ws_test/v2.mp4",
+      thumbnailUrl: "private/workspaces/ws_test/thumb-v2.jpg",
+      isActiveVersion: true,
+    };
+
+    beforeEach(() => {
+      mockServices.asset.deleteVersion = vi.fn().mockResolvedValue(undefined);
+      mockServices.upload = { deleteStoredFiles: vi.fn().mockResolvedValue({ deleted: 1, skipped: 0 }) };
+    });
+
+    it("deletes active v2, promotes v1 to active, and cleans up only v2's stored files", async () => {
+      mockServices.asset.listVersions.mockResolvedValue([v2, v1]);
+
+      const result = await deleteAssetVersionAction("asset_123", "ver_2", { workspaceSlug: "ws-test" });
+
+      expect(result).toEqual({ success: true, deletedVersionId: "ver_2", activeVersionId: "ver_1" });
+      expect(mockServices.asset.deleteVersion).toHaveBeenCalledWith("ver_2");
+      expect(mockServices.asset.setActiveVersion).toHaveBeenCalledWith("asset_123", "ver_1");
+      expect(mockServices.upload.deleteStoredFiles).toHaveBeenCalledWith(mockAsset, [v2]);
+    });
+
+    it("deletes an inactive version without changing the active version", async () => {
+      mockServices.asset.listVersions.mockResolvedValue([v2, v1]);
+
+      const result = await deleteAssetVersionAction("asset_123", "ver_1", { workspaceSlug: "ws-test" });
+
+      expect(result).toEqual({ success: true, deletedVersionId: "ver_1", activeVersionId: "ver_2" });
+      expect(mockServices.asset.deleteVersion).toHaveBeenCalledWith("ver_1");
+      expect(mockServices.asset.setActiveVersion).not.toHaveBeenCalled();
+      expect(mockServices.upload.deleteStoredFiles).toHaveBeenCalledWith(mockAsset, [v1]);
+    });
+
+    it("refuses to delete the only remaining version of an asset", async () => {
+      mockServices.asset.listVersions.mockResolvedValue([v1]);
+
+      const result = await deleteAssetVersionAction("asset_123", "ver_1");
+
+      expect(result.success).toBe(false);
+      expect(mockServices.asset.deleteVersion).not.toHaveBeenCalled();
+      expect(mockServices.upload.deleteStoredFiles).not.toHaveBeenCalled();
+    });
+
+    it("touches no stored files when the database refuses deletion", async () => {
+      mockServices.asset.listVersions.mockResolvedValue([v2, v1]);
+      mockServices.asset.deleteVersion.mockRejectedValue(
+        new Error("Asset version could not be deleted (not found or insufficient permissions).")
+      );
+
+      const result = await deleteAssetVersionAction("asset_123", "ver_2");
+
+      expect(result.success).toBe(false);
+      expect(mockServices.asset.setActiveVersion).not.toHaveBeenCalled();
+      expect(mockServices.upload.deleteStoredFiles).not.toHaveBeenCalled();
     });
   });
 });
