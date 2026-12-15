@@ -734,12 +734,16 @@ export class SupabaseAssetVersionRepository implements IAssetVersionRepository {
   }
 
   async delete(id: string): Promise<void> {
-    const { error } = await (this.supabase as any)
+    const { data, error } = await (this.supabase as any)
       .from("asset_versions")
       .delete()
-      .eq("id", id);
+      .eq("id", id)
+      .select("id");
 
     if (error) throw new Error(`Error deleting asset version: ${error.message}`);
+    if (!data || data.length === 0) {
+      throw new Error("Asset version could not be deleted (not found or insufficient permissions).");
+    }
   }
 
   async deleteUnconfirmed(id: string, state: "pending" | "failed"): Promise<boolean> {

@@ -13,7 +13,7 @@ import { DeleteConfirmDialog } from "@/components/workspaces/delete-confirm-dial
 import type { CutReviewPlayerRef } from "@/components/video/cut-review-player";
 import { isImageSource } from "@/components/video/media-source";
 import { directUploadMediaFile, formatBytes, isUploadCancelled } from "@/components/workspaces/video-uploader";
-import { setActiveVersionAction } from "@/app/actions/deliveries";
+import { setActiveVersionAction, deleteAssetVersionAction } from "@/app/actions/deliveries";
 import { formatTimecode } from "@/lib/timecode";
 import { resolveMediaUrl, resolveThumbnailUrl } from "@/lib/media";
 import { parseAspectRatio, type ParsedAspectRatio } from "@/lib/media-ratios";
@@ -65,6 +65,8 @@ export function AssetLightboxModal({
   onNotesSeen,
   onDeleteAsset,
   onEditAsset,
+  canDeleteVersion = false,
+  onVersionDeleted,
   authorName = "Filmmaker",
   triggerToast = (msg: string) => toast(msg),
   watermarkMedia = false,
@@ -101,6 +103,8 @@ export function AssetLightboxModal({
   // Delete Confirm State
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isDeletingAsset, setIsDeletingAsset] = useState(false);
+  const [versionToDelete, setVersionToDelete] = useState<{ id: string; versionNumber: number } | null>(null);
+  const [isDeletingVersion, setIsDeletingVersion] = useState(false);
 
   // Sync selectedVersionId when activeItem changes
   useEffect(() => {
@@ -613,6 +617,32 @@ export function AssetLightboxModal({
     }
   };
 
+  const handleConfirmDeleteVersion = async () => {
+    if (!activeItem || !versionToDelete || !projectId) return;
+    setIsDeletingVersion(true);
+    try {
+      const res = await deleteAssetVersionAction(String(activeItem.id), versionToDelete.id, {
+        deliveryId: projectId,
+        workspaceSlug,
+      });
+      if (res.success === false) {
+        toast.error(res.error || "Failed to delete version");
+      } else {
+        triggerToast(`V${versionToDelete.versionNumber} deleted`);
+        setSelectedVersionId(res.activeVersionId);
+        setActiveCommentId(null);
+        setCurrentCutTime(0);
+        setCurrentCutTimecode("00:00:00");
+        onVersionDeleted?.(String(activeItem.id), res.deletedVersionId, res.activeVersionId);
+        setVersionToDelete(null);
+      }
+    } catch (err: any) {
+      toast.error(err.message || "Failed to delete version");
+    } finally {
+      setIsDeletingVersion(false);
+    }
+  };
+
   const handleDownload = () => {
     if (onDownload) {
       onDownload(activeItem, currentVersion);
@@ -749,6 +779,9 @@ export function AssetLightboxModal({
               seenNoteIds={seenNoteIds}
               canMakeActive={Boolean(workspaceId && projectId)}
               onMakeVersionActive={handleMakeVersionActive}
+              canDeleteVersion={Boolean(canDeleteVersion && workspaceId && projectId)}
+              onDeleteVersion={(verId, verNum) => setVersionToDelete({ id: verId, versionNumber: verNum })}
+              isDeletingVersion={isDeletingVersion}
               canUploadVersion={Boolean(workspaceId && projectId)}
               showUploadZone={showUploadZone}
               onToggleUploadZone={() => setShowUploadZone((prev) => !prev)}
@@ -917,6 +950,18 @@ export function AssetLightboxModal({
             setIsDeletingAsset(false);
           }
         }}
+      />
+
+      <DeleteConfirmDialog
+        isOpen={Boolean(versionToDelete)}
+        onOpenChange={(open) => {
+          if (!open) setVersionToDelete(null);
+        }}
+        title={versionToDelete ? `Delete V${versionToDelete.versionNumber}` : "Delete Version"}
+        itemName={versionToDelete ? `${activeItem.title} — V${versionToDelete.versionNumber}` : undefined}
+        description="Are you sure you want to permanently delete this version? Its media file and feedback notes will be removed, while your other versions stay intact."
+        isDeleting={isDeletingVersion}
+        onConfirm={handleConfirmDeleteVersion}
       />
     </UniversalDialogRoot>
   );

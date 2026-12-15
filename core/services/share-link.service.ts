@@ -135,6 +135,15 @@ export class ShareLinkService {
     );
   }
 
+  /** Soft-deletes several of a workspace's links at once (the Links page's bulk action). Primary links can't be deleted. */
+  removeMany(workspaceId: string, links: ShareLink[]): Promise<number> {
+    const targets = links.filter((link) => !link.isPrimary);
+    return this.writer.softDeleteMany(
+      workspaceId,
+      targets.map((link) => ({ id: link.id, revokedAt: link.revokedAt }))
+    );
+  }
+
   recordEvent(
     link: ShareLink,
     kind: ShareLinkEventKind,

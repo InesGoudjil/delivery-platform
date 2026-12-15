@@ -566,7 +566,16 @@ export function ShareLinksDialog({
                                     <Power className="size-3.5" /> Turn off
                                   </DropdownMenuItem>
                                 ))}
-                              {!link.isPrimary && (
+                              {link.isPrimary ? (
+                                <DropdownMenuItem
+                                  disabled
+                                  title="Make another link the main one first to turn off or delete this link."
+                                  className="text-[11px] gap-2 text-muted-foreground opacity-70"
+                                >
+                                  <Trash2 className="size-3.5 shrink-0" />
+                                  <span>Main link can&apos;t be deleted</span>
+                                </DropdownMenuItem>
+                              ) : (
                                 <DropdownMenuItem
                                   onClick={() => {
                                     if (!window.confirm(`Delete "${link.label}"? Its URL stops working and it's removed from your links. Comments made through it stay.`)) return;

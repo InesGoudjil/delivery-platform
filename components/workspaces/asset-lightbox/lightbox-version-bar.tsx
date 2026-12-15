@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Star, Plus, Pencil } from "lucide-react";
+import { Star, Plus, Pencil, Trash2 } from "lucide-react";
 import { unseenIds } from "@/lib/feedback/new-notes";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
@@ -15,6 +15,9 @@ export interface LightboxVersionBarProps {
   seenNoteIds?: ReadonlySet<string>;
   canMakeActive?: boolean;
   onMakeVersionActive?: (versionId: string, versionNumber: number) => void;
+  canDeleteVersion?: boolean;
+  onDeleteVersion?: (versionId: string, versionNumber: number) => void;
+  isDeletingVersion?: boolean;
   canUploadVersion?: boolean;
   showUploadZone?: boolean;
   onToggleUploadZone?: () => void;
@@ -31,6 +34,9 @@ export function LightboxVersionBar({
   seenNoteIds,
   canMakeActive = false,
   onMakeVersionActive,
+  canDeleteVersion = false,
+  onDeleteVersion,
+  isDeletingVersion = false,
   canUploadVersion = false,
   showUploadZone = false,
   onToggleUploadZone,
@@ -165,24 +171,47 @@ export function LightboxVersionBar({
               )}
             </div>
 
-            {onEditAsset && (
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-xs"
-                      onClick={onEditAsset}
-                      className="size-7 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 flex items-center justify-center cursor-pointer transition-colors p-0"
-                    >
-                      <Pencil className="size-4" />
-                    </Button>
-                  }
-                />
-                <TooltipContent>Edit deliverable details</TooltipContent>
-              </Tooltip>
-            )}
+            <div className="flex items-center gap-1">
+              {canDeleteVersion && onDeleteVersion && currentVer && versions.length > 1 && (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        disabled={isDeletingVersion}
+                        onClick={() => onDeleteVersion(currentVer.id, currentVer.versionNumber)}
+                        aria-label={`Delete V${currentVer.versionNumber}`}
+                        className="size-7 rounded-lg text-zinc-400 hover:text-red-400 hover:bg-red-500/10 flex items-center justify-center cursor-pointer transition-colors p-0"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </Button>
+                    }
+                  />
+                  <TooltipContent>Delete V{currentVer.versionNumber}</TooltipContent>
+                </Tooltip>
+              )}
+
+              {onEditAsset && (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        onClick={onEditAsset}
+                        className="size-7 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 flex items-center justify-center cursor-pointer transition-colors p-0"
+                      >
+                        <Pencil className="size-4" />
+                      </Button>
+                    }
+                  />
+                  <TooltipContent>Edit deliverable details</TooltipContent>
+                </Tooltip>
+              )}
+            </div>
           </div>
         </div>
       )}

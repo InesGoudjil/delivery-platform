@@ -41,5 +41,6 @@ export {
   emptyTrashAction,
   updateAssetAction,
   setActiveVersionAction,
+  deleteAssetVersionAction,
   reorderDeliveryAssetsAction,
 } from "./delegates";

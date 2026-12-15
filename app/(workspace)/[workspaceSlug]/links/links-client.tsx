@@ -3,12 +3,13 @@
 import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, Copy, Download, Lock, MessageCircle, Search, ThumbsUp } from "lucide-react";
+import { Check, Copy, Download, Lock, MessageCircle, Search, ThumbsUp, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { TypographyH1, TypographyMuted, TypographySpan } from "@/components/ui/typography";
-import { bulkUpdateShareLinksAction } from "@/app/actions/share-links";
+import { bulkUpdateShareLinksAction, deleteShareLinkAction } from "@/app/actions/share-links";
 import { copyToClipboard } from "@/lib/clipboard";
 import { expiryLabel, expiresSoon, shareLinkUrl, timeAgo } from "@/lib/share-links/format";
 import type { WorkspaceShareLinkView } from "@/lib/share-links/view";
@@ -100,10 +101,18 @@ export function LinksClient({
       return next;
     });
 
-  const bulk = (action: "revoke" | "extend" | "downloads_off") => {
+  const bulk = (action: "revoke" | "extend" | "downloads_off" | "delete") => {
     const linkIds = [...selected];
     if (linkIds.length === 0) return;
     if (action === "revoke" && !window.confirm(`Turn off ${linkIds.length} link(s)? Their URLs stop working. Main links stay on.`)) {
+      return;
+    }
+    if (
+      action === "delete" &&
+      !window.confirm(
+        `Delete ${linkIds.length} link(s)? Their URLs stop working and they're removed from your links. Comments made through them stay. Main links aren't deleted.`
+      )
+    ) {
       return;
     }
     startTransition(async () => {
@@ -112,12 +121,37 @@ export function LinksClient({
         toast.error(res.error);
         return;
       }
+      const verb = action === "delete" ? "deleted" : "updated";
       toast.success(
         res.changed === 0
-          ? "Nothing to change for those links."
-          : `${res.changed} link${res.changed === 1 ? "" : "s"} updated.`
+          ? action === "delete"
+            ? "No links deleted. Main links can't be deleted."
+            : "Nothing to change for those links."
+          : `${res.changed} link${res.changed === 1 ? "" : "s"} ${verb}.`
       );
       setSelected(new Set());
+      router.refresh();
+    });
+  };
+
+  const remove = (link: WorkspaceShareLinkView) => {
+    if (link.isPrimary) return;
+    if (!window.confirm(`Delete "${link.label}"? Its URL stops working and it's removed from your links. Comments made through it stay.`)) {
+      return;
+    }
+    startTransition(async () => {
+      const res = await deleteShareLinkAction(link.id);
+      if (res.success === false) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success("Link deleted");
+      setSelected((prev) => {
+        if (!prev.has(link.id)) return prev;
+        const next = new Set(prev);
+        next.delete(link.id);
+        return next;
+      });
       router.refresh();
     });
   };
@@ -210,6 +244,9 @@ export function LinksClient({
               <Button type="button" size="sm" variant="outline" disabled={pending} onClick={() => bulk("revoke")} className="text-xs rounded-full text-amber-600 dark:text-amber-400">
                 Turn off
               </Button>
+              <Button type="button" size="sm" variant="outline" disabled={pending} onClick={() => bulk("delete")} className="text-xs rounded-full text-red-600 dark:text-red-400">
+                Delete
+              </Button>
             </div>
           )}
 
@@ -257,7 +294,11 @@ export function LinksClient({
                         <div className="flex items-center gap-1.5">
                           <span className="font-semibold text-foreground">{link.label}</span>
                           {link.isPrimary && (
-                            <Badge variant="orange" className="text-[9px] px-1.5 py-0 font-bold">
+                            <Badge
+                              variant="orange"
+                              title="Main link — make another link the main one in its delivery first to turn it off or delete it."
+                              className="text-[9px] px-1.5 py-0 font-bold"
+                            >
                               MAIN
                             </Badge>
                           )}
@@ -293,17 +334,56 @@ export function LinksClient({
                       <td className="px-3 py-2.5 whitespace-nowrap text-muted-foreground">
                         {link.lastOpenedAt ? timeAgo(link.lastOpenedAt) : "Not yet"}
                       </td>
-                      <td className="px-3 py-2.5 text-right">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-xs"
-                          disabled={link.status === "revoked"}
-                          onClick={() => copy(link)}
-                          title="Copy link"
-                        >
-                          {copiedId === link.id ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
-                        </Button>
+                      <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-1">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-xs"
+                            disabled={link.status === "revoked"}
+                            onClick={() => copy(link)}
+                            title="Copy link"
+                            aria-label={`Copy ${link.label}`}
+                          >
+                            {copiedId === link.id ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
+                          </Button>
+                          {canManage &&
+                            (link.isPrimary ? (
+                              <TooltipProvider>
+                                <Tooltip>
+                                  <TooltipTrigger
+                                    render={
+                                      <span
+                                        tabIndex={0}
+                                        role="button"
+                                        aria-disabled="true"
+                                        aria-label="Main link can't be deleted"
+                                        className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground/35 cursor-not-allowed"
+                                      >
+                                        <Trash2 className="size-3.5" />
+                                      </span>
+                                    }
+                                  />
+                                  <TooltipContent side="left">
+                                    Main links can&apos;t be deleted. Open the delivery and make another link the main one first.
+                                  </TooltipContent>
+                                </Tooltip>
+                              </TooltipProvider>
+                            ) : (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-xs"
+                                disabled={pending}
+                                onClick={() => remove(link)}
+                                title="Delete link"
+                                aria-label={`Delete ${link.label}`}
+                                className="text-muted-foreground hover:text-red-600 dark:hover:text-red-400"
+                              >
+                                <Trash2 className="size-3.5" />
+                              </Button>
+                            ))}
+                        </div>
                       </td>
                     </tr>
                   ))}

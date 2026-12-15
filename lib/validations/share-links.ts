@@ -44,5 +44,5 @@ export type UpdateShareLinkInput = z.input<typeof updateShareLinkSchema>;
 
 export const shareLinkBulkActionSchema = z.object({
   linkIds: z.array(z.string().uuid()).min(1, "Pick at least one link.").max(200),
-  action: z.enum(["revoke", "extend", "downloads_off"]),
+  action: z.enum(["revoke", "extend", "downloads_off", "delete"]),
 });

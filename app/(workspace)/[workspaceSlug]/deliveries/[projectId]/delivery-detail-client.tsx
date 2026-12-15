@@ -897,6 +897,66 @@ export function DeliveryDetailClient({
     setTimeout(() => setShowAssetAddedBadge(false), 5000);
   };
 
+  const handleVersionDeleted = (
+    assetId: string,
+    deletedVersionId: string,
+    activeVersionId: string
+  ) => {
+    setFeedbackList((prev) => prev.filter((f) => f.assetVersionId !== deletedVersionId));
+    setLoadedItems((prev) =>
+      prev.map((item) => {
+        if (item.id !== assetId) return item;
+        const remaining = (item.versions || [])
+          .filter((v) => v.id !== deletedVersionId)
+          .map((v) => ({ ...v, isActiveVersion: v.id === activeVersionId }));
+        const nextActive =
+          remaining.find((v) => v.id === activeVersionId) || remaining[0];
+        const isPhoto = item.type === "photo";
+        let durationStr = item.duration;
+        if (!isPhoto && nextActive?.durationSeconds) {
+          const mins = Math.floor(nextActive.durationSeconds / 60);
+          const secs = Math.round(nextActive.durationSeconds % 60);
+          durationStr = `${mins.toString().padStart(2, "0")}:${secs
+            .toString()
+            .padStart(2, "0")}`;
+        }
+        const resolvedSrc = nextActive
+          ? resolveThumbnailUrl(nextActive.thumbnailUrl, nextActive.rawFileUrl, isPhoto) ||
+            resolveMediaUrl(nextActive.thumbnailUrl || nextActive.rawFileUrl) ||
+            item.src
+          : item.src;
+
+        return {
+          ...item,
+          versionId: nextActive?.id ?? item.versionId,
+          versionNumber: nextActive?.versionNumber ?? item.versionNumber,
+          totalVersions: remaining.length || 1,
+          versions: remaining,
+          feedback: (item.feedback || []).filter(
+            (f) => f.assetVersionId !== deletedVersionId
+          ),
+          src: resolvedSrc,
+          rawUrl: nextActive ? resolveMediaUrl(nextActive.rawFileUrl) || item.rawUrl : item.rawUrl,
+          downloadUrl: nextActive
+            ? resolveMediaUrl(nextActive.downloadUrl || nextActive.rawFileUrl) ||
+              item.downloadUrl ||
+              item.rawUrl
+            : item.downloadUrl,
+          hlsUrl: nextActive
+            ? resolveMediaUrl(nextActive.hlsManifestUrl)
+            : item.hlsUrl,
+          videoUrl: nextActive
+            ? resolveMediaUrl(nextActive.hlsManifestUrl) ||
+              resolveMediaUrl(nextActive.rawFileUrl) ||
+              item.videoUrl
+            : item.videoUrl,
+          duration: durationStr,
+        };
+      })
+    );
+    router.refresh();
+  };
+
   const handleLoadMore = async (filterTab: "ALL" | "VIDEOS" | "PHOTOS" = "ALL") => {
     if (isLoadingMore || !hasMore) return;
     setIsLoadingMore(true);
@@ -1601,6 +1661,8 @@ export function DeliveryDetailClient({
           showApproval={canEdit ? undefined : false}
           onDeleteAsset={canEdit ? handleDeleteAsset : undefined}
           onEditAsset={canEdit ? handleOpenEditAsset : undefined}
+          canDeleteVersion={canAdmin}
+          onVersionDeleted={handleVersionDeleted}
           authorName={memberName || workspace.brandName || "Filmmaker"}
           triggerToast={triggerToast}
           watermarkMedia={canWatermark && appearance.watermarkMedia}
