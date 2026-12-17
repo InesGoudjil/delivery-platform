@@ -233,6 +233,9 @@ describe("signed-in callers and functions", () => {
       "is_platform_admin",
       "is_workspace_admin",
       "is_workspace_member",
+      // reorder_*: SECURITY INVOKER, so RLS on assets and projects still decides what moves (20261218120000).
+      "reorder_assets",
+      "reorder_portfolio_projects",
       "silo_locked",
       "silo_locked_now",
       "two_factor_satisfied",

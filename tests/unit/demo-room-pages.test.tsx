@@ -128,9 +128,9 @@ const header = (demoHref?: string) =>
 
 describe("the landing page", () => {
   it("links to the demo room from the hero, the menu and the client experience block while it's on", () => {
-    expect(renderToStaticMarkup(<HeroSection startHref="/signup" demoHref="/demo" />)).toContain("SEE A DEMO DELIVERY");
+    expect(renderToStaticMarkup(<HeroSection startHref="/signup" demoHref="/demo" />)).toContain("See a demo delivery");
     expect(header("/demo")).toContain('href="/demo"');
-    expect(renderToStaticMarkup(<FeaturesSection demoHref="/demo" />)).toContain("Open the demo room");
+    expect(renderToStaticMarkup(<FeaturesSection demoHref="/demo" />)).toContain("Open live demo room");
   });
 
   it("has no demo links while it's off", () => {
@@ -140,7 +140,7 @@ describe("the landing page", () => {
       renderToStaticMarkup(<FeaturesSection />),
     ]) {
       expect(html).not.toContain('href="/demo"');
-      expect(html).not.toContain("SEE A DEMO DELIVERY");
+      expect(html).not.toContain("See a demo delivery");
     }
   });
 });
