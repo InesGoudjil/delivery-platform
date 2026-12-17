@@ -6,7 +6,6 @@ import { Menu, X, ArrowRight } from "lucide-react";
 import { UserNavMenu, type UserNavMenuProps } from "@/components/landing/UserNavMenu";
 import { BrandLogo } from "@/components/ui/brand-logo";
 import { Button } from "@/components/ui/button";
-import { useTranslation } from "@/i18n";
 
 interface HeaderSectionProps {
   user?: UserNavMenuProps["user"] | null;
@@ -14,6 +13,14 @@ interface HeaderSectionProps {
   /** The demo room (/demo) while it's on: adds a Demo link to the menu. */
   demoHref?: string;
 }
+
+const NAV_ITEMS = [
+  { id: "review", label: "Review", href: "/#review" },
+  { id: "workflows", label: "Workflows", href: "/#workflows" },
+  { id: "silo", label: "The Silo", href: "/#silo" },
+  { id: "pricing", label: "Pricing", href: "/#pricing" },
+  { id: "partnership", label: "Partners", href: "/#partnership" },
+];
 
 export function HeaderSection({
   user,
@@ -23,15 +30,13 @@ export function HeaderSection({
   const [scrolled, setScrolled] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [activeSection, setActiveSection] = useState<string>("");
-  const { t } = useTranslation();
 
   useEffect(() => {
     const handleScroll = () => {
       setScrolled(window.scrollY > 20);
 
-      // Section spy
-      const sections = ["features", "pricing", "silo", "partnership", "faq"];
-      const scrollPos = window.scrollY + 120;
+      const sections = ["review", "workflows", "silo", "pricing", "partnership", "faq"];
+      const scrollPos = window.scrollY + 140;
 
       for (const sectionId of sections) {
         const el = document.getElementById(sectionId);
@@ -62,7 +67,6 @@ export function HeaderSection({
     return () => window.removeEventListener("keydown", close);
   }, [isMobileMenuOpen]);
 
-  // Smooth scroll handler for anchor navigation
   const handleAnchorClick = (e: React.MouseEvent<HTMLAnchorElement>, targetId: string) => {
     if (typeof window !== "undefined") {
       if (window.location.pathname === "/") {
@@ -86,90 +90,69 @@ export function HeaderSection({
   };
 
   return (
-    <header
-      className={`sticky top-0 z-50 w-full py-3 transition-colors duration-300 ${
-        scrolled
-          ? "bg-[#070709]/90 backdrop-blur-md border-b border-white/10 shadow-2xl"
-          : "bg-transparent"
-      }`}
-    >
-      <div className="mx-auto w-full max-w-[84rem] px-4 sm:px-6 lg:px-8">
-        <nav className="flex items-center justify-between">
-          {/* Brand Logo */}
-          <BrandLogo
-            href="/"
-            size="lg"
-            onClick={handleLogoClick}
-          />
+    <header className="sticky top-0 z-50 w-full px-4 sm:px-6 lg:px-8 pt-3.5">
+      <div
+        className={`mx-auto w-full max-w-[78rem] rounded-full px-4 sm:px-5 py-2.5 transition-[transform,opacity,border-color,background-color] duration-200 ${
+          scrolled
+            ? "liquid-glass"
+            : "bg-transparent border border-transparent"
+        }`}
+      >
+        <nav className="flex items-center justify-between gap-4">
+          <BrandLogo href="/" size="lg" onClick={handleLogoClick} />
 
-          {/* Desktop Navigation Links with Smooth Anchor Scrolling */}
-          <div className="hidden items-center gap-8 text-sm font-medium text-[#aeaeb4] md:flex">
-            <Link
-              href="/#features"
-              onClick={(e) => handleAnchorClick(e, "features")}
-              className={`transition-colors duration-200 hover:text-white ${
-                activeSection === "features" ? "text-white font-bold" : ""
-              }`}
-            >
-              Features
-            </Link>
-            <Link
-              href="/#pricing"
-              onClick={(e) => handleAnchorClick(e, "pricing")}
-              className={`transition-colors duration-200 hover:text-white ${
-                activeSection === "pricing" ? "text-white font-bold" : ""
-              }`}
-            >
-              Pricing
-            </Link>
-            <Link
-              href="/#partnership"
-              onClick={(e) => handleAnchorClick(e, "partnership")}
-              className={`transition-colors duration-200 hover:text-white ${
-                activeSection === "partnership" ? "text-white font-bold" : ""
-              }`}
-            >
-              Partnership
-            </Link>
-            {demoHref && (
-              <Link href={demoHref} className="transition-colors duration-200 hover:text-white">
-                Demo
-              </Link>
-            )}
-            <Link
-              href="/contact"
-              onClick={() => setIsMobileMenuOpen(false)}
-              className="transition-colors duration-200 hover:text-white"
-            >
-              Contact
-            </Link>
-            {!user && (
+          {/* Desktop Links */}
+          <div className="hidden md:flex items-center gap-1">
+            {NAV_ITEMS.map((item) => (
               <Link
-                href="/login"
-                className="transition-colors duration-200 hover:text-white"
+                key={item.id}
+                href={item.href}
+                onClick={(e) => handleAnchorClick(e, item.id)}
+                className={`rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-colors duration-150 ${
+                  activeSection === item.id
+                    ? "bg-white/[0.09] text-white"
+                    : "text-slate-300/80 hover:text-white"
+                }`}
               >
-                Login
+                {item.label}
+              </Link>
+            ))}
+            {demoHref && (
+              <Link
+                href={demoHref}
+                className="rounded-full px-3.5 py-1.5 text-[13px] font-medium text-slate-300/80 transition-colors duration-150 hover:text-white"
+              >
+                Demo
               </Link>
             )}
           </div>
 
-          {/* Desktop Action Buttons */}
+          {/* Right Actions */}
           <div className="hidden md:flex items-center gap-3">
             {user ? (
               <UserNavMenu user={user} workspace={workspace} />
             ) : (
-              <Button
-                asChild
-                className="rounded-full bg-primary text-primary-foreground px-6 py-2.5 h-auto text-xs font-bold uppercase tracking-wider shadow-lg shadow-primary/30 transition-all duration-200 hover:bg-primary/90 hover:shadow-primary/50 hover:scale-[1.03] active:scale-[0.98]"
-              >
-                <Link href="/signup">
-                  GET STARTED
+              <>
+                <Link
+                  href="/login"
+                  className="px-3 py-1.5 text-[13px] font-medium text-slate-300 transition-colors hover:text-white"
+                >
+                  Log in
                 </Link>
-              </Button>
+                <Button
+                  asChild
+                  className="btn-glass-layer rounded-full bg-primary text-primary-foreground hover:bg-primary/90 px-5 py-2 h-9 text-[13px] font-semibold tracking-tight shadow-lg shadow-primary/25 transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98]"
+                >
+                  <Link href="/signup">
+                    Start for free
+                    <ArrowRight className="ml-1.5 size-3.5" />
+                  </Link>
+                </Button>
+              </>
             )}
           </div>
 
-          {/* Mobile Hamburger Button */}
+          {/* Mobile Controls */}
           <div className="flex items-center gap-2 md:hidden">
             {user && <UserNavMenu user={user} workspace={workspace} />}
             <Button
@@ -180,7 +163,7 @@ export function HeaderSection({
               aria-label="Navigation menu"
               aria-expanded={isMobileMenuOpen}
               aria-controls="mobile-menu"
-              className="size-11 rounded-full bg-white/5 border border-white/10 text-zinc-300 hover:text-white hover:bg-white/10 cursor-pointer"
+              className="size-10 rounded-full border border-white/[0.12] bg-white/[0.05] text-slate-200 hover:bg-white/[0.1] hover:text-white cursor-pointer"
             >
               {isMobileMenuOpen ? <X className="size-5" /> : <Menu className="size-5" />}
             </Button>
@@ -188,88 +171,79 @@ export function HeaderSection({
         </nav>
       </div>
 
-      {/* Mobile Animated Dropdown Drawer */}
+      {/* Mobile Menu Drawer (Solid for crisp readability) */}
       {isMobileMenuOpen && (
-        <div id="mobile-menu" className="absolute inset-x-0 top-full max-h-[calc(100dvh-5rem)] overflow-y-auto md:hidden border-b border-white/10 bg-[#070709] px-4 py-6 shadow-2xl animate-in slide-in-from-top-3 duration-200">
-          <div className="flex flex-col space-y-4 text-sm font-medium text-[#aeaeb4]">
-            <Link
-              href="/#features"
-              onClick={(e) => handleAnchorClick(e, "features")}
-              className={`py-2 px-3 rounded-lg hover:bg-white/5 transition-colors ${
-                activeSection === "features" ? "text-white font-bold bg-white/5" : "hover:text-white"
-              }`}
-            >
-              Features
-            </Link>
-            <Link
-              href="/#pricing"
-              onClick={(e) => handleAnchorClick(e, "pricing")}
-              className={`py-2 px-3 rounded-lg hover:bg-white/5 transition-colors ${
-                activeSection === "pricing" ? "text-white font-bold bg-white/5" : "hover:text-white"
-              }`}
-            >
-              Pricing
-            </Link>
-            <Link
-              href="/#partnership"
-              onClick={(e) => handleAnchorClick(e, "partnership")}
-              className={`py-2 px-3 rounded-lg hover:bg-white/5 transition-colors ${
-                activeSection === "partnership" ? "text-white font-bold bg-white/5" : "hover:text-white"
-              }`}
-            >
-              Partnership
-            </Link>
+        <div
+          id="mobile-menu"
+          className="mx-auto mt-2 max-w-[78rem] rounded-2xl border border-white/[0.12] bg-[#11141C] p-4 shadow-2xl md:hidden animate-in fade-in-0 slide-in-from-top-2 duration-150"
+        >
+          <div className="flex flex-col space-y-1 text-sm font-medium text-slate-300">
+            {NAV_ITEMS.map((item) => (
+              <Link
+                key={item.id}
+                href={item.href}
+                onClick={(e) => handleAnchorClick(e, item.id)}
+                className={`rounded-xl px-3.5 py-2.5 transition-colors ${
+                  activeSection === item.id
+                    ? "bg-white/[0.08] text-white font-semibold"
+                    : "hover:bg-white/[0.05] hover:text-white"
+                }`}
+              >
+                {item.label}
+              </Link>
+            ))}
             {demoHref && (
               <Link
                 href={demoHref}
                 onClick={() => setIsMobileMenuOpen(false)}
-                className="py-2 px-3 rounded-lg hover:bg-white/5 hover:text-white transition-colors"
+                className="rounded-xl px-3.5 py-2.5 hover:bg-white/[0.05] hover:text-white transition-colors"
               >
-                Demo
+                See a demo delivery
               </Link>
             )}
             <Link
               href="/contact"
               onClick={() => setIsMobileMenuOpen(false)}
-              className="py-2 px-3 rounded-lg hover:bg-white/5 hover:text-white transition-colors"
+              className="rounded-xl px-3.5 py-2.5 hover:bg-white/[0.05] hover:text-white transition-colors"
             >
               Contact
             </Link>
-            {!user ? (
-              <>
-                <Link
-                  href="/login"
-                  onClick={() => setIsMobileMenuOpen(false)}
-                  className="py-2 px-3 rounded-lg hover:bg-white/5 hover:text-white transition-colors"
-                >
-                  Login
-                </Link>
-                <div className="pt-2">
+
+            <div className="mt-3 pt-3 border-t border-white/[0.08] flex flex-col gap-2">
+              {!user ? (
+                <>
+                  <Link
+                    href="/login"
+                    onClick={() => setIsMobileMenuOpen(false)}
+                    className="rounded-full border border-white/[0.12] py-2.5 text-center text-slate-200 hover:bg-white/[0.05] transition-colors"
+                  >
+                    Log in
+                  </Link>
                   <Button
                     asChild
-                    className="w-full rounded-full bg-primary text-primary-foreground py-3 h-auto text-xs font-bold uppercase tracking-wider shadow-lg shadow-primary/30"
+                    className="w-full rounded-full bg-white text-[#0B0D12] hover:bg-slate-200 py-3 h-auto text-sm font-semibold"
                   >
                     <Link href="/signup" onClick={() => setIsMobileMenuOpen(false)}>
-                      GET STARTED <ArrowRight className="size-3.5 ml-1 inline-block" />
+                      Start for free
+                      <ArrowRight className="ml-1.5 size-4" />
                     </Link>
                   </Button>
-                </div>
-              </>
-            ) : (
-              <div className="pt-2">
+                </>
+              ) : (
                 <Button
                   asChild
-                  className="w-full rounded-full bg-primary text-primary-foreground py-3 h-auto text-xs font-bold uppercase tracking-wider"
+                  className="w-full rounded-full bg-white text-[#0B0D12] hover:bg-slate-200 py-3 h-auto text-sm font-semibold"
                 >
                   <Link
                     href={workspace ? `/${workspace.slug}/deliveries` : "/new-workspace"}
                     onClick={() => setIsMobileMenuOpen(false)}
                   >
-                    Go To Workspace
+                    Open Workspace
+                    <ArrowRight className="ml-1.5 size-4" />
                   </Link>
                 </Button>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </div>
       )}

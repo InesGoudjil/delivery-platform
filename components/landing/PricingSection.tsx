@@ -1,13 +1,13 @@
 "use client";
 
 import React, { useState } from "react";
-import { Check, Info, Minus, Loader2, Vault } from "lucide-react";
+import { Check, Info, Minus, Loader2, Vault, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   motion,
+  AnimatePresence,
   ScrollReveal,
-  StaggerContainer,
-  StaggerItem,
+  CINEMATIC_EASE,
 } from "@/components/ui/motion";
 import {
   SEED_PLANS,
@@ -16,11 +16,27 @@ import {
   yearlySavingsLabel,
   yearlySavingsPercent,
   type BillingInterval,
-  type PlanTierGroup,
 } from "@/core/entities/plan";
 import { formatUsd, monthlyPriceCents as monthlyCents } from "@/lib/billing/price";
-import { POPULAR_TIER, planBullets, planMatrix, planTagline, type HintIcon } from "@/lib/billing/plan-copy";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  POPULAR_TIER,
+  planBullets,
+  planMatrix,
+  planTagline,
+  type HintIcon,
+} from "@/lib/billing/plan-copy";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
+  TypographyH2,
+  TypographyH3,
+  TypographyKicker,
+  TypographyLead,
+} from "@/components/ui/typography";
 
 export interface PricingPlanItem {
   id?: string;
@@ -32,8 +48,6 @@ export interface PricingPlanItem {
   stripePriceId?: string | null;
   features?: Record<string, any>;
 }
-
-type PricingTier = PlanTierGroup<PricingPlanItem>;
 
 /** The plans to show: the live ones, or the seed plans when the database returned none. */
 export function resolvePricingPlans(plans?: PricingPlanItem[]): PricingPlanItem[] {
@@ -54,15 +68,22 @@ export function resolvePricingPlans(plans?: PricingPlanItem[]): PricingPlanItem[
   }));
 }
 
-/** The (i), or a vault for The Silo, next to a feature: its explanation on hover and keyboard focus. */
-function Hint({ label, text, icon = "info" }: { label: string; text: string; icon?: HintIcon }) {
+function Hint({
+  label,
+  text,
+  icon = "info",
+}: {
+  label: string;
+  text: string;
+  icon?: HintIcon;
+}) {
   const Icon = icon === "vault" ? Vault : Info;
   return (
     <TooltipProvider>
       <Tooltip>
         <TooltipTrigger
           aria-label={`${label}: ${text}`}
-          className="ml-1.5 inline-flex align-middle text-[#aeaeb4] hover:text-white"
+          className="ml-1.5 inline-flex align-middle text-slate-500 hover:text-white transition-colors"
         >
           <Icon className="size-3.5" />
         </TooltipTrigger>
@@ -73,9 +94,7 @@ function Hint({ label, text, icon = "info" }: { label: string; text: string; ico
 }
 
 interface PricingSectionProps {
-  /** Already resolved, see resolvePricingPlans. Yearly plans are paired with their monthly tier. */
   plans: PricingPlanItem[];
-  /** Gets the plan for the billing interval on screen: the yearly plan when yearly is selected. */
   onSelectPlan?: (plan: PricingPlanItem) => void | Promise<void>;
   loadingPlanSlug?: string | null;
 }
@@ -89,12 +108,14 @@ export function PricingSection({
   const sellsYearly = tiers.some((tier) => tier.yearly);
   const savingsLabel = yearlySavingsLabel(tiers);
   const [billing, setBilling] = useState<BillingInterval>("month");
+  const [showMatrix, setShowMatrix] = useState(false);
   const interval: BillingInterval = sellsYearly ? billing : "month";
 
   const matrixRows = [
     {
       name: "Price",
       hint: undefined,
+      hintIcon: undefined as HintIcon | undefined,
       values: tiers.map((tier) => {
         const plan = planForInterval(tier, interval);
         return plan.priceCents === 0 ? "Free" : `${formatUsd(monthlyCents(plan))}/mo`;
@@ -104,143 +125,164 @@ export function PricingSection({
   ];
 
   return (
-    <section id="pricing" className="space-y-(--section-gap) text-center">
-      {/* 2. Pricing Header */}
-      <ScrollReveal className="text-center">
-        <div className="space-y-3 max-w-2xl mx-auto">
-          <div className="flex justify-center">
-            <span className="text-xs font-semibold uppercase tracking-widest text-primary ">
-              PRICES THAT SUIT EVERY FILMMAKER
-            </span>
-          </div>
-          <h2 className="text-3xl sm:text-5xl lg:text-6xl font-black text-white tracking-tight font-display uppercase">
-            SIMPLE PRICING
-          </h2>
-          <p className="text-sm sm:text-base text-[#aeaeb4] max-w-xl mx-auto leading-relaxed">
-            Priced in USD · free to start · cancel anytime.
-          </p>
+    <section id="pricing" className="relative space-y-10">
+      {/* Subtle warm light wash behind the highlighted 35mm smoked-glass card */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute top-32 left-1/2 -z-10 h-96 w-[44rem] -translate-x-1/2 rounded-full bg-[radial-gradient(ellipse_at_center,rgba(245,85,29,0.12)_0%,transparent_70%)] blur-3xl"
+      />
 
-          {/* Billing Interval Toggle, only when some plans are sold yearly */}
+      <ScrollReveal className="space-y-10">
+        {/* Header + Billing Toggle */}
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+          <div className="max-w-2xl space-y-3 text-left">
+            <TypographyKicker className="font-mono text-[11px] tracking-[0.2em] block">
+              04 / Pricing
+            </TypographyKicker>
+            <TypographyH2
+              color="white"
+              className="text-3xl sm:text-5xl font-extrabold tracking-[-0.03em] leading-[1.06]"
+            >
+              Priced by film gauge.{" "}
+              <span className="text-slate-400">Free to start.</span>
+            </TypographyH2>
+            <TypographyLead className="text-sm sm:text-base text-slate-400">
+              USD pricing · hosting, adaptive HLS transcoding, and private client links included on every plan.
+            </TypographyLead>
+          </div>
+
           {sellsYearly && (
-            <div className="pt-2 flex justify-center">
-              <div className="relative inline-flex items-center rounded-full bg-[#121217] border border-white/10 p-1">
-                <Button
+            <div className="shrink-0">
+              <div className="glass-pill relative inline-flex items-center rounded-full p-1">
+                <button
                   type="button"
-                  variant="ghost"
-                  size="sm"
                   onClick={() => setBilling("month")}
                   aria-pressed={interval === "month"}
-                  className={`relative z-10 rounded-full px-6 py-2 text-xs font-bold transition-colors cursor-pointer h-auto ${
+                  className={`relative z-10 rounded-full px-5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
                     interval === "month"
-                      ? "text-white hover:text-white"
-                      : "text-[#aeaeb4] hover:text-white"
+                      ? "text-white"
+                      : "text-slate-400 hover:text-white"
                   }`}
                 >
                   Monthly
                   {interval === "month" && (
-                    <motion.div
+                    <motion.span
                       layoutId="billingIndicator"
-                      className="absolute inset-0 bg-white/10 rounded-full -z-10"
-                      transition={{ type: "spring", stiffness: 450, damping: 30 }}
+                      className="absolute inset-0 rounded-full bg-white/[0.12] -z-10"
+                      transition={{ type: "spring", stiffness: 450, damping: 32 }}
                     />
                   )}
-                </Button>
-                <Button
+                </button>
+                <button
                   type="button"
-                  variant="ghost"
-                  size="sm"
                   onClick={() => setBilling("year")}
                   aria-pressed={interval === "year"}
-                  className={`relative z-10 rounded-full px-6 py-2 text-xs font-bold transition-colors cursor-pointer h-auto ${
+                  className={`relative z-10 rounded-full px-5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
                     interval === "year"
-                      ? "text-primary-foreground hover:text-primary-foreground"
-                      : "text-[#aeaeb4] hover:text-white"
+                      ? "text-[#0B0D12]"
+                      : "text-slate-400 hover:text-white"
                   }`}
                 >
                   Yearly
-                  {savingsLabel && <span className="text-[10px] opacity-90  ml-1">{savingsLabel}</span>}
+                  {savingsLabel && (
+                    <span
+                      className={`ml-1.5 font-mono text-[10px] ${
+                        interval === "year" ? "text-[#0B0D12]/80" : "text-primary"
+                      }`}
+                    >
+                      {savingsLabel}
+                    </span>
+                  )}
                   {interval === "year" && (
-                    <motion.div
+                    <motion.span
                       layoutId="billingIndicator"
-                      className="absolute inset-0 bg-primary shadow-lg shadow-primary/30 rounded-full -z-10"
-                      transition={{ type: "spring", stiffness: 450, damping: 30 }}
+                      className="absolute inset-0 rounded-full bg-white -z-10"
+                      transition={{ type: "spring", stiffness: 450, damping: 32 }}
                     />
                   )}
-                </Button>
+                </button>
               </div>
             </div>
           )}
         </div>
 
-        {/* 3. Small spacing (mt-10 sm:mt-12) to Dynamic Plan Cards Grid */}
-        <div className="mt-10 sm:mt-12">
-          <StaggerContainer
-            className={`grid grid-cols-1 sm:grid-cols-2 ${
-              tiers.length === 3 ? "lg:grid-cols-3" : "lg:grid-cols-4"
-            } gap-6 text-left`}
-            staggerDelay={0.08}
-          >
-        {tiers.map((tier, index) => {
-          const plan = planForInterval(tier, interval);
-          const isFree = plan.priceCents === 0;
-          const isYearly = plan.billingInterval === "year";
-          const isPopular = tier.tier === POPULAR_TIER;
-          const isLoadingThisPlan = loadingPlanSlug === plan.slug;
-          const bullets = planBullets(tier, tiers[index - 1]);
-          const tagline = planTagline(tier.tier);
-          const saving = isYearly ? yearlySavingsPercent(tier.monthly.priceCents, plan.priceCents) : 0;
-          const billingNote = isFree
-            ? "free forever · no credit card required"
-            : isYearly
-            ? `${formatUsd(plan.priceCents)} billed yearly${saving > 0 ? ` · save ${saving}%` : ""}`
-            : "billed monthly";
+        {/* Plan Cards: Solid for standard tiers, Smoked Glass Accent for Recommended 35mm */}
+        <div
+          className={`grid grid-cols-1 sm:grid-cols-2 ${
+            tiers.length === 3 ? "lg:grid-cols-3" : "lg:grid-cols-4"
+          } gap-5 text-left`}
+        >
+          {tiers.map((tier, index) => {
+            const plan = planForInterval(tier, interval);
+            const isFree = plan.priceCents === 0;
+            const isYearly = plan.billingInterval === "year";
+            const isPopular = tier.tier === POPULAR_TIER;
+            const isLoadingThisPlan = loadingPlanSlug === plan.slug;
+            const bullets = planBullets(tier, tiers[index - 1]);
+            const tagline = planTagline(tier.tier);
+            const saving = isYearly
+              ? yearlySavingsPercent(tier.monthly.priceCents, plan.priceCents)
+              : 0;
+            const billingNote = isFree
+              ? "Free forever · no card required"
+              : isYearly
+              ? `${formatUsd(plan.priceCents)} billed yearly${saving > 0 ? ` · save ${saving}%` : ""}`
+              : "billed monthly · cancel anytime";
 
-          return (
-            <StaggerItem key={tier.tier}>
-              <motion.div
-                className={`relative rounded-[28px] border p-8 flex flex-col justify-between h-full transition-all duration-300 ${
+            return (
+              <div
+                key={tier.tier}
+                className={`relative h-full rounded-[22px] p-6 sm:p-7 flex flex-col justify-between transition-transform duration-200 hover:-translate-y-1 ${
                   isPopular
-                    ? // Not .card: its glass background and border would cover these.
-                      "border-primary bg-gradient-to-b from-primary/20 via-[#121217] to-[#121217] shadow-2xl ring-1 ring-primary/40"
-                    : "card border-white/10 bg-[#121217] shadow-xl hover:border-white/20"
+                    ? "liquid-glass border-primary/50 ring-1 ring-primary/35 shadow-[0_0_50px_rgba(245,85,29,0.16)]"
+                    : "glass-card glass-card-interactive"
                 }`}
-                whileHover={{ y: -6, transition: { duration: 0.2 } }}
               >
-                {isPopular && (
-                  <span className="absolute -top-3.5 left-1/2 -translate-x-1/2 rounded-full bg-primary px-4 py-1 text-[10px] font-extrabold uppercase tracking-widest text-primary-foreground shadow-md">
-                    RECOMMENDED
-                  </span>
-                )}
-
                 <div className="space-y-6">
-                  <span className="text-sm font-bold text-white tracking-widest font-display block">
-                    {plan.name}
-                    {tagline && (
-                      <span className="mt-1 block text-xs font-medium normal-case tracking-normal text-[#aeaeb4] font-sans">
-                        {tagline}
-                      </span>
-                    )}
-                  </span>
-
-                  <div>
-                    <div className="flex items-baseline gap-1">
-                      <span className="text-4xl font-black text-white font-display">
-                        {isFree ? "FREE" : formatUsd(monthlyCents(plan))}
-                      </span>
-                      {!isFree && (
-                        <span className="text-xs text-[#aeaeb4] font-medium">/MO</span>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <TypographyH3
+                        color="white"
+                        className="text-xl sm:text-2xl font-extrabold tracking-tight"
+                      >
+                        {plan.name}
+                      </TypographyH3>
+                      {isPopular && (
+                        <span className="rounded-full bg-primary/20 border border-primary/45 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-primary shrink-0">
+                          RECOMMENDED
+                        </span>
                       )}
                     </div>
-                    {/* <span className="text-[11px] text-primary block mt-1">{billingNote}</span> */}
+                    {tagline && <p className="text-xs text-slate-400">{tagline}</p>}
                   </div>
 
-                  <ul className="space-y-3 text-xs text-[#aeaeb4] pt-2">
+                  <div className="pb-5 border-b border-white/[0.08]">
+                    <div className="flex items-baseline gap-1">
+                      <span className="text-4xl font-bold text-white tracking-tight font-display">
+                        {isFree ? "$0" : formatUsd(monthlyCents(plan))}
+                      </span>
+                      {!isFree && (
+                        <span className="font-mono text-xs text-slate-400">/mo</span>
+                      )}
+                    </div>
+                    <p className="mt-1.5 font-mono text-[11px] text-slate-400">
+                      {billingNote}
+                    </p>
+                  </div>
+
+                  <ul className="space-y-3 text-[13px] text-slate-200">
                     {bullets.map((feat, fIdx) => (
-                      <li key={fIdx} className="flex items-start gap-2">
-                        <Check className="size-3.5 text-primary shrink-0 mt-0.5" />
-                        <span>
+                      <li key={fIdx} className="flex items-start gap-2.5">
+                        <Check className="size-3.5 text-primary shrink-0 mt-1" />
+                        <span className="leading-snug">
                           {feat.text}
-                          {feat.hint && <Hint label={feat.text} text={feat.hint} icon={feat.hintIcon} />}
+                          {feat.hint && (
+                            <Hint
+                              label={feat.text}
+                              text={feat.hint}
+                              icon={feat.hintIcon}
+                            />
+                          )}
                         </span>
                       </li>
                     ))}
@@ -252,110 +294,149 @@ export function PricingSection({
                     type="button"
                     disabled={Boolean(loadingPlanSlug)}
                     onClick={() => onSelectPlan?.(plan)}
-                    className={`w-full rounded-full py-3.5 text-xs font-extrabold tracking-wider cursor-pointer h-auto transition-all ${
+                    className={`w-full rounded-full py-3 h-auto text-xs font-semibold tracking-tight cursor-pointer transition-colors ${
                       isPopular
-                        ? "bg-primary text-primary-foreground shadow-xl shadow-primary/40 hover:bg-primary/90"
-                        : "bg-white text-black hover:bg-zinc-200"
+                        ? "btn-glass-layer bg-primary text-primary-foreground hover:bg-primary/90 shadow-lg shadow-primary/30"
+                        : "bg-white/[0.08] text-white border border-white/[0.12] hover:bg-white hover:text-[#0B0D12]"
                     }`}
                   >
                     {isLoadingThisPlan ? (
-                      <div className="flex items-center justify-center gap-2">
+                      <span className="flex items-center justify-center gap-2">
                         <Loader2 className="size-3.5 animate-spin" />
-                        <span>Processing...</span>
-                      </div>
-                    ) : (
-                      <span>
-                        {isFree
-                          ? "START FOR FREE"
-                          : `CHOOSE ${plan.name}`}
+                        Processing...
                       </span>
+                    ) : isFree ? (
+                      "Start for free"
+                    ) : (
+                      `Choose ${plan.name}`
                     )}
                   </Button>
                 </div>
-              </motion.div>
-            </StaggerItem>
-          );
-        })}
-          </StaggerContainer>
-        </div>
-      </ScrollReveal>
-
-      {/* 4. Compare Packages Table Matrix */}
-      <ScrollReveal className="text-center">
-        <div className="space-y-3 max-w-2xl mx-auto">
-          <div className="flex justify-center">
-            <span className="text-xs font-semibold uppercase tracking-widest text-primary ">
-              FEATURE MATRIX
-            </span>
-          </div>
-          <h3 className="text-3xl sm:text-5xl font-black text-white tracking-tight uppercase font-display">
-            COMPARE OUR PACKAGES
-          </h3>
-          <p className="text-sm sm:text-base text-[#aeaeb4] max-w-xl mx-auto leading-relaxed">
-            Detailed breakdown of features across all membership tiers.
-          </p>
+              </div>
+            );
+          })}
         </div>
 
-        {/* Small spacing from header block to table */}
-        <div className="mt-10 sm:mt-12">
-          <p className="mb-3 text-sm text-[#aeaeb4] md:hidden">Swipe sideways to see every plan.</p>
-          <div
-            role="region"
-            aria-label="Plan comparison"
-            tabIndex={0}
-            className="overflow-x-auto rounded-[24px] border border-white/10 bg-[#121217]"
+        {/* Collapsible Solid High-Contrast Feature Matrix */}
+        <div className="pt-2 text-center">
+          <button
+            type="button"
+            onClick={() => setShowMatrix((prev) => !prev)}
+            aria-expanded={showMatrix}
+            className="glass-pill inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-semibold text-slate-200 hover:border-white/[0.24] hover:text-white transition-colors cursor-pointer"
           >
-          <table className="w-full min-w-[40rem] text-left text-xs">
-            <thead>
-              <tr className="border-b border-white/10 text-white font-bold">
-                <th scope="col" className="sticky left-0 z-10 w-32 bg-[#121217] p-4 sm:w-1/3 sm:p-6">
-                  <span className="sr-only">Feature</span>
-                </th>
-                {tiers.map((tier) => (
-                  <th
-                    key={tier.tier}
-                    scope="col"
-                    className={`p-4 sm:p-6 ${tier.tier === POPULAR_TIER ? "bg-primary/20 text-white" : ""}`}
-                  >
-                    {tier.monthly.name}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-white/5 text-[#aeaeb4]">
-              {matrixRows.map((row) => (
-                <tr key={row.name} className="hover:bg-white/[0.02]">
-                  <th scope="row" className="sticky left-0 z-10 w-32 bg-[#121217] p-4 font-medium text-white shadow-[1px_0_0_rgba(255,255,255,0.1)] sm:w-1/3 sm:p-6 sm:shadow-none">
-                    {row.name}
-                    {row.hint && <Hint label={row.name} text={row.hint} icon={row.hintIcon} />}
-                  </th>
-                  {row.values.map((value, i) => {
-                    const popular = tiers[i].tier === POPULAR_TIER;
-                    return (
-                      <td
-                        key={tiers[i].tier}
-                        className={`p-4 sm:p-6 ${popular ? "bg-primary/10 font-bold text-white" : ""}`}
-                      >
-                        {typeof value === "string" ? (
-                          value
-                        ) : value ? (
-                          <Check aria-label="Included" className={`size-4 ${popular ? "text-primary" : "text-white"}`} />
-                        ) : (
-                          <Minus aria-label="Not included" className="size-4 text-zinc-600" />
-                        )}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        </div>
+            <span>
+              {showMatrix
+                ? "Hide full feature comparison"
+                : `Compare all ${matrixRows.length} features across plans`}
+            </span>
+            <ChevronDown
+              className={`size-4 transition-transform duration-200 ${
+                showMatrix ? "rotate-180" : ""
+              }`}
+            />
+          </button>
 
-        <p className="mt-4 text-xs italic text-[#71717a]">
-          Every plan includes hosting, transcoding, and secure client links.
-        </p>
+          <AnimatePresence initial={false}>
+            {showMatrix && (
+              <motion.div
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: "auto" }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={{ duration: 0.3, ease: CINEMATIC_EASE }}
+                className="overflow-hidden"
+              >
+                <div className="mt-8">
+                  <p className="mb-3 text-xs text-slate-400 md:hidden">
+                    Swipe sideways to see every plan.
+                  </p>
+                  <div
+                    role="region"
+                    aria-label="Plan comparison"
+                    tabIndex={0}
+                    className="liquid-glass rounded-[22px] overflow-x-auto"
+                  >
+                    <table className="w-full min-w-[40rem] text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-white/[0.1] text-white font-semibold">
+                          <th
+                            scope="col"
+                            className="sticky left-0 z-10 w-36 bg-[#0e0c11]/85 backdrop-blur-md p-4 sm:w-1/3 sm:p-5"
+                          >
+                            <span className="font-mono text-[11px] uppercase tracking-wider text-slate-400">
+                              Feature
+                            </span>
+                          </th>
+                          {tiers.map((tier) => (
+                            <th
+                              key={tier.tier}
+                              scope="col"
+                              className={`p-4 sm:p-5 font-heading text-sm font-bold tracking-tight ${
+                                tier.tier === POPULAR_TIER
+                                  ? "bg-primary/[0.14] text-white"
+                                  : "text-slate-200"
+                              }`}
+                            >
+                              {tier.monthly.name}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/[0.07] text-slate-300">
+                        {matrixRows.map((row) => (
+                          <tr key={row.name} className="hover:bg-white/[0.03] transition-colors">
+                            <th
+                              scope="row"
+                              className="sticky left-0 z-10 w-36 bg-[#0e0c11]/85 backdrop-blur-md p-4 font-medium text-white shadow-[1px_0_0_rgba(255,255,255,0.08)] sm:w-1/3 sm:p-5 sm:shadow-none"
+                            >
+                              {row.name}
+                              {row.hint && (
+                                <Hint
+                                  label={row.name}
+                                  text={row.hint}
+                                  icon={row.hintIcon}
+                                />
+                              )}
+                            </th>
+                            {row.values.map((value, i) => {
+                              const popular = tiers[i].tier === POPULAR_TIER;
+                              return (
+                                <td
+                                  key={tiers[i].tier}
+                                  className={`p-4 sm:p-5 ${
+                                    popular
+                                      ? "bg-primary/[0.06] font-semibold text-white"
+                                      : ""
+                                  }`}
+                                >
+                                  {typeof value === "string" ? (
+                                    value
+                                  ) : value ? (
+                                    <Check
+                                      aria-label="Included"
+                                      className={`size-4 ${
+                                        popular ? "text-primary" : "text-white"
+                                      }`}
+                                    />
+                                  ) : (
+                                    <Minus
+                                      aria-label="Not included"
+                                      className="size-4 text-slate-600"
+                                    />
+                                  )}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
       </ScrollReveal>
     </section>
   );

@@ -1,27 +1,27 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Star, ArrowRight, Play } from "lucide-react";
+import { ArrowRight, Play } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import {
+  TypographyH1,
+  TypographyLead,
+  TypographyKicker,
+} from "@/components/ui/typography";
 import { motion, FadeIn } from "@/components/ui/motion";
 
 interface HeroSectionProps {
-  /** The demo room (/demo) while it's on. Without it, the hero has no demo button. */
+  /** The demo room (/demo) while it's on. */
   demoHref?: string;
   /** Signup for visitors, their workspace for signed-in users. */
   startHref: string;
 }
 
 const REEL_ID = "bcb96cb5bbb50ee8093256f33146f473";
-/** The reel's frame at 1s: what the hero shows first, and keeps for reduced motion. */
 const REEL_POSTER = `https://videodelivery.net/${REEL_ID}/thumbnails/thumbnail.jpg?time=1s&height=720`;
 const REEL_PLAYER = `https://iframe.videodelivery.net/${REEL_ID}?autoplay=true&loop=true&muted=true&controls=false&preload=true&poster=${encodeURIComponent(REEL_POSTER)}`;
 
-/**
- * Whether to start the hero reel: once the page has loaded and the browser is idle, so the
- * player and its video don't compete with the page itself. Never for reduced motion.
- */
 function useDeferredReel(): boolean {
   const [start, setStart] = useState(false);
   useEffect(() => {
@@ -29,7 +29,8 @@ function useDeferredReel(): boolean {
     let idle: number | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const schedule = () => {
-      if ("requestIdleCallback" in window) idle = window.requestIdleCallback(() => setStart(true), { timeout: 2000 });
+      if ("requestIdleCallback" in window)
+        idle = window.requestIdleCallback(() => setStart(true), { timeout: 1800 });
       else timer = setTimeout(() => setStart(true), 200);
     };
     if (document.readyState === "complete") schedule();
@@ -48,111 +49,120 @@ export function HeroSection({ demoHref, startHref }: HeroSectionProps) {
   const [reelReady, setReelReady] = useState(false);
 
   return (
-    // Bleeds into <main>'s gutter (-mx/px match its px-4 sm:px-6 lg:px-8): the content lines up
-    // with the other sections, while overflow-hidden clips at the gutter's edge instead of the
-    // content's, so the buttons' hover scale and glow aren't cut off.
-    <section className="relative -mx-4 px-4 pt-6 sm:-mx-6 sm:px-6 sm:pt-10 lg:-mx-8 lg:px-8 overflow-hidden">
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-          {/* Left Column: Headline & Action */}
-          <div className="lg:col-span-6 space-y-6 text-left">
-            {/* Partner Program Badge */}
-            <FadeIn delay={0.05} distance={15}>
-              <Link
-                href="/#partnership"
-                className="inline-flex min-h-8 items-center gap-2 rounded-full border border-primary/40 bg-primary/10 px-4 py-1.5 text-xs font-semibold uppercase tracking-wider text-primary transition-colors hover:bg-primary/20"
+    <section className="relative pt-10 sm:pt-14 lg:pt-16">
+      {/* Asymmetric Editorial Header */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-end">
+        <div className="lg:col-span-8 space-y-5 text-left">
+          <FadeIn delay={0.04} distance={10}>
+            <div className="glass-pill inline-flex items-center gap-2.5 rounded-full px-3.5 py-1.5">
+              <span className="size-1.5 rounded-full bg-primary" />
+              <TypographyKicker
+                color="default"
+                className="text-[11px] tracking-widest text-slate-200"
               >
-                <Star className="size-3.5 fill-current" />
-                <span>PARTNER PROGRAM — APPLICATIONS OPEN</span>
-              </Link>
-            </FadeIn>
-
-            {/* Main Headline */}
-            <FadeIn delay={0.15} distance={22}>
-              <h1 className="text-4xl sm:text-6xl xl:text-7xl font-extrabold text-white tracking-tight leading-[1.05] font-display">
-                DELIVER FILMS <br />
-                LIKE A STUDIO.
-              </h1>
-            </FadeIn>
-
-            {/* Subheading */}
-            <FadeIn delay={0.25} distance={20}>
-              <p className="text-base sm:text-lg text-[#b4b4bb] max-w-xl font-normal leading-relaxed">
-                Your portfolio, client feedback, and delivery — in one place, built for elite filmmakers, videographers, and production agencies.
-              </p>
-            </FadeIn>
-
-            {/* Action Buttons */}
-            <FadeIn delay={0.35} distance={20}>
-              <div className="flex flex-wrap items-center gap-4 pt-2">
-                <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }} transition={{ duration: 0.15 }}>
-                  <Button
-                    asChild
-                    className="inline-flex items-center gap-2 rounded-full bg-primary text-primary-foreground px-7 py-3.5 h-auto text-sm font-bold uppercase tracking-wider shadow-xl shadow-primary/30 transition-all hover:bg-primary/90 hover:shadow-primary/50"
-                  >
-                    <Link href={startHref}>
-                      START FOR FREE <ArrowRight className="size-4" />
-                    </Link>
-                  </Button>
-                </motion.div>
-                {demoHref && (
-                  <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }} transition={{ duration: 0.15 }}>
-                    <Button
-                      asChild
-                      variant="ghost"
-                      className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/5 backdrop-blur-md px-7 py-3.5 h-auto text-sm font-bold uppercase tracking-wider text-white transition-all hover:bg-white/10 hover:border-white/40 hover:text-white"
-                    >
-                      <Link href={demoHref}>
-                        <Play className="size-4 fill-current" /> SEE A DEMO DELIVERY
-                      </Link>
-                    </Button>
-                  </motion.div>
-                )}
-              </div>
-            </FadeIn>
-          </div>
-
-          {/* Right Column: High-Fidelity UI Mockup with Controls-Free Looping Video */}
-          <motion.div
-            className="lg:col-span-6 relative"
-            initial={{ opacity: 0, y: 30, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ duration: 0.8, delay: 0.2, ease: [0.16, 1, 0.3, 1] }}
-          >
-            <div className="relative w-full aspect-video rounded-[28px] overflow-hidden shadow-2xl border border-white/15 bg-black">
-                  {/* The poster paints first; the looping, controls-free player fades in over it
-                      once it has loaded (see useDeferredReel). */}
-                  {/* eslint-disable-next-line @next/next/no-img-element -- Stream sizes it; the optimizer can't fetch this host */}
-                  <img
-                    src={REEL_POSTER}
-                    alt=""
-                    fetchPriority="high"
-                    decoding="async"
-                    className="absolute inset-0 w-full h-full object-cover"
-                  />
-                  {startReel && (
-                    <iframe
-                      src={REEL_PLAYER}
-                      onLoad={() => setReelReady(true)}
-                      className={`w-full h-full border-none absolute inset-0 pointer-events-none transition-opacity duration-700 ${
-                        reelReady ? "opacity-100" : "opacity-0"
-                      }`}
-                      allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture;"
-                      allowFullScreen
-                      title="CineSpace Studio Preview Reel"
-                    />
-                  )}
-                  {/* Subtle ambient lighting vignette overlay */}
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent pointer-events-none" />
+                Screening Room · Portfolio · Cold Archive
+              </TypographyKicker>
             </div>
-          </motion.div>
+          </FadeIn>
+
+          <FadeIn delay={0.1} distance={16}>
+            <TypographyH1
+              color="white"
+              className="text-4xl sm:text-6xl lg:text-[4.25rem] font-extrabold tracking-[-0.035em] leading-[1.02]"
+            >
+              Deliver cuts in a room built for film,{" "}
+              <span className="text-slate-400">not file folders.</span>
+            </TypographyH1>
+          </FadeIn>
         </div>
 
-        {/* Subhead transition text below hero with balanced spacing */}
-        <div className="mt-10 sm:mt-12 text-center">
-          <p className="text-sm sm:text-base text-[#8e8e96] font-medium">
-            Stop sending “Boring links” and send something worthy of your work
-          </p>
+        <div className="lg:col-span-4 space-y-5 text-left lg:pb-1">
+          <FadeIn delay={0.16} distance={14}>
+            <TypographyLead className="text-[15px] sm:text-base text-slate-300/85 leading-relaxed">
+              Send one private WhatsApp link. Clients watch in 4K, leave frame-accurate notes, lock the final cut, and pull the master—without creating an account.
+            </TypographyLead>
+          </FadeIn>
+
+          <FadeIn delay={0.22} distance={12}>
+            <div className="flex flex-wrap items-center gap-3">
+              <motion.div whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}>
+                <Button
+                  asChild
+                  className="btn-glass-layer rounded-full bg-primary text-primary-foreground hover:bg-primary/90 px-6 py-3 h-auto text-sm font-semibold tracking-tight shadow-xl shadow-primary/25"
+                >
+                  <Link href={startHref}>
+                    Start for free
+                    <ArrowRight className="ml-2 size-4" />
+                  </Link>
+                </Button>
+              </motion.div>
+
+              {demoHref && (
+                <Link
+                  href={demoHref}
+                  className="inline-flex items-center gap-2 rounded-full px-4 py-3 text-sm font-medium text-slate-300 hover:text-white transition-colors"
+                >
+                  <Play className="size-3.5 fill-current text-primary" />
+                  See a demo delivery
+                </Link>
+              )}
+            </div>
+          </FadeIn>
         </div>
+      </div>
+
+      {/* Clean, Edge-to-Edge Looping Reel inside Liquid-Glass Frame */}
+      <motion.div
+        className="mt-10 sm:mt-14 relative"
+        initial={{ opacity: 0, y: 28, scale: 0.99 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ duration: 0.8, delay: 0.2, ease: [0.16, 1, 0.3, 1] }}
+      >
+        <div className="liquid-glass rounded-[24px] sm:rounded-[28px] p-1.5 sm:p-2 overflow-hidden">
+          <div className="relative aspect-[16/9] w-full rounded-[18px] sm:rounded-[22px] bg-[#090B10] overflow-hidden">
+            {/* eslint-disable-next-line @next/next/no-img-element -- Cloudflare Stream poster sized remotely */}
+            <img
+              src={REEL_POSTER}
+              alt="CineSpace screening room preview reel"
+              fetchPriority="high"
+              decoding="async"
+              className="absolute inset-0 h-full w-full object-cover"
+            />
+            {startReel && (
+              <iframe
+                src={REEL_PLAYER}
+                onLoad={() => setReelReady(true)}
+                className={`absolute inset-0 h-full w-full border-none pointer-events-none transition-opacity duration-700 ${
+                  reelReady ? "opacity-100" : "opacity-0"
+                }`}
+                allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture;"
+                allowFullScreen
+                title="CineSpace Studio Preview Reel"
+              />
+            )}
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0B0D12]/45 via-transparent to-transparent" />
+          </div>
+        </div>
+      </motion.div>
+
+      {/* Quiet Production Fact Bar */}
+      <div className="mt-8 grid grid-cols-2 lg:grid-cols-4 gap-3 text-left">
+        {[
+          { label: "Client access", value: "1 tap on WhatsApp · no login" },
+          { label: "Review player", value: "24fps frame-step & timecodes" },
+          { label: "Media formats", value: "Films, stills, 16:9 & 9:16" },
+          { label: "Long-term storage", value: "The Silo cold archive · $89/TB/yr" },
+        ].map((item) => (
+          <div key={item.label} className="glass-card rounded-xl px-4 py-3">
+            <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-slate-500">
+              {item.label}
+            </p>
+            <p className="mt-1 text-xs sm:text-[13px] font-medium text-slate-200 font-sans">
+              {item.value}
+            </p>
+          </div>
+        ))}
+      </div>
     </section>
   );
 }
