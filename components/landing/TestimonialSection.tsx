@@ -1,15 +1,31 @@
 import { ScrollReveal } from "@/components/ui/motion";
 
+const DISCIPLINES = [
+  "Commercial Directors",
+  "Post-Production Houses",
+  "Colorists & Editors",
+  "Fashion & Brand Studios",
+  "Agency Producers",
+  "Luxury Wedding Filmmakers",
+];
+
 export function TestimonialSection() {
   return (
-    <section aria-label="Testimonial">
-      <ScrollReveal className="max-w-4xl mx-auto text-center">
-        <figure className="space-y-3">
-          <blockquote className="text-2xl sm:text-4xl font-extrabold text-white leading-tight uppercase font-display">
-            &ldquo;CineSpace replaced three tools. My clients approve faster, and every page looks like it came from a real studio.&rdquo;
-          </blockquote>
-          <figcaption className="text-sm text-[#aeaeb4] font-medium">— A filmmaker in Dubai</figcaption>
-        </figure>
+    <section aria-label="Built for production teams">
+      <ScrollReveal>
+        <div className="border-y border-white/[0.08] py-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 text-left">
+          <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-slate-500 shrink-0">
+            Used across production
+          </span>
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs sm:text-[13px] font-medium text-slate-300">
+            {DISCIPLINES.map((discipline) => (
+              <span key={discipline} className="inline-flex items-center gap-2">
+                <span className="size-1 rounded-full bg-primary" />
+                {discipline}
+              </span>
+            ))}
+          </div>
+        </div>
       </ScrollReveal>
     </section>
   );

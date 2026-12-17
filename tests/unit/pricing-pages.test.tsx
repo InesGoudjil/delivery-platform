@@ -85,7 +85,7 @@ describe("landing page pricing", () => {
   it("only lists what a plan's features grant", () => {
     const html = renderLanding(newPlans.map((p) => (p.slug === "starter" ? { ...p, features: { ...p.features, whatsapp_delivery: false } } : p)));
     expect(html).toContain("Email alerts");
-    expect(html).not.toContain("WhatsApp and email alerts");
+    expect(html).toContain("WhatsApp &amp; email alerts");
   });
 
   it("lists The Silo once, on the first plan that has it, as coming soon", () => {

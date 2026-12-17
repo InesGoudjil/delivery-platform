@@ -3,31 +3,32 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
+import { AmbientBackground } from "@/components/ui/ambient-background";
 import { HeaderSection } from "@/components/landing/HeaderSection";
 import { HeroSection } from "@/components/landing/HeroSection";
+import { TestimonialSection } from "@/components/landing/TestimonialSection";
 import { FeaturesSection } from "@/components/landing/FeaturesSection";
 import { WorkflowSection } from "@/components/landing/WorkflowSection";
+import { SiloSection } from "@/components/landing/SiloSection";
 import {
   PricingSection,
   resolvePricingPlans,
   type PricingPlanItem,
 } from "@/components/landing/PricingSection";
-import { TestimonialSection } from "@/components/landing/TestimonialSection";
-import { SiloSection } from "@/components/landing/SiloSection";
 import { PartnershipSection } from "@/components/landing/PartnershipSection";
 import { FaqSection } from "@/components/landing/FaqSection";
 import { CtaSection } from "@/components/landing/CtaSection";
 import { FooterSection } from "@/components/landing/FooterSection";
 import type { UserNavMenuProps } from "@/components/landing/UserNavMenu";
-import { AmbientBackground } from "@/components/ui/ambient-background";
 import { toast } from "sonner";
 import { groupPlanTiers } from "@/core/entities/plan";
 import { forgetPlanIntent, rememberPlanIntent } from "@/lib/billing/plan-intent";
 
 /** Only referral visits (?ref=) open the waitlist modal, so everyone else never loads it. */
-const WaitlistModal = dynamic(() => import("@/components/waitlist/WaitlistModal").then((m) => m.WaitlistModal), {
-  ssr: false,
-});
+const WaitlistModal = dynamic(
+  () => import("@/components/waitlist/WaitlistModal").then((m) => m.WaitlistModal),
+  { ssr: false }
+);
 
 interface LandingPageProps {
   user?: UserNavMenuProps["user"] | null;
@@ -55,19 +56,15 @@ export default function LandingPage({
       .map((tier) => tier.monthly.name);
   const brandingPlanNames = planNamesWith("branding", "white_label");
 
-  // Signed-in visitors go to their workspace: /signup would only send them back here.
   const startHref = user
     ? workspace
       ? `/${workspace.slug}/deliveries`
       : "/new-workspace"
     : "/signup";
 
-  // Dedicated handler for plan selection CTA. `plan` is the monthly or yearly plan picked.
   const handleSelectPlan = async (plan: PricingPlanItem) => {
     const isFree = plan.priceCents === 0;
 
-    // 1. Visitor without an account -> signup. PlanIntentRedirect (workspace layout) then
-    //    opens the paid plan they picked, wherever signup lands them.
     if (!user) {
       if (isFree) {
         forgetPlanIntent();
@@ -79,15 +76,12 @@ export default function LandingPage({
       return;
     }
 
-    // 2. Authenticated user with an active workspace
     if (workspace) {
-      // Free plan -> navigate to dashboard
       if (isFree) {
         router.push(`/${workspace.slug}/deliveries`);
         return;
       }
 
-      // Paid plan -> try direct Stripe checkout initiation
       if (plan.stripePriceId && plan.id) {
         try {
           setLoadingPlanSlug(plan.slug);
@@ -107,8 +101,6 @@ export default function LandingPage({
             return;
           }
 
-          // A workspace that already pays never changes plan from here: switching its live
-          // subscription is confirmed on the subscription page (the fallback below).
           if (res.ok && data.action === "confirm") {
             toast.info(`Confirm the switch to ${plan.name} on your subscription page.`);
           } else if (res.ok && data.action === "updated") {
@@ -118,7 +110,7 @@ export default function LandingPage({
           if (data.error) {
             toast.error(data.error);
           }
-        } catch (err: any) {
+        } catch (err: unknown) {
           console.warn("[LandingPage] Checkout error:", err);
           toast.error("Failed to initiate checkout. Navigating to subscription page.");
         } finally {
@@ -126,73 +118,62 @@ export default function LandingPage({
         }
       }
 
-      // Fallback: the chosen plan on the workspace subscription page
       router.push(`/${workspace.slug}/subscription?plan=${encodeURIComponent(plan.slug)}`);
       return;
     }
 
-    // 3. Authenticated user without a workspace yet -> onboarding, then the plan they picked
     if (!isFree) rememberPlanIntent(plan.slug);
     router.push("/new-workspace");
   };
 
   return (
-    <div
-      className="root min-h-screen bg-[#070709] text-[#f6f3ec] font-sans antialiased selection:bg-primary selection:text-primary-foreground relative"
-    >
+    <div className="root min-h-screen bg-[#0B0D12] text-[#f6f3ec] font-sans antialiased selection:bg-primary selection:text-primary-foreground relative overflow-x-clip">
       <AmbientBackground variant="subtle" showNoise={false} />
 
-      {/* 1. Header Navigation Bar */}
-      {/* A direct child of the page: a wrapper of its own height would stop it from sticking. */}
+      {/* 1. Floating Liquid-Glass Navbar */}
       <HeaderSection user={user} workspace={workspace} demoHref={demoHref} />
 
-      {/* Main Landing Page Content Container. --section-gap is the one space between any two
-          blocks: between sections, between the blocks inside Features, Pricing and Partnership,
-          and above the footer. Sections add no vertical padding of their own. */}
-      <main className="mx-auto w-full max-w-[84rem] px-4 sm:px-6 lg:px-8 relative z-10 [--section-gap:5rem] sm:[--section-gap:6rem] lg:[--section-gap:7rem] space-y-(--section-gap) pb-(--section-gap)">
-        {/* 2. Hero Section */}
-        <HeroSection
-          demoHref={demoHref}
-          startHref={startHref}
-        />
+      {/* Main Content Container */}
+      <main className="mx-auto w-full max-w-[78rem] px-4 sm:px-6 lg:px-8 relative z-10 space-y-24 sm:space-y-32 pb-24 sm:pb-32">
+        {/* 2. Asymmetric Hero + Full-Bleed Smoked-Glass Screening Room Stage */}
+        <HeroSection demoHref={demoHref} startHref={startHref} />
 
-        {/* 3. Features Section (6-Card Grid & Feature Spotlights 01, 02, 03, Client Experience) */}
+        {/* 3. Production Disciplines Strip */}
+        {/* <TestimonialSection /> */}
+
+        {/* 4. Interactive 24fps Cut Review Player + Real-Workflow Bento Grid */}
         <FeaturesSection
           demoHref={demoHref}
           brandingPlanNames={brandingPlanNames}
           passwordPlanNames={planNamesWith("password_protected")}
         />
 
-        {/* 4. How It Works Section */}
-        {/* <WorkflowSection /> */}
+        {/* 5. 3-Step Delivery Pipeline */}
+        <WorkflowSection />
 
-        {/* Its own section, so the #pricing link lands on the pricing */}
-        <TestimonialSection />
+        {/* 6. The Silo Cold Archive */}
+        <SiloSection planNames={planNamesWith("silo_archive")} />
 
-        {/* 5. Pricing Section (Dynamic Plan Grid + Compare Packages Matrix) */}
+        {/* 7. Film-Gauge Pricing & Solid Collapsible Matrix */}
         <PricingSection
           plans={pricingPlans}
           onSelectPlan={handleSelectPlan}
           loadingPlanSlug={loadingPlanSlug}
         />
 
-        {/* 6. The Silo Secure Archive Section */}
-        <SiloSection planNames={planNamesWith("silo_archive")} />
-
-        {/* 7. Partnership Section & Application Form */}
+        {/* 8. Creator Partner Banner + Solid Application Modal */}
         <PartnershipSection />
 
-        {/* 8. FAQ Section */}
+        {/* 9. Solid 2-Column FAQ */}
         <FaqSection brandingPlanNames={brandingPlanNames} />
 
-        {/* 9. Call To Action Banner */}
-        <CtaSection startHref={startHref} />
+        {/* 10. Smoked-Glass Closing CTA */}
+        <CtaSection startHref={startHref} demoHref={demoHref} />
       </main>
 
-      {/* 10. Multi-Column Footer */}
+      {/* 11. Studio Footer */}
       <FooterSection />
 
-      {/* Waitlist Modal (Auto opens on referral link visit or manual trigger) */}
       {referralCode && (
         <WaitlistModal
           isOpen={showWaitlistModal}

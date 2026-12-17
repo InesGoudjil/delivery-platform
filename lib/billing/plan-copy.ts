@@ -101,10 +101,10 @@ export function planBullets<P extends CopyPlan>(tier: PlanTierGroup<P>, previous
     const films = Number(f.portfolio_videos ?? -1);
     add(`Public portfolio with booking button${films === -1 ? "" : ` (up to ${films} films)`}`);
     add("Timecoded comments, mark as fixed, versions, approve and lock");
-    add(f.whatsapp_delivery ? "WhatsApp and email alerts" : "Email alerts");
+    add(f.whatsapp_delivery ? "WhatsApp & email alerts" : "Email alerts");
   } else {
     add(Number(f.portfolio_videos ?? -1) === -1 && Number(before.portfolio_videos ?? -1) !== -1 && "Unlimited portfolio films");
-    add(adds("whatsapp_delivery") && "WhatsApp alerts");
+    add(adds("whatsapp_delivery") && "WhatsApp & email alerts");
   }
   add(protectionLabel(adds));
   add(adds("download_notifications") && "Download alerts");
@@ -153,8 +153,7 @@ export function planMatrix<P extends CopyPlan>(
     row("Client links", (f, tier) => clientLinksLabel(f, tier).replace(/ client (delivery )?links?$/, "")),
     row("Portfolio films", (f) => (films(f) === -1 ? "Unlimited" : String(films(f)))),
     row("Comments, versions and approvals", () => true),
-    row("Email alerts", () => true),
-    flag("WhatsApp alerts", "whatsapp_delivery"),
+    row("WhatsApp & email alerts", (f) => (f.whatsapp_delivery ? true : "Email only")),
     flag("Watermarked previews", "watermark"),
     flag("Password-protected links", "password_protected"),
     flag("Long-lived links (over 30 days)", "extended_link_expiry"),
