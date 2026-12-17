@@ -129,25 +129,29 @@ export async function flushServerEvents(): Promise<void> {
 
 // -- Funnel helpers --------------------------------------------------------
 
+/** The waitlist entry's id is the person: PostHog never gets the address. */
 export function captureWaitlistLead(params: {
-  email: string;
+  entryId: string;
   role?: string;
   companySize?: string;
   referralCode?: string;
   status?: string;
-  distinctId?: string;
 }): void {
   captureServerEvent({
-    distinctId: params.distinctId || params.email,
+    distinctId: params.entryId,
     event: "waitlist_joined",
     properties: {
-      email: params.email,
       role: params.role,
       company_size: params.companySize,
       referral_code: params.referralCode,
       status: params.status,
     },
   });
+}
+
+/** The person proved the address is theirs by clicking the emailed link. */
+export function captureWaitlistConfirmed(params: { entryId: string }): void {
+  captureServerEvent({ distinctId: params.entryId, event: "waitlist_confirmed" });
 }
 
 export function captureSignup(params: {

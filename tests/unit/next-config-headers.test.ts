@@ -28,10 +28,18 @@ describe("client room headers", () => {
     }
   });
 
+  it("sends a report-only CSP that allows the services the app uses, without blocking anything", async () => {
+    const globalRule = (await rules()).find((candidate) => candidate.source === "/:path*");
+    const csp = globalRule!.headers.find((header) => header.key === "Content-Security-Policy-Report-Only")?.value ?? "";
+    for (const part of ["js.stripe.com", "challenges.cloudflare.com", "connect.facebook.net", "cloudflarestream.com", "videodelivery.net"])
+      expect(csp).toContain(part);
+    expect(globalRule!.headers.some((header) => header.key === "Content-Security-Policy")).toBe(false);
+  });
+
   it("applies global baseline security headers across all routes", async () => {
     const globalRule = (await rules()).find((candidate) => candidate.source === "/:path*");
     expect(globalRule).toBeDefined();
-    expect(Object.fromEntries(globalRule!.headers.map((header) => [header.key, header.value]))).toEqual({
+    expect(Object.fromEntries(globalRule!.headers.map((header) => [header.key, header.value]))).toMatchObject({
       "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "strict-origin-when-cross-origin",
       "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
@@ -44,10 +52,10 @@ describe("client room headers", () => {
       rule.headers.some((h) => h.key === "X-Frame-Options" && h.value === "DENY")
     );
     const frameDenied = (path: string) => frameRules.some((rule) => pathToRegexp(rule.source).test(path));
-    for (const path of ["/deliver/abc123token", "/deliver/abc123token/more", "/demo", "/admin/users", "/login", "/signup", "/mfa", "/invite/tok"]) {
+    for (const path of ["/deliver/abc123token", "/deliver/abc123token/more", "/demo", "/admin/users", "/login", "/signup", "/mfa", "/invite/tok", "/", "/waitlist", "/studio-a/deliveries"]) {
       expect(frameDenied(path), path).toBe(true);
     }
-    for (const path of ["/", "/deliverables", "/demo-reel", "/studio-a/deliveries", "/r/Xk7pQ2mA9d", "/p/studio-a"]) {
+    for (const path of ["/r/Xk7pQ2mA9d", "/p/studio-a", "/p"]) {
       expect(frameDenied(path), path).toBe(false);
     }
   });

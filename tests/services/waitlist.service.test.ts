@@ -32,6 +32,7 @@ beforeEach(() => {
     claimDueMessages: vi.fn().mockResolvedValue([]),
     finishMessage: vi.fn().mockResolvedValue(undefined),
     releaseMessage: vi.fn().mockResolvedValue(undefined),
+    setConfirmToken: vi.fn().mockResolvedValue(true),
   };
 });
 
@@ -40,10 +41,10 @@ describe("WaitlistService", () => {
   const input = { email: " Ann@test.com ", referralCode: "ABCD1234", referralPoints: 10 };
 
   it("adds someone and queues their confirmation, the same for a repeat", async () => {
-    expect(await service().join(input)).toEqual({ created: true, emailQueued: true });
+    expect(await service().join(input)).toEqual({ entryId: "id-0", created: true, emailQueued: true });
     repo.join.mockResolvedValue({ entryId: "id-0", created: false });
-    expect(await service().join(input)).toEqual({ created: false, emailQueued: true });
-    expect(repo.queueConfirmation).toHaveBeenCalledWith("ann@test.com", true);
+    expect(await service().join(input)).toEqual({ entryId: "id-0", created: false, emailQueued: true });
+    expect(repo.queueConfirmation).toHaveBeenCalledWith("ann@test.com");
   });
 
   it("ignores referral codes while the program is off, and refuses disposable addresses", async () => {
@@ -80,7 +81,8 @@ describe("WaitlistEmailService", () => {
   const service = () => new WaitlistEmailService(repo as never, { sendEmail }, { get } as never);
   const message = (kind: string, extra: object = {}) => ({
     id: "m1", kind, attempts: 1, entryId: "e1", email: "ann@test", name: "Ann Lee", status: "pending",
-    referralCode: "ABCD1234", position: 4, unsubscribeToken: "u-1", subject: null, body: null, ...extra,
+    referralCode: "ABCD1234", position: 4, unsubscribeToken: "u-1", subject: null, body: null,
+    confirmedAt: "2026-12-01T10:00:00Z", ...extra,
   });
   const sendOne = async (m: object) => {
     repo.claimDueMessages.mockResolvedValue([m]);
@@ -101,6 +103,14 @@ describe("WaitlistEmailService", () => {
     expect(email.text).toContain(`${ORIGIN}/waitlist?ref=ABCD1234`);
     expect(email.text).toContain(`${ORIGIN}/waitlist/unsubscribe?t=u-1`);
     expect(repo.finishMessage).toHaveBeenCalledWith(expect.objectContaining({ id: "m1" }), null);
+  });
+
+  it("asks an unconfirmed person to confirm first, with no place or referral link", async () => {
+    const { email } = await sendOne(message("confirmation", { confirmedAt: null }));
+    const token = email.text.match(/\/waitlist\/confirm\?token=([0-9a-f]{64})/)[1];
+    expect(repo.setConfirmToken).toHaveBeenCalledWith("e1", hash(token));
+    expect(email.text).not.toContain("?ref=");
+    expect(email.text).not.toContain("at number");
   });
 
   it("leaves out the referral link when the program is off, and the place once invited", async () => {

@@ -7,9 +7,11 @@ import type {
   AdminWaitlistStats,
   JoinWaitlistDTO,
   WaitlistAudience,
+  WaitlistConfirmation,
   WaitlistDueMessage,
   WaitlistEntry,
 } from "@/core/entities/waitlist";
+import { WaitlistBusyError } from "@/core/entities/waitlist";
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- the generated types don't have these tables */
 
@@ -30,7 +32,11 @@ export interface WaitlistLinkRollback {
 }
 
 export interface IWaitlistRepository {
-  /** Adds the address once. `created` is false when it was already on the list. */
+  /**
+   * Adds the address once. `created` is false when it was already on the list. Credits no one and
+   * records no consent: that waits for `confirm`. Throws WaitlistBusyError when too many people
+   * joined in the last hour.
+   */
   join(dto: JoinWaitlistDTO, referralPoints: number): Promise<{ entryId: string; created: boolean }>;
   /** By the hash of an invite's or a reminder's token. */
   findByInviteTokenHash(tokenHash: string): Promise<WaitlistEntry | null>;
@@ -41,8 +47,17 @@ export interface IWaitlistRepository {
   unsubscribe(token: string): Promise<boolean>;
   getMetrics(): Promise<AdminWaitlistStats>;
 
+  // Double opt-in
+  /** Stores the hash of the confirmation link about to be emailed. False when nothing is left to confirm. */
+  setConfirmToken(entryId: string, tokenHash: string): Promise<boolean>;
+  /** Confirms the address the link was sent to and credits the referrer once. Null: unknown link. */
+  confirm(tokenHash: string): Promise<WaitlistConfirmation | null>;
+  /** Retention: unconfirmed sign-ups, IP addresses and old messages. */
+  purge(): Promise<{ entriesDeleted: number; piiCleared: number; messagesDeleted: number }>;
+
   // Emails
-  queueConfirmation(email: string, consent: boolean): Promise<boolean>;
+  /** Queues the confirmation (or, once confirmed, status) email. False when nothing was queued. */
+  queueConfirmation(email: string): Promise<boolean>;
   queueReminders(days: number): Promise<number>;
   claimDueMessages(limit: number): Promise<WaitlistDueMessage[]>;
   finishMessage(message: Pick<WaitlistDueMessage, "id" | "attempts">, error: string | null): Promise<void>;
@@ -132,13 +147,19 @@ export class SupabaseWaitlistRepository implements IWaitlistRepository {
   }
 
   async join(dto: JoinWaitlistDTO, referralPoints: number) {
-    const rows = await this.rpc("waitlist_join", {
-      p_email: dto.email,
-      p_name: dto.name ?? null,
-      p_role: dto.role ?? null,
-      p_referral_code: dto.referralCode ?? null,
-      p_points: referralPoints,
-    });
+    let rows;
+    try {
+      rows = await this.rpc("waitlist_join", {
+        p_email: dto.email,
+        p_name: dto.name ?? null,
+        p_role: dto.role ?? null,
+        p_referral_code: dto.referralCode ?? null,
+        p_points: referralPoints,
+      });
+    } catch (err) {
+      if (err instanceof Error && err.message.includes("waitlist_busy")) throw new WaitlistBusyError("waitlist_busy");
+      throw err;
+    }
     if (!rows?.[0]) throw new Error("waitlist_join returned no row");
     return { entryId: rows[0].entry_id as string, created: rows[0].created as boolean };
   }
@@ -193,8 +214,34 @@ export class SupabaseWaitlistRepository implements IWaitlistRepository {
     };
   }
 
-  async queueConfirmation(email: string, consent: boolean) {
-    return (await this.rpc("waitlist_queue_confirmation", { p_email: email, p_consent: consent })) === true;
+  async setConfirmToken(entryId: string, tokenHash: string) {
+    return (await this.rpc("waitlist_set_confirm_token", { p_entry_id: entryId, p_token_hash: tokenHash })) === true;
+  }
+
+  async confirm(tokenHash: string): Promise<WaitlistConfirmation | null> {
+    // The hash goes to a function that compares it; still, nothing but a hash may pass.
+    if (!HEX_64.test(tokenHash)) return null;
+    const row = (await this.rpc("waitlist_confirm", { p_token_hash: tokenHash }))?.[0];
+    if (!row) return null;
+    return {
+      entryId: row.entry_id,
+      position: row.position === null || row.position === undefined ? null : Number(row.position),
+      referralCode: row.referral_code,
+      alreadyConfirmed: row.already_confirmed === true,
+    };
+  }
+
+  async purge() {
+    const row = (await this.rpc("waitlist_purge"))?.[0] ?? {};
+    return {
+      entriesDeleted: Number(row.entries_deleted ?? 0),
+      piiCleared: Number(row.pii_cleared ?? 0),
+      messagesDeleted: Number(row.messages_deleted ?? 0),
+    };
+  }
+
+  async queueConfirmation(email: string) {
+    return (await this.rpc("waitlist_queue_confirmation", { p_email: email })) === true;
   }
 
   async queueReminders(days: number) {
@@ -214,6 +261,7 @@ export class SupabaseWaitlistRepository implements IWaitlistRepository {
       referralCode: row.referral_code,
       position: row.queue_position === null ? null : Number(row.queue_position),
       unsubscribeToken: row.unsubscribe_token,
+      confirmedAt: row.confirmed_at ?? null,
       subject: row.subject ?? null,
       body: row.body ?? null,
     }));

@@ -1,3 +1,4 @@
+import { configuredAppOrigin } from "@/lib/app-origin";
 import { createScopedLogger } from "@/lib/logger";
 import { isProductionRuntime } from "@/lib/runtime";
 
@@ -15,8 +16,16 @@ export const CAPTCHA_FAILED_MESSAGE = "Please complete the security check and tr
  *
  * Without TURNSTILE_SECRET_KEY, every request passes (development). Once the key is set, a
  * missing token fails, and so does Cloudflare being unreachable.
+ *
+ * With `opts.action`, the token must have been solved by a widget with that same action, so a token
+ * from another form is refused. On Vercel production the token's hostname must also be the app's
+ * (Preview hosts vary, so they only check `success` and `action`).
  */
-export async function verifyTurnstileToken(token: string | null | undefined, ip?: string): Promise<boolean> {
+export async function verifyTurnstileToken(
+  token: string | null | undefined,
+  ip?: string,
+  opts?: { action?: string }
+): Promise<boolean> {
   const secret = process.env.TURNSTILE_SECRET_KEY?.trim();
   if (!secret) {
     if (isProductionRuntime()) {
@@ -31,10 +40,27 @@ export async function verifyTurnstileToken(token: string | null | undefined, ip?
     const body = new URLSearchParams({ secret, response: token });
     if (ip && ip !== "127.0.0.1") body.set("remoteip", ip);
     const res = await fetch(SITEVERIFY_URL, { method: "POST", body, signal: AbortSignal.timeout(5000) });
-    const outcome = (await res.json()) as { success?: boolean; "error-codes"?: string[] };
+    const outcome = (await res.json()) as {
+      success?: boolean;
+      action?: string;
+      hostname?: string;
+      "error-codes"?: string[];
+    };
     if (outcome.success !== true) {
       log.info({ errorCodes: outcome["error-codes"] }, "Turnstile refused a token");
       return false;
+    }
+    if (opts?.action && outcome.action !== opts.action) {
+      log.info({ expected: opts.action, got: outcome.action }, "Turnstile token came from another form");
+      return false;
+    }
+    if (process.env.VERCEL_ENV === "production") {
+      const origin = configuredAppOrigin();
+      const expected = origin ? new URL(origin).hostname : null;
+      if (expected && outcome.hostname !== expected) {
+        log.info({ expected, got: outcome.hostname }, "Turnstile token came from another host");
+        return false;
+      }
     }
     return true;
   } catch (err) {

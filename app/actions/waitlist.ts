@@ -9,9 +9,10 @@ import { captchaTokenFrom, rateLimitRefusal } from "@/lib/auth/form-helpers";
 import { configuredAppOrigin } from "@/lib/app-origin";
 import { createScopedLogger } from "@/lib/logger";
 import { sendServerEvent } from "@/lib/meta";
-import { captureWaitlistLead, flushServerEvents } from "@/lib/posthog";
+import { captureWaitlistConfirmed, captureWaitlistLead, flushServerEvents } from "@/lib/posthog";
 import { CAPTCHA_FAILED_MESSAGE, verifyTurnstileToken } from "@/lib/security/turnstile";
 import { defaultSiteSetting } from "@/lib/site-settings";
+import { rateLimitIpKey } from "@/lib/security/client-ip";
 import { getClientIp, RATELIMIT_POLICIES } from "@/lib/upstash";
 import { checkStatusSchema, joinWaitlistSchema } from "@/lib/validations/waitlist";
 
@@ -29,6 +30,11 @@ const FAILED = "Something went wrong. Please try again in a minute.";
 /** Meta counts a Lead once per id, so someone joining twice is counted once. */
 function leadEventId(email: string): string {
   return `lead_${createHash("sha256").update(`waitlist:${email.toLowerCase()}`).digest("hex").slice(0, 32)}`;
+}
+
+/** What the per-address limits count: a hash, so the address itself never sits in Redis. */
+function emailLimitKey(email: string): string {
+  return createHash("sha256").update(email.toLowerCase().trim()).digest("hex");
 }
 
 async function waitlistSettings() {
@@ -76,9 +82,11 @@ export async function joinWaitlistAction(formData: FormData): Promise<WaitlistAc
   if (field("hp_field")) return { success: true, eventId: leadEventId(email) };
 
   const ip = await getClientIp();
-  const limited = await rateLimitRefusal(RATELIMIT_POLICIES.waitlistJoin, [ip]);
+  const limited =
+    (await rateLimitRefusal(RATELIMIT_POLICIES.waitlistJoin, [rateLimitIpKey(ip)])) ??
+    (await rateLimitRefusal(RATELIMIT_POLICIES.waitlistJoinEmail, [emailLimitKey(email)]));
   if (limited) return { success: false, error: limited };
-  if (!(await verifyTurnstileToken(captchaTokenFrom(formData), ip))) {
+  if (!(await verifyTurnstileToken(captchaTokenFrom(formData), ip, { action: "waitlist" }))) {
     return { success: false, error: CAPTCHA_FAILED_MESSAGE };
   }
 
@@ -87,7 +95,7 @@ export async function joinWaitlistAction(formData: FormData): Promise<WaitlistAc
 
   try {
     const services = await getServerServices();
-    const { created, emailQueued } = await services.waitlist.join({
+    const { entryId, created, emailQueued } = await services.waitlist.join({
       email,
       name,
       role,
@@ -101,7 +109,7 @@ export async function joinWaitlistAction(formData: FormData): Promise<WaitlistAc
       const headerList = await headers();
       after(async () => {
         try {
-          captureWaitlistLead({ email, role, referralCode, status: "pending" });
+          captureWaitlistLead({ entryId, role, referralCode, status: "pending" });
           await sendServerEvent({
             eventName: "Lead",
             eventId,
@@ -133,9 +141,11 @@ export async function checkWaitlistStatusAction(formData: FormData): Promise<Wai
   if (!parsed.success) return { success: false, error: parsed.error.issues[0]?.message ?? "Check the form." };
 
   const ip = await getClientIp();
-  const limited = await rateLimitRefusal(RATELIMIT_POLICIES.waitlistStatus, [ip]);
+  const limited =
+    (await rateLimitRefusal(RATELIMIT_POLICIES.waitlistStatus, [rateLimitIpKey(ip)])) ??
+    (await rateLimitRefusal(RATELIMIT_POLICIES.waitlistStatusEmail, [emailLimitKey(parsed.data.email)]));
   if (limited) return { success: false, error: limited };
-  if (!(await verifyTurnstileToken(captchaTokenFrom(formData), ip))) {
+  if (!(await verifyTurnstileToken(captchaTokenFrom(formData), ip, { action: "waitlist-status" }))) {
     return { success: false, error: CAPTCHA_FAILED_MESSAGE };
   }
 
@@ -159,6 +169,57 @@ export async function unsubscribeWaitlistAction(token: string): Promise<Waitlist
     return found ? { success: true } : { success: false, error: "This unsubscribe link isn't valid." };
   } catch (err) {
     log.error({ err }, "Could not unsubscribe");
+    return { success: false, error: FAILED };
+  }
+}
+
+export interface WaitlistConfirmState {
+  success: boolean;
+  error?: string;
+  /** Place in the queue; null when they aren't pending any more. */
+  position?: number | null;
+  /** Their link to share; null while referrals are off. */
+  referralLink?: string | null;
+}
+
+const CONFIRM_TOKEN = /^[0-9a-f]{64}$/;
+
+/** The button on /waitlist/confirm. The token in the email is the credential. */
+export async function confirmWaitlistAction(token: string): Promise<WaitlistConfirmState> {
+  const invalid = "This confirmation link isn't valid. Join the waitlist again and we'll send a new one.";
+  const value = String(token ?? "").trim();
+  if (!CONFIRM_TOKEN.test(value)) return { success: false, error: invalid };
+
+  const limited = await rateLimitRefusal(RATELIMIT_POLICIES.waitlistConfirm, [rateLimitIpKey(await getClientIp())]);
+  if (limited) return { success: false, error: limited };
+
+  try {
+    const services = await getServerServices();
+    const confirmation = await services.waitlist.confirm(value);
+    if (!confirmation) return { success: false, error: invalid };
+
+    if (!confirmation.alreadyConfirmed) {
+      after(async () => {
+        try {
+          captureWaitlistConfirmed({ entryId: confirmation.entryId });
+        } catch (err) {
+          log.warn({ err }, "Could not record the confirmation");
+        } finally {
+          await flushServerEvents();
+        }
+      });
+    }
+
+    const settings = await waitlistSettings();
+    const origin = configuredAppOrigin();
+    return {
+      success: true,
+      position: confirmation.position,
+      referralLink:
+        settings.referralsEnabled && origin ? `${origin}/waitlist?ref=${confirmation.referralCode}` : null,
+    };
+  } catch (err) {
+    log.error({ err }, "Could not confirm the waitlist spot");
     return { success: false, error: FAILED };
   }
 }

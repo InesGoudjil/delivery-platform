@@ -10,10 +10,24 @@ export async function bypassCookieValue(secret: string): Promise<string> {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+/** Constant-time comparison: both sides are hashed first, so the lengths match and timing tells nothing. */
+export async function secretsMatch(a: string, b: string): Promise<boolean> {
+  const encoder = new TextEncoder();
+  const [x, y] = await Promise.all([
+    crypto.subtle.digest("SHA-256", encoder.encode(a)),
+    crypto.subtle.digest("SHA-256", encoder.encode(b)),
+  ]);
+  const left = new Uint8Array(x);
+  const right = new Uint8Array(y);
+  let diff = 0;
+  for (let i = 0; i < left.length; i++) diff |= left[i] ^ right[i];
+  return diff === 0;
+}
+
 export async function isWaitlistBypassed(request: NextRequest): Promise<boolean> {
   const secret = process.env.WAITLIST_BYPASS_SECRET;
   const cookie = request.cookies.get(WAITLIST_BYPASS_COOKIE_NAME)?.value;
-  return Boolean(secret && cookie && cookie === (await bypassCookieValue(secret)));
+  return Boolean(secret && cookie && (await secretsMatch(cookie, await bypassCookieValue(secret))));
 }
 
 /**
@@ -39,7 +53,7 @@ export async function handleWaitlistMiddleware(
 ): Promise<NextResponse | null> {
   const { pathname, searchParams } = request.nextUrl;
   const secret = process.env.WAITLIST_BYPASS_SECRET;
-  const preview = searchParams.get("preview") || searchParams.get("bypass");
+  const preview = searchParams.get("preview");
 
   const redirectTo = (url: URL): NextResponse => {
     const response = NextResponse.redirect(url);
@@ -47,10 +61,9 @@ export async function handleWaitlistMiddleware(
     return response;
   };
 
-  if (preview && (preview === "clear" || (secret && preview === secret))) {
+  if (preview && (preview === "clear" || (secret && (await secretsMatch(preview, secret))))) {
     const url = request.nextUrl.clone();
     url.searchParams.delete("preview");
-    url.searchParams.delete("bypass");
     const response = redirectTo(url);
     if (preview === "clear") {
       response.cookies.delete(WAITLIST_BYPASS_COOKIE_NAME);

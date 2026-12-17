@@ -15,10 +15,12 @@ import { ReasonDialog } from "../../../_components/reason-dialog";
 import { formatDate, formatRelative } from "../../../_lib/format";
 
 type Settings = SiteSettingValue<"waitlist">;
-type NumberKey = "referralPoints" | "inviteDays" | "reminderDays" | "publicCountFrom";
+type NumberKey = "referralPoints" | "referralCap" | "joinsPerHourCap" | "inviteDays" | "reminderDays" | "publicCountFrom";
 
 const NUMBERS: { key: NumberKey; label: string; hint: string; min: number; max: number }[] = [
   { key: "referralPoints", label: "Priority points per referral", hint: "Added each time someone joins with a person's link.", min: 1, max: 1000 },
+  { key: "referralCap", label: "Most referrals that earn points", hint: "A person stops earning points after this many confirmed referrals.", min: 1, max: 1000 },
+  { key: "joinsPerHourCap", label: "Most new sign-ups per hour", hint: "A safety stop for the whole site. Above it, people are asked to try again later.", min: 10, max: 100_000 },
   { key: "inviteDays", label: "Days an invite works", hint: "For invites sent from now on.", min: 1, max: 90 },
   { key: "reminderDays", label: "Remind this many days before it expires", hint: "0 sends no reminders.", min: 0, max: 30 },
   { key: "publicCountFrom", label: "Show the number of people from", hint: "The page shows the real number from here up. 0 never shows it.", min: 0, max: 1_000_000 },
@@ -39,17 +41,22 @@ export function SettingsClient({
   mode,
   lastRun,
   originMissing,
+  overrideDisagrees,
 }: {
   settings: Settings;
   updatedAt: string | null;
   mode: WaitlistMode;
   lastRun: { at: string | null; status: string | null } | null;
   originMissing: boolean;
+  /** WAITLIST_OVERRIDE is set and says something other than the saved switch. */
+  overrideDisagrees: boolean;
 }) {
   const id = useId();
   const [draft, setDraft] = useState<Settings>(settings);
   const [numbers, setNumbers] = useState<Record<NumberKey, string>>({
     referralPoints: String(settings.referralPoints),
+    referralCap: String(settings.referralCap),
+    joinsPerHourCap: String(settings.joinsPerHourCap),
     inviteDays: String(settings.inviteDays),
     reminderDays: String(settings.reminderDays),
     publicCountFrom: String(settings.publicCountFrom),
@@ -63,6 +70,8 @@ export function SettingsClient({
   const next: Settings = {
     ...draft,
     referralPoints: Number(numbers.referralPoints),
+    referralCap: Number(numbers.referralCap),
+    joinsPerHourCap: Number(numbers.joinsPerHourCap),
     inviteDays: Number(numbers.inviteDays),
     reminderDays: Number(numbers.reminderDays),
     publicCountFrom: Number(numbers.publicCountFrom),
@@ -105,6 +114,12 @@ export function SettingsClient({
             <p role="alert" className="text-sm text-amber-600 dark:text-amber-400">
               The environment forces the pages {mode.on ? "on" : "off"}, but the database&apos;s sign-up check follows this
               switch. Save the same value here so they agree.
+            </p>
+          )}
+          {overrideDisagrees && (
+            <p role="alert" className="text-sm text-amber-600 dark:text-amber-400">
+              WAITLIST_OVERRIDE is set and disagrees with the saved switch. Google and direct sign-ups follow the saved
+              switch, not WAITLIST_OVERRIDE.
             </p>
           )}
           <p className="text-xs text-muted-foreground">

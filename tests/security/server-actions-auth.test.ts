@@ -81,6 +81,10 @@ const PUBLIC_ACTIONS: Record<string, PublicActionEntry> = {
     rateLimited: true,
     reason: "the unsubscribe token from the email is the credential; waitlistStatus rate limit per IP",
   },
+  "app/actions/waitlist.ts#confirmWaitlistAction": {
+    rateLimited: true,
+    reason: "the confirmation token from the email is the credential (hex-checked, stored hashed); waitlistConfirm rate limit per IP",
+  },
   "app/actions/inquiries.ts#submitPortfolioInquiryAction": {
     rateLimited: false,
     reason: "lead form on public portfolio pages. Not rate limited: every call emails the filmmaker",

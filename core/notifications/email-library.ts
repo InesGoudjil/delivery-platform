@@ -46,7 +46,7 @@ export type EmailBlock =
   | { kind: "text"; text: string; when?: string }
   | { kind: "quote"; text: string; when?: string }
   /** A line that is only a link; shown as a button, with the address printed below it. */
-  | { kind: "link"; variable: string; when?: string };
+  | { kind: "link"; variable: string; when?: string; /** Overrides the email's button label. */ label?: string };
 
 export interface LibraryEmail {
   /** Its number in the library. */
@@ -78,9 +78,12 @@ export const LIBRARY_EMAILS: Record<LibraryEmailId, LibraryEmail> = {
     stream: "transactional",
     subject: "Your place on the CineSpace waitlist",
     required: ["first_name"],
-    optional: ["position", "referral_link", "invited", "registered"],
+    optional: ["confirm_link", "position", "referral_link", "invited", "registered"],
     body: [
       { kind: "p", text: "Hi {{first_name}}," },
+      { kind: "p", text: "Someone, hopefully you, asked to join the CineSpace waitlist with this address. Confirm it to hold your spot:", when: "confirm_link" },
+      { kind: "link", variable: "confirm_link", label: "Confirm your spot", when: "confirm_link" },
+      { kind: "p", text: "Until you do, you aren't on the list, and you won't get anything else from us. If it wasn't you, ignore this email.", when: "confirm_link" },
       { kind: "p", text: "You're on the CineSpace waitlist, at number {{position}}.", when: "position" },
       { kind: "p", text: "We're opening in small groups. When it's your turn, you get an invite at this address.", when: "position" },
       { kind: "p", text: "Want to move up? Share your link. You move up the queue each time someone joins with it:", when: "referral_link" },

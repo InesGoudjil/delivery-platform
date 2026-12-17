@@ -1,4 +1,5 @@
 import { Metadata } from "next";
+import { unstable_cache } from "next/cache";
 import { getServerServices } from "@/core/server";
 import { WaitlistScreen } from "@/components/waitlist/WaitlistScreen";
 import { createScopedLogger } from "@/lib/logger";
@@ -33,6 +34,10 @@ export const metadata: Metadata = {
   },
 };
 
+/** The public number is one full-table count, so it's read once a minute for everyone (the page stays dynamic for ?ref=). */
+const cachedPublicCount = (count: () => Promise<number>) =>
+  unstable_cache(count, ["waitlist-public-count"], { revalidate: 60, tags: ["waitlist-public-count"] })();
+
 export default async function WaitlistPage(props: { searchParams?: Promise<{ ref?: string | string[] }> }) {
   const ref = (await props.searchParams)?.ref;
   const rawRef = typeof ref === "string" ? ref.trim() : "";
@@ -44,7 +49,7 @@ export default async function WaitlistPage(props: { searchParams?: Promise<{ ref
     const services = await getServerServices();
     settings = await services.siteSettings.get("waitlist");
     if (settings.publicCountFrom > 0) {
-      const joined = await services.waitlist.publicCount();
+      const joined = await cachedPublicCount(() => services.waitlist.publicCount());
       if (joined >= settings.publicCountFrom) count = joined;
     }
   } catch (err) {

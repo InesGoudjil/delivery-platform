@@ -118,11 +118,18 @@ async function run(req: NextRequest) {
       log.error({ err }, "Waitlist emails failed");
       return null;
     });
+    // Retention (old unconfirmed sign-ups, IP addresses, sent messages). Its failure never fails the emails.
+    let purge: Awaited<ReturnType<typeof services.waitlist.purge>> | null = null;
+    try {
+      purge = await services.waitlist.purge();
+    } catch (err) {
+      log.error({ err }, "Waitlist purge failed");
+    }
     await beat(() =>
       services.heartbeat.finished(
         HEARTBEAT_JOBS.waitlist,
         waitlist && waitlist.failed === 0 ? "ok" : "failed",
-        waitlist,
+        waitlist ? { ...waitlist, purge } : waitlist,
         waitlist && waitlist.failed === 0
           ? null
           : waitlist

@@ -9,6 +9,7 @@ const PRIVATE_PATH_PREFIXES = [
   "/deliver", // client rooms: /deliver/<share token>
   "/r", // short links to client rooms: /r/<code>
   "/waitlist/unsubscribe", // ?t=<unsubscribe token>
+  "/waitlist/confirm", // ?token=<confirmation token>
   "/invite", // workspace invitations: /invite/<token>
   "/welcome", // setup links for accounts the team made: /welcome/<token>
   "/login",

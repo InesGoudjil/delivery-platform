@@ -18,6 +18,19 @@ export interface JoinWaitlistDTO {
   referralCode?: string | null;
 }
 
+/** Joining is refused for now: too many people joined in the last hour. Never shown as such. */
+export class WaitlistBusyError extends Error {}
+
+/** What the confirmation link opens. */
+export interface WaitlistConfirmation {
+  entryId: string;
+  /** Place in the queue; null when they aren't pending any more. */
+  position: number | null;
+  referralCode: string;
+  /** True when the link was opened before: nothing changed. */
+  alreadyConfirmed: boolean;
+}
+
 /** What an invite link opens. `used` and `expired` are told apart so the page can say which. */
 export type WaitlistInviteCheck =
   | { state: "valid"; entry: WaitlistEntry }
@@ -38,6 +51,8 @@ export interface WaitlistDueMessage {
   referralCode: string;
   position: number | null;
   unsubscribeToken: string;
+  /** When they confirmed their address; null until they click the confirmation link. */
+  confirmedAt: string | null;
   /** Broadcasts only. */
   subject: string | null;
   body: string | null;

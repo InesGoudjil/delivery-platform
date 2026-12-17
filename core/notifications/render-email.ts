@@ -69,7 +69,7 @@ function blockHtml(block: EmailBlock, values: EmailValues, accent: string, butto
       const href = escapeHtml(safeHref(absoluteLink(valueOf(values, block.variable))));
       return (
         `<p style="margin:24px 0 8px;"><a href="${href}" style="display:inline-block;padding:12px 22px;border-radius:999px;` +
-        `background:${accent};color:#ffffff;text-decoration:none;font-weight:700;">${escapeHtml(buttonLabel)}</a></p>` +
+        `background:${accent};color:#ffffff;text-decoration:none;font-weight:700;">${escapeHtml(block.label ?? buttonLabel)}</a></p>` +
         `<p style="margin:0 0 16px;font-size:12px;color:#71717a;word-break:break-all;">${href}</p>`
       );
     }
@@ -84,7 +84,7 @@ function blockText(block: EmailBlock, values: EmailValues, buttonLabel: string):
     case "quote":
       return `"${fill(block.text, values, (v) => oneLine(v, QUOTE_MAX))}"`;
     case "link":
-      return `${buttonLabel}: ${absoluteLink(valueOf(values, block.variable))}`;
+      return `${block.label ?? buttonLabel}: ${absoluteLink(valueOf(values, block.variable))}`;
   }
 }
 

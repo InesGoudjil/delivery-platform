@@ -25,6 +25,8 @@ const GLOBAL_SECURITY_HEADERS = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+  // Report-only: nothing is blocked yet. Watch the browser console, then enforce.
+  { key: "Content-Security-Policy-Report-Only", value: buildReportOnlyCsp() },
 ];
 
 /**
@@ -43,6 +45,55 @@ const FRAME_DENY_HEADERS = [
   { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
 ];
 
+/** Pages other sites may frame: public portfolios (/p) and short links (/r, which sets its own CSP). */
+const EMBEDDABLE_PATHS = ["p", "r"];
+
+/** Origins of the services the pages talk to, for the report-only CSP. */
+function cspHosts(...values) {
+  return values.map(hostOf).filter(Boolean).map((host) => `https://${host}`);
+}
+
+function buildReportOnlyCsp() {
+  const supabase = hostOf(process.env.NEXT_PUBLIC_SUPABASE_URL);
+  const posthog = cspHosts(process.env.NEXT_PUBLIC_POSTHOG_HOST, process.env.NEXT_PUBLIC_POSTHOG_UI_HOST).filter(
+    (origin) => origin !== "https://ingest"
+  );
+  const sentry = cspHosts(process.env.NEXT_PUBLIC_SENTRY_DSN?.replace(/^(https?:\/\/)[^@]*@/, "$1"));
+  const r2 = cspHosts(process.env.NEXT_PUBLIC_CLOUDFLARE_R2_PUBLIC_DOMAIN, process.env.CLOUDFLARE_R2_PUBLIC_DOMAIN);
+  const posthogAssets = ["https://eu-assets.i.posthog.com", "https://eu.i.posthog.com"];
+  const directives = {
+    "default-src": ["'self'"],
+    "script-src": [
+      "'self'", "'unsafe-inline'", "'unsafe-eval'", "https://js.stripe.com", "https://challenges.cloudflare.com",
+      "https://connect.facebook.net", ...posthog, ...posthogAssets,
+    ],
+    "style-src": ["'self'", "'unsafe-inline'"],
+    "img-src": [
+      "'self'", "data:", "blob:", "https://www.facebook.com", "https://*.stripe.com", "https://*.cloudflarestream.com",
+      "https://videodelivery.net", ...r2, ...(supabase ? [`https://${supabase}`] : []),
+    ],
+    "media-src": ["'self'", "blob:", "https://*.cloudflarestream.com", "https://videodelivery.net", ...r2],
+    "font-src": ["'self'", "data:"],
+    "connect-src": [
+      "'self'", "https://api.stripe.com", "https://challenges.cloudflare.com", "https://www.facebook.com",
+      "https://connect.facebook.net", "https://*.cloudflarestream.com", "https://videodelivery.net",
+      ...posthog, ...posthogAssets, ...r2, ...sentry, "https://*.ingest.sentry.io", "https://*.ingest.de.sentry.io",
+      ...(supabase ? [`https://${supabase}`, `wss://${supabase}`] : []),
+    ],
+    "frame-src": [
+      "'self'", "https://js.stripe.com", "https://hooks.stripe.com", "https://challenges.cloudflare.com",
+      "https://*.cloudflarestream.com", "https://iframe.videodelivery.net", "https://www.facebook.com",
+    ],
+    "worker-src": ["'self'", "blob:"],
+    "object-src": ["'none'"],
+    "base-uri": ["'self'"],
+    "form-action": ["'self'"],
+  };
+  return Object.entries(directives)
+    .map(([name, sources]) => `${name} ${[...new Set(sources)].join(" ")}`)
+    .join("; ");
+}
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   allowedDevOrigins: ['192.168.100.130'],
@@ -54,6 +105,8 @@ const nextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: GLOBAL_SECURITY_HEADERS },
+      // Everything but the embeddable paths cannot be framed by other sites.
+      { source: `/((?!(?:${EMBEDDABLE_PATHS.join("|")})(?:/|$)).*)`, headers: FRAME_DENY_HEADERS },
       { source: "/deliver/:path*", headers: CLIENT_ROOM_HEADERS },
       { source: "/demo", headers: CLIENT_ROOM_HEADERS },
       { source: "/admin/:path*", headers: FRAME_DENY_HEADERS },

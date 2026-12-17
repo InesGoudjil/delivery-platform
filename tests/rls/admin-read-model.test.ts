@@ -108,10 +108,10 @@ const SEED = `
     ('${D.a1}', '${W.a}', now() - interval '20 minutes'),
     ('${D.a3}', '${W.a}', now() + interval '5 minutes');
 
-  insert into public.waitlist_entries (email, status, referral_code) values
-    ('w1@t', 'pending', 'ref-1'),
-    ('w2@t', 'pending', 'ref-2'),
-    ('w3@t', 'invited', 'ref-3');
+  insert into public.waitlist_entries (email, email_key, status, referral_code) values
+    ('w1@t', 'w1@t', 'pending', 'ref-1'),
+    ('w2@t', 'w2@t', 'pending', 'ref-2'),
+    ('w3@t', 'w3@t', 'invited', 'ref-3');
 
   set session_replication_role = origin;
 `;

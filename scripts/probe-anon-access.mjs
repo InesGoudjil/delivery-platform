@@ -29,7 +29,6 @@ const RPCS = {
   is_workspace_member: { ws_id: "00000000-0000-4000-8000-000000000000", u_id: "00000000-0000-4000-8000-000000000000" },
   is_platform_admin: { u_id: "00000000-0000-4000-8000-000000000000" },
   has_workspace_role: { ws_id: "00000000-0000-4000-8000-000000000000", min_role: "viewer" },
-  get_waitlist_position: { p_entry_id: "00000000-0000-4000-8000-000000000000" },
   recalculate_workspace_storage: { ws_id: "00000000-0000-4000-8000-000000000000" },
 };
 

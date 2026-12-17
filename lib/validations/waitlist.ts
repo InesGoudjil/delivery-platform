@@ -9,9 +9,18 @@ const email = z
   .max(254, "That email address is too long.")
   .email("Please enter a valid email address");
 
+/** Names end up in "Hi ..." greetings and broadcasts, so nothing that looks like a link or an address. */
+const NAME_NOT_ALLOWED = /[\u0000-\u001f\u007f-\u009f]|:\/\/|www\.|@|\b[a-z0-9-]+\.[a-z]{2,}\b/i;
+
+export const joinNameSchema = z
+  .string()
+  .trim()
+  .max(100, "Keep the name under 100 characters.")
+  .refine((value) => !NAME_NOT_ALLOWED.test(value), "Please use just your name, without links or addresses.");
+
 export const joinWaitlistSchema = z.object({
   email,
-  name: z.string().trim().max(100, "Keep the name under 100 characters.").optional(),
+  name: joinNameSchema.optional(),
   referralCode: z.string().trim().max(32).optional(),
   role: z.enum(WAITLIST_ROLES).optional(),
 });

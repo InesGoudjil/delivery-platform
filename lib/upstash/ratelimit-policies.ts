@@ -133,6 +133,32 @@ export const RATELIMIT_POLICIES = {
       `Too many requests. Please try again in ${retryAfter}.`,
   },
 
+  // Per address (the caller keys on a hash of it): one inbox can't be flooded from many IPs.
+  waitlistJoinEmail: {
+    attempts: 3,
+    window: "1 d",
+    keyPrefix: "rl:waitlist:join-email",
+    message: ({ retryAfter }: RatelimitMessageContext) =>
+      `Too many requests for this address. Please try again in ${retryAfter}.`,
+  },
+
+  waitlistStatusEmail: {
+    attempts: 3,
+    window: "1 d",
+    keyPrefix: "rl:waitlist:status-email",
+    message: ({ retryAfter }: RatelimitMessageContext) =>
+      `Too many requests for this address. Please try again in ${retryAfter}.`,
+  },
+
+  // Confirming a place from the emailed link
+  waitlistConfirm: {
+    attempts: 20,
+    window: "1 h",
+    keyPrefix: "rl:waitlist:confirm",
+    message: ({ retryAfter }: RatelimitMessageContext) =>
+      `Too many attempts. Please try again in ${retryAfter}.`,
+  },
+
   // Client feedback submissions on delivery review cuts
   feedbackAdd: {
     attempts: 20,

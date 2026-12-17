@@ -95,7 +95,7 @@ const SEED = `
   insert into public.user_sessions (user_id, session_token_id, is_revoked) values
     ('${U.ownerA}', 'session-a-active', false), ('${U.ownerA}', 'session-a-revoked', true),
     ('${U.ownerB}', 'session-b-active', false);
-  insert into public.waitlist_entries (email, referral_code) values ('early@test', 'REF-EARLY');
+  insert into public.waitlist_entries (email, email_key, referral_code) values ('early@test', 'early@test', 'REF-EARLY');
   insert into public.inquiries (type, name, email, message, workspace_id) values
     ('portfolio_lead', 'Lead', 'lead@test', 'Hello Studio A', '${W.a}');
   insert into public.notification_logs (workspace_id) values ('${W.a}');
@@ -251,9 +251,9 @@ describe("signed-in callers and functions", () => {
     expect(await probe(U.platformAdmin, `public.is_platform_admin('${U.platformAdmin}')`)).toBe(true);
   });
 
-  it("can't call the waitlist position function (only the server does)", async () => {
+  it("have no waitlist position function: the server works out places itself", async () => {
     const call = await as(U.ownerA, `select * from public.get_waitlist_position('${INV.a}')`);
-    expect(isPermissionDenied(call)).toBe(true);
+    expect(call.error).toMatch(/does not exist/);
   });
 });
 
@@ -695,14 +695,16 @@ describe("sessions", () => {
 });
 
 describe("public forms and logs", () => {
-  it("store waitlist sign-ups through the server, and only platform admins read the list", async () => {
+  it("store waitlist sign-ups through the server, and nobody reads the list from a browser", async () => {
     const join = await db.as("service_role", null,
       `insert into public.waitlist_entries (email, referral_code) values ('new@test', 'REF-NEW')`);
     expect(join.error).toBeUndefined();
     expect(wasBlocked(await as(U.stranger,
       `insert into public.waitlist_entries (email, referral_code) values ('me@test', 'REF-ME')`))).toBe(true);
-    expect(await user(U.ownerA, "waitlist_entries")).toBe(0);
-    expect(await user(U.platformAdmin, "waitlist_entries")).toBe(1);
+    // The admin panel reads the list with the service role; no browser role may, platform admins included.
+    for (const caller of [U.ownerA, U.platformAdmin]) {
+      expect((await as(caller, "select * from public.waitlist_entries")).error, caller).toMatch(/permission denied/i);
+    }
   });
 
   it("store inquiries through the server, readable only by the receiving workspace", async () => {

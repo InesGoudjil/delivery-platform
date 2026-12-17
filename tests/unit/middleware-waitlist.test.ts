@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { WAITLIST_BYPASS_COOKIE_NAME, bypassCookieValue, handleWaitlistMiddleware } from "@/lib/middleware/waitlist";
+import { WAITLIST_BYPASS_COOKIE_NAME, bypassCookieValue, handleWaitlistMiddleware, secretsMatch } from "@/lib/middleware/waitlist";
 import { WAITLIST_MODE_CACHE_MS, forgetWaitlistMode, getWaitlistMode } from "@/lib/middleware/waitlist-mode";
 
 const originalEnv = process.env;
@@ -114,5 +114,22 @@ describe("handleWaitlistMiddleware", () => {
     process.env.WAITLIST_OVERRIDE = "on";
     expect((await go("/waitlist?preview=clear"))?.headers.get("set-cookie")).toContain(`${WAITLIST_BYPASS_COOKIE_NAME}=;`);
     expect((await go("/?preview="))?.headers.get("location")).toContain("/waitlist");
+  });
+
+  it("no longer accepts ?bypass=, only ?preview=", async () => {
+    process.env.WAITLIST_OVERRIDE = "on";
+    process.env.WAITLIST_BYPASS_SECRET = "team_secret";
+    const res = await go("/?bypass=team_secret");
+    expect(res?.headers.get("location")).toContain("/waitlist");
+    expect(res?.headers.get("set-cookie")).toBeNull();
+  });
+});
+
+describe("secretsMatch", () => {
+  it("compares equal secrets, and refuses different ones including different lengths", async () => {
+    expect(await secretsMatch("abc", "abc")).toBe(true);
+    expect(await secretsMatch("abc", "abd")).toBe(false);
+    expect(await secretsMatch("abc", "abcd")).toBe(false);
+    expect(await secretsMatch("", "abc")).toBe(false);
   });
 });

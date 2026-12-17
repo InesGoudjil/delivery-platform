@@ -38,6 +38,16 @@ export const SITE_SETTINGS = {
       joinsOpen: z.boolean(),
       referralsEnabled: z.boolean(),
       referralPoints: z.number().int().min(1).max(1000),
+      /**
+       * Most referrals that earn a person points. The database reads this key too
+       * (waitlist_confirm); a saved value without it keeps working.
+       */
+      referralCap: z.number().int().min(1).max(1000).default(25),
+      /**
+       * Most new people the whole list takes in an hour; above it joining is refused. Read by the
+       * database (waitlist_join), so it holds when Redis is down.
+       */
+      joinsPerHourCap: z.number().int().min(10).max(100_000).default(500),
       /** How long an invite link works. */
       inviteDays: z.number().int().min(1).max(90),
       /** How long before an invite expires its reminder goes out. 0: no reminders. */
@@ -50,6 +60,8 @@ export const SITE_SETTINGS = {
       joinsOpen: true,
       referralsEnabled: true,
       referralPoints: 10,
+      referralCap: 25,
+      joinsPerHourCap: 500,
       inviteDays: 7,
       reminderDays: 2,
       publicCountFrom: 100,

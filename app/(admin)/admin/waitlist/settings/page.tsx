@@ -1,7 +1,7 @@
 import { requirePlatformAdminPage } from "@/core/admin/context";
 import { HEARTBEAT_JOBS } from "@/core/repositories/system-heartbeat.repository";
 import { configuredAppOrigin } from "@/lib/app-origin";
-import { forgetWaitlistMode, getWaitlistMode } from "@/lib/middleware/waitlist-mode";
+import { forgetWaitlistMode, getWaitlistMode, waitlistOverride } from "@/lib/middleware/waitlist-mode";
 import { AdminLoadError } from "../../../_components/page-header";
 import { attempt } from "../../../_lib/data";
 import { WaitlistFrame } from "../waitlist-frame";
@@ -30,6 +30,7 @@ export default async function AdminWaitlistSettingsPage() {
           mode={mode}
           lastRun={heartbeat.ok && heartbeat.value ? { at: heartbeat.value.lastFinishedAt, status: heartbeat.value.lastStatus } : null}
           originMissing={configuredAppOrigin() === null}
+          overrideDisagrees={waitlistOverride() !== null && waitlistOverride() !== saved.value.value.enabled}
         />
       ) : (
         <AdminLoadError what="the waitlist settings" error={saved.error} />

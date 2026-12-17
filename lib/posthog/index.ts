@@ -5,6 +5,7 @@ export {
   groupServerEntity,
   flushServerEvents,
   captureWaitlistLead,
+  captureWaitlistConfirmed,
   captureSignup,
   captureLogin,
   captureCheckoutInitiated,

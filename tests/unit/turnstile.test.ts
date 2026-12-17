@@ -60,4 +60,29 @@ describe("verifyTurnstileToken", () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("network down"));
     await expect(verifyTurnstileToken("token-2")).resolves.toBe(false);
   });
+
+  it("refuses a token solved for another action, and accepts a matching one", async () => {
+    vi.stubEnv("TURNSTILE_SECRET_KEY", "secret");
+    cloudflareAnswers({ success: true, action: "contact" });
+    await expect(verifyTurnstileToken("t", undefined, { action: "waitlist" })).resolves.toBe(false);
+    cloudflareAnswers({ success: true, action: "waitlist" });
+    await expect(verifyTurnstileToken("t", undefined, { action: "waitlist" })).resolves.toBe(true);
+    cloudflareAnswers({ success: true });
+    await expect(verifyTurnstileToken("t")).resolves.toBe(true);
+  });
+
+  it("checks the hostname on Vercel production only", async () => {
+    vi.stubEnv("TURNSTILE_SECRET_KEY", "secret");
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://cinespace.pro");
+
+    vi.stubEnv("VERCEL_ENV", "production");
+    cloudflareAnswers({ success: true, hostname: "evil.example" });
+    await expect(verifyTurnstileToken("t")).resolves.toBe(false);
+    cloudflareAnswers({ success: true, hostname: "cinespace.pro" });
+    await expect(verifyTurnstileToken("t")).resolves.toBe(true);
+
+    vi.stubEnv("VERCEL_ENV", "preview");
+    cloudflareAnswers({ success: true, hostname: "branch-abc.vercel.app" });
+    await expect(verifyTurnstileToken("t")).resolves.toBe(true);
+  });
 });

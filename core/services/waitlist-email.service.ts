@@ -24,7 +24,9 @@ export interface WaitlistFlushResult {
 
 /** "Ann" from "Ann Lee", or "there" ("Hi there,"). */
 export function firstName(name: string | null | undefined): string {
-  return oneLine(name ?? "", 60).split(" ")[0] || "there";
+  const word = oneLine(name ?? "", 60).split(" ")[0] ?? "";
+  if (!word || /:\/\/|www\.|@|\b[a-z0-9-]+\.[a-z]{2,}\b/i.test(word)) return "there";
+  return word;
 }
 
 export const BROADCAST_PLACEHOLDERS = ["first_name", "signup_link"] as const;
@@ -42,15 +44,37 @@ export function renderBroadcast(
   values: { first_name: string; signup_link: string },
   unsubscribeUrl: string
 ): RenderedEmail {
-  const fill = (text: string) =>
-    text.replace(/\{\{\s*(first_name|signup_link)\s*\}\}/g, (_match, name: keyof typeof values) => values[name]);
-  const title = oneLine(fill(subject), 150);
-  const text = fill(body.replace(/\r\n/g, "\n")).trim();
+  const placeholder = /\{\{\s*(first_name|signup_link)\s*\}\}/g;
+  const title = oneLine(
+    subject.replace(placeholder, (_match, name: keyof typeof values) => values[name]),
+    150
+  );
+  const text = body
+    .replace(/\r\n/g, "\n")
+    .replace(placeholder, (_match, name: keyof typeof values) => values[name])
+    .trim();
+  // Only the author's own addresses become links. signup_link is ours, so it is linked on purpose;
+  // first_name (typed by the visitor) is escaped text that never becomes a link.
   const link = (escaped: string) =>
     escaped.replace(/https?:\/\/[^\s<]+[^\s<.,;:!?)]/g, (url) => `<a href="${url}" style="color:#f5551d;">${url}</a>`);
-  const contentHtml = text
+  const signupLink = `<a href="${escapeHtml(values.signup_link)}" style="color:#f5551d;">${escapeHtml(values.signup_link)}</a>`;
+  // Split on the placeholders so the author's pieces are linked and the values never are.
+  const render = (paragraph: string) =>
+    paragraph
+      .split(/(\{\{\s*(?:first_name|signup_link)\s*\}\})/)
+      .map((piece) => {
+        const name = piece.match(/^\{\{\s*(first_name|signup_link)\s*\}\}$/)?.[1];
+        if (name === "signup_link") return signupLink;
+        if (name === "first_name") return escapeHtml(values.first_name);
+        return link(escapeHtml(piece));
+      })
+      .join("")
+      .replace(/\n/g, "<br/>");
+  const contentHtml = body
+    .replace(/\r\n/g, "\n")
+    .trim()
     .split(/\n{2,}/)
-    .map((paragraph) => `<p style="margin:0 0 16px;">${link(escapeHtml(paragraph)).replace(/\n/g, "<br/>")}</p>`)
+    .map((paragraph) => `<p style="margin:0 0 16px;">${render(paragraph)}</p>`)
     .join("");
   return withUnsubscribe(
     {
@@ -205,6 +229,21 @@ export class WaitlistEmailService {
     }
 
     if (message.kind === "confirmation") {
+      if (!message.confirmedAt) {
+        // Not proven to be theirs yet: only the confirmation link. No place, no referral link.
+        const token = crypto.randomBytes(32).toString("hex");
+        if (!(await this.repo.setConfirmToken(message.entryId, hashInviteToken(token)))) return null;
+        return {
+          email: withUnsubscribe(
+            renderLibraryEmail(
+              "waitlist-confirmation",
+              { first_name, confirm_link: `${origin}/waitlist/confirm?token=${token}` },
+              layout
+            ),
+            unsubscribeUrl
+          ),
+        };
+      }
       const pending = message.status === "pending";
       return {
         email: withUnsubscribe(

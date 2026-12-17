@@ -41,6 +41,7 @@ export function WaitlistForm({
 
   function show(next: View) {
     setError(null);
+    setCaptchaToken(null); // The widget's action follows the view, and a token only fits its own action.
     setView(next);
   }
 
@@ -78,7 +79,7 @@ export function WaitlistForm({
         <p>
           {view === "joined" ? (
             <>
-              We&apos;ve saved <b>{email}</b>. Your place on the list is in the email we&apos;re sending you.
+              Check your inbox to confirm your spot. We&apos;re sending a link to <b>{email}</b>. You&apos;re on the list once you open it.
             </>
           ) : (
             <>
@@ -112,7 +113,7 @@ export function WaitlistForm({
         <>
           {/* Honeypot: people don't see it, bots fill it in. */}
           <div aria-hidden style={{ position: "absolute", left: "-9999px" }}>
-            <input type="text" name="hp_field" tabIndex={-1} autoComplete="off" />
+            <input type="text" name="hp_field" tabIndex={-1} autoComplete="off" aria-hidden="true" />
           </div>
           <input type="hidden" name="referralCode" value={referralCode} />
           <div className="wl-field">
@@ -175,7 +176,7 @@ export function WaitlistForm({
         </div>
       )}
 
-      <TurnstileWidget ref={captchaRef} action="waitlist" onToken={setCaptchaToken} />
+      <TurnstileWidget ref={captchaRef} action={view === "join" ? "waitlist" : "waitlist-status"} onToken={setCaptchaToken} />
 
       <Button type="submit" className="wl-cta h-auto" disabled={pending || !email || (isCaptchaEnabled() && !captchaToken)}>
         {pending ? (
