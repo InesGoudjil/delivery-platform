@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import type { IWaitlistRepository } from "@/core/repositories/waitlist.repository";
+import type { IWaitlistRepository, WaitlistLinkRollback } from "@/core/repositories/waitlist.repository";
 import type { IEmailProvider } from "@/core/providers/email";
 import type { WaitlistDueMessage } from "@/core/entities/waitlist";
 import { renderLibraryEmail, type RenderedEmail } from "@/core/notifications/render-email";
@@ -98,10 +98,9 @@ export class WaitlistEmailService {
     let failuresInARow = 0;
 
     for (const message of await this.repo.claimDueMessages(limit)) {
-      // Handed over but not tried: they count this attempt and come back later.
+      // Provider looks down: put untried messages back without burning retry attempts.
       if (failuresInARow >= MAX_FAILURES_IN_A_ROW) {
-        await this.repo.finishMessage(message, "Not tried: the emails before it failed.");
-        result.failed++;
+        await this.repo.releaseMessage(message);
         continue;
       }
       let error: string | null = null;
@@ -148,23 +147,41 @@ export class WaitlistEmailService {
     settings: SiteSettingValue<"waitlist">
   ): Promise<string | null> {
     const unsubscribeUrl = `${origin}/waitlist/unsubscribe?t=${message.unsubscribeToken}`;
-    const email = await this.render(message, origin, settings, unsubscribeUrl);
-    if (!email) return null; // Not invited any more: nothing to send.
+    const prepared = await this.render(message, origin, settings, unsubscribeUrl);
+    if (!prepared) return null; // Not invited any more: nothing to send.
 
     const marketing = message.kind === "reminder" || message.kind === "broadcast";
-    const sent = await this.emailProvider.sendEmail({
-      to: message.email,
-      ...email,
-      fromName: SENDER,
-      replyTo: env.EMAIL_REPLY_TO || undefined,
-      headers: marketing
-        ? {
-            "List-Unsubscribe": `<${origin}/api/waitlist/unsubscribe?t=${message.unsubscribeToken}>`,
-            "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
-          }
-        : undefined,
-    });
-    return sent.success ? null : sent.error || "The email couldn't be sent.";
+    let sent: { success: boolean; error?: string };
+    try {
+      sent = await this.emailProvider.sendEmail({
+        to: message.email,
+        ...prepared.email,
+        fromName: SENDER,
+        replyTo: env.EMAIL_REPLY_TO || undefined,
+        headers: marketing
+          ? {
+              "List-Unsubscribe": `<${origin}/api/waitlist/unsubscribe?t=${message.unsubscribeToken}>`,
+              "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+            }
+          : undefined,
+      });
+    } catch (err) {
+      if (prepared.rollback) await this.rollbackLink(prepared.rollback);
+      throw err;
+    }
+    if (!sent.success) {
+      if (prepared.rollback) await this.rollbackLink(prepared.rollback);
+      return sent.error || "The email couldn't be sent.";
+    }
+    return null;
+  }
+
+  private async rollbackLink(rollback: WaitlistLinkRollback): Promise<void> {
+    try {
+      await this.repo.restoreLink(rollback);
+    } catch (err) {
+      log.warn({ err, entryId: rollback.entryId }, "Could not restore the previous waitlist invite link");
+    }
   }
 
   private async render(
@@ -172,52 +189,71 @@ export class WaitlistEmailService {
     origin: string,
     settings: SiteSettingValue<"waitlist">,
     unsubscribeUrl: string
-  ): Promise<RenderedEmail | null> {
+  ): Promise<{ email: RenderedEmail; rollback?: WaitlistLinkRollback } | null> {
     const layout = { kind: "cinespace" } as const;
     const first_name = firstName(message.name);
 
     if (message.kind === "broadcast") {
-      return renderBroadcast(
-        message.subject ?? "",
-        message.body ?? "",
-        { first_name, signup_link: `${origin}/signup` },
-        unsubscribeUrl
-      );
+      return {
+        email: renderBroadcast(
+          message.subject ?? "",
+          message.body ?? "",
+          { first_name, signup_link: `${origin}/signup` },
+          unsubscribeUrl
+        ),
+      };
     }
 
     if (message.kind === "confirmation") {
       const pending = message.status === "pending";
-      return withUnsubscribe(
-        renderLibraryEmail(
-          "waitlist-confirmation",
-          {
-            first_name,
-            position: pending ? message.position : null,
-            referral_link:
-              pending && settings.referralsEnabled ? `${origin}/waitlist?ref=${message.referralCode}` : null,
-            invited: message.status === "invited" ? "yes" : null,
-            registered: message.status === "registered" ? "yes" : null,
-          },
-          layout
+      return {
+        email: withUnsubscribe(
+          renderLibraryEmail(
+            "waitlist-confirmation",
+            {
+              first_name,
+              position: pending ? message.position : null,
+              referral_link:
+                pending && settings.referralsEnabled ? `${origin}/waitlist?ref=${message.referralCode}` : null,
+              invited: message.status === "invited" ? "yes" : null,
+              registered: message.status === "registered" ? "yes" : null,
+            },
+            layout
+          ),
+          unsubscribeUrl
         ),
-        unsubscribeUrl
-      );
+      };
     }
 
     const token = crypto.randomBytes(32).toString("hex");
+    const tokenHash = hashInviteToken(token);
     const isReminder = message.kind === "reminder";
-    const expiresAt = await this.repo.setLink(message.entryId, hashInviteToken(token), settings.inviteDays, isReminder);
-    if (!expiresAt) return null;
+    const snapshot = await this.repo.replaceLink(message.entryId, tokenHash, settings.inviteDays, isReminder);
+    if (!snapshot) return null;
+    const rollback: WaitlistLinkRollback = {
+      entryId: message.entryId,
+      expectedHash: tokenHash,
+      reminder: isReminder,
+      prevInviteTokenHash: snapshot.prevInviteTokenHash,
+      prevReminderTokenHash: snapshot.prevReminderTokenHash,
+      prevInviteExpiresAt: snapshot.prevInviteExpiresAt,
+    };
     const invite_link = `${origin}/invite/${token}`;
     if (!isReminder) {
-      return renderLibraryEmail("waitlist-invite", { first_name, invite_link, invite_days: settings.inviteDays }, layout);
+      return {
+        email: renderLibraryEmail("waitlist-invite", { first_name, invite_link, invite_days: settings.inviteDays }, layout),
+        rollback,
+      };
     }
-    const expires_on = new Date(expiresAt).toLocaleDateString("en-GB", {
+    const expires_on = new Date(snapshot.expiresAt).toLocaleDateString("en-GB", {
       day: "numeric",
       month: "long",
       timeZone: "UTC",
     });
-    return withUnsubscribe(renderLibraryEmail("waitlist-reminder", { first_name, invite_link, expires_on }, layout), unsubscribeUrl);
+    return {
+      email: withUnsubscribe(renderLibraryEmail("waitlist-reminder", { first_name, invite_link, expires_on }, layout), unsubscribeUrl),
+      rollback,
+    };
   }
 
   private async settings(): Promise<SiteSettingValue<"waitlist">> {

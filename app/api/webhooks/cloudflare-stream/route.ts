@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { getServerAdminServices } from "@/core/server";
 import { createScopedLogger } from "@/lib/logger";
+import { withApiContext, flushObservability } from "@/lib/observability/request-context";
 
 const log = createScopedLogger({ route: "api/webhooks/cloudflare-stream" });
 
@@ -14,7 +15,15 @@ const log = createScopedLogger({ route: "api/webhooks/cloudflare-stream" });
  * (file-location columns aren't writable by API users).
  */
 export async function POST(req: NextRequest) {
-  try {
+  return withApiContext(
+    req,
+    {
+      name: "POST /api/webhooks/cloudflare-stream",
+      op: "webhook.cloudflare_stream",
+      route: "api/webhooks/cloudflare-stream",
+    },
+    async () => {
+      try {
     const rawBody = await req.text();
     const services = await getServerAdminServices();
     const storage = services.storage;
@@ -49,8 +58,12 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json({ received: true });
-  } catch (error: any) {
-    log.error({ err: error }, "Cloudflare Stream webhook processing error");
-    return NextResponse.json({ error: "Webhook processing error" }, { status: 500 });
-  }
+      } catch (error: any) {
+        log.error({ err: error }, "Cloudflare Stream webhook processing error");
+        return NextResponse.json({ error: "Webhook processing error" }, { status: 500 });
+      } finally {
+        await flushObservability();
+      }
+    }
+  );
 }

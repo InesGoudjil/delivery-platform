@@ -5,13 +5,21 @@ import { configuredAppOrigin } from '@/lib/app-origin';
 import { env } from '@/lib/env';
 import { TB } from '@/lib/silo/copy';
 import { requireWorkspaceMember } from '@/core/security/guards';
+import { isBillingError } from '@/core/errors/billing-error';
 import { SILO_ON_SALE, STORAGE_ADDON_ON_SALE } from '@/lib/billing/plan-copy';
+import { checkRateLimit } from '@/lib/upstash/assert-rate-limit';
+import { RATELIMIT_POLICIES } from '@/lib/upstash/ratelimit-policies';
 import { createScopedLogger } from '@/lib/logger';
+import { withApiContext, flushObservability } from '@/lib/observability/request-context';
 
 const log = createScopedLogger({ route: 'api/stripe/checkout' });
 
 export async function POST(req: Request) {
-  try {
+  return withApiContext(
+    req,
+    { name: 'POST /api/stripe/checkout', op: 'billing.checkout', route: 'api/stripe/checkout' },
+    async () => {
+      try {
     const services = await getServerServices();
     const user = await services.auth.getCurrentUser();
 
@@ -26,6 +34,19 @@ export async function POST(req: Request) {
     }
 
     const { workspaceId, workspaceSlug, planId, type, tb, confirmed } = validated.data;
+
+    const rateLimit = await checkRateLimit({
+      policy: RATELIMIT_POLICIES.stripeCheckout,
+      identifier: [user.id, workspaceId],
+    });
+    if (!rateLimit.success) {
+      const retryAfterSec = Math.max(Math.ceil((rateLimit.reset - Date.now()) / 1000), 1);
+      return NextResponse.json(
+        { error: rateLimit.error || 'Too many billing requests. Please try again shortly.' },
+        { status: 429, headers: { 'Retry-After': String(retryAfterSec) } }
+      );
+    }
+
     // Stripe sends people back here after paying: our configured address, not a header's.
     const origin = configuredAppOrigin() ?? (process.env.NODE_ENV === 'production' ? null : req.headers.get('origin'));
     if (!origin) throw new Error("NEXT_PUBLIC_APP_URL isn't set to the app's public address.");
@@ -108,8 +129,24 @@ export async function POST(req: Request) {
     }
 
     return NextResponse.json(result);
-  } catch (err: any) {
-    log.error({ err }, 'Stripe checkout route error');
-    return NextResponse.json({ error: err.message || 'Internal server error' }, { status: 500 });
-  }
+      } catch (err: unknown) {
+        if (isBillingError(err)) {
+          log.warn({ code: err.code, statusCode: err.statusCode, message: err.message }, 'Stripe checkout rejected');
+          return NextResponse.json({ error: err.message }, { status: err.statusCode });
+        }
+        const message = err instanceof Error ? err.message : '';
+        if (message.startsWith('Forbidden:')) {
+          log.warn({ message }, 'Stripe checkout forbidden');
+          return NextResponse.json({ error: 'Permission denied for this workspace.' }, { status: 403 });
+        }
+        if (message.startsWith('Unauthorized:')) {
+          return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        }
+        log.error({ err }, 'Stripe checkout route error');
+        return NextResponse.json({ error: 'Something went wrong processing your billing request.' }, { status: 500 });
+      } finally {
+        await flushObservability();
+      }
+    }
+  );
 }

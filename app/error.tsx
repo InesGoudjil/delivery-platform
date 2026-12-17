@@ -1,5 +1,6 @@
 "use client";
 
+import * as Sentry from "@sentry/nextjs";
 import React, { useEffect } from "react";
 import { AlertTriangle, RefreshCw, Home } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ export default function RootError({
   retry: () => void;
 }) {
   useEffect(() => {
+    Sentry.captureException(error);
     console.error("Root application error:", error);
   }, [error]);
 

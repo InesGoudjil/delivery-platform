@@ -351,6 +351,7 @@ export function DeliveryDetailClient({
               versionId: uploadedVersion?.id,
               versionNumber: uploadedVersion?.versionNumber || 1,
               totalVersions: 1,
+              versions: uploadedVersion ? [uploadedVersion] : [],
               title: uploadedAsset.title || "Untitled Asset",
               type: isPhoto ? "photo" : "video",
               aspectRatio: uploadedAsset.aspectRatio || "16:9",
@@ -366,6 +367,10 @@ export function DeliveryDetailClient({
                 resolveMediaUrl(uploadedVersion?.hlsManifestUrl) ||
                 resolveMediaUrl(uploadedVersion?.rawFileUrl) ||
                 (isPhoto ? undefined : "https://files.vidstack.io/sprite-fight/hls/stream.m3u8"),
+              createdAt:
+                uploadedAsset.createdAt ||
+                uploadedVersion?.createdAt ||
+                new Date().toISOString(),
             };
             return [newItem, ...prev];
           }
@@ -619,6 +624,7 @@ export function DeliveryDetailClient({
     startTransition(async () => {
       setOptimisticItems({ type: "approve-all" });
       setLoadedItems((prev) => prev.map((item) => ({ ...item, status: "approved" as const })));
+      mutate((curr) => (curr ? applyApproveAll(curr, true) : curr), { revalidate: false });
       setApprovedCountState(totalAssetsCountState);
       setProjectMeta((prev) => ({ ...prev, status: "approved" }));
       const res = await approveCutAction(project.id, workspace.brandName || "Filmmaker");
@@ -634,6 +640,7 @@ export function DeliveryDetailClient({
     startTransition(async () => {
       setOptimisticItems({ type: "unapprove-all" });
       setLoadedItems((prev) => prev.map((item) => ({ ...item, status: "review" as const })));
+      mutate((curr) => (curr ? applyApproveAll(curr, false) : curr), { revalidate: false });
       setApprovedCountState(0);
       setProjectMeta((prev) => ({ ...prev, status: "in_review" }));
       const res = await unapproveAllAssetsAction(project.id);
@@ -665,6 +672,10 @@ export function DeliveryDetailClient({
             ? { ...item, status: newIsApproved ? "approved" : "review" }
             : item
         )
+      );
+      mutate(
+        (curr) => (curr ? applyToggleApproval(curr, itemId, newIsApproved) : curr),
+        { revalidate: false }
       );
       setApprovedCountState(nextApprovedCount);
       setProjectMeta((prev) => ({ ...prev, status: nextProjectStatus }));
@@ -867,6 +878,7 @@ export function DeliveryDetailClient({
             versionId: uploadedVersion?.id,
             versionNumber: uploadedVersion?.versionNumber || 1,
             totalVersions: 1,
+            versions: uploadedVersion ? [uploadedVersion] : [],
             title: uploadedAsset.title || "Untitled Asset",
             type: isPhoto ? ("photo" as const) : ("video" as const),
             aspectRatio: uploadedAsset.aspectRatio || "16:9",
@@ -882,6 +894,10 @@ export function DeliveryDetailClient({
               resolveMediaUrl(uploadedVersion?.hlsManifestUrl) ||
               resolveMediaUrl(uploadedVersion?.rawFileUrl) ||
               (isPhoto ? undefined : "https://files.vidstack.io/sprite-fight/hls/stream.m3u8"),
+            createdAt:
+              uploadedAsset.createdAt ||
+              uploadedVersion?.createdAt ||
+              new Date().toISOString(),
           };
           return [newItem, ...prev];
         }
@@ -1306,7 +1322,7 @@ export function DeliveryDetailClient({
       mutate(
         (curr) =>
           curr
-            ? applyReorderDeliveryAssets(curr, nextIds)
+            ? { ...curr, items: nextItems, totalCount: totalAssetsCountState, hasMore }
             : { items: nextItems, totalCount: totalAssetsCountState, hasMore },
         { revalidate: false }
       );

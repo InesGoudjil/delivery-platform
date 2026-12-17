@@ -20,11 +20,11 @@ function createBrowserLogger(bindings: Record<string, unknown> = {}): Logger {
     info: (...args: any[]) => console.info(...format(args)),
     warn: (...args: any[]) => console.warn(...format(args)),
     error: (...args: any[]) => {
-      dispatchExternalLog(50, args);
+      dispatchExternalLog(50, args, bindings);
       console.error(...format(args));
     },
     fatal: (...args: any[]) => {
-      dispatchExternalLog(60, args);
+      dispatchExternalLog(60, args, bindings);
       console.error(...format(args));
     },
     child: (childBindings: Record<string, unknown>) =>
@@ -85,7 +85,8 @@ function createServerLogger(): Logger {
       hooks: {
         logMethod(inputArgs: any[], method: any, level: number) {
           if (level >= 50) {
-            dispatchExternalLog(level, inputArgs);
+            const bound = typeof (this as any)?.bindings === 'function' ? (this as any).bindings() : undefined;
+            dispatchExternalLog(level, inputArgs, bound);
           }
           return method.apply(this, inputArgs);
         },

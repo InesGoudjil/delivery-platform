@@ -8,33 +8,43 @@ import { sendServerEvent } from '@/lib/meta';
 import { capturePurchase, flushServerEvents } from '@/lib/posthog';
 import { configuredAppOrigin } from '@/lib/app-origin';
 import { createScopedLogger } from '@/lib/logger';
+import { withApiContext, flushObservability } from '@/lib/observability/request-context';
+import * as Sentry from '@sentry/nextjs';
 
 const log = createScopedLogger({ route: 'api/webhooks/stripe' });
 
 export async function POST(req: Request) {
-  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+  return withApiContext(
+    req,
+    { name: 'POST /api/webhooks/stripe', op: 'webhook.stripe', route: 'api/webhooks/stripe' },
+    async () => {
+      const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
 
-  if (!webhookSecret) {
-    return NextResponse.json({ error: 'Stripe webhook secret configuration is missing' }, { status: 500 });
-  }
+      if (!webhookSecret) {
+        return NextResponse.json({ error: 'Stripe webhook secret configuration is missing' }, { status: 500 });
+      }
 
-  const signature = req.headers.get('stripe-signature');
-  if (!signature) {
-    return NextResponse.json({ error: 'Missing stripe-signature header' }, { status: 400 });
-  }
+      const signature = req.headers.get('stripe-signature');
+      if (!signature) {
+        return NextResponse.json({ error: 'Missing stripe-signature header' }, { status: 400 });
+      }
 
-  const body = await req.text();
-  const { services } = createCoreServices(createAdminClient());
+      const body = await req.text();
+      const { services } = createCoreServices(createAdminClient());
 
-  let event: Stripe.Event;
-  try {
-    event = services.stripe.constructWebhookEvent(body, signature, webhookSecret);
-  } catch (err: any) {
-    log.error({ err }, 'Stripe webhook signature verification failed');
-    return NextResponse.json({ error: `Webhook Signature Error: ${err.message}` }, { status: 400 });
-  }
+      let event: Stripe.Event;
+      try {
+        event = services.stripe.constructWebhookEvent(body, signature, webhookSecret);
+      } catch (err: any) {
+        log.error({ err }, 'Stripe webhook signature verification failed');
+        await flushObservability();
+        return NextResponse.json({ error: 'Invalid webhook signature' }, { status: 400 });
+      }
 
-  try {
+      Sentry.getActiveSpan()?.setAttribute('stripe.event_type', event.type);
+      Sentry.getActiveSpan()?.setAttribute('stripe.event_id', event.id);
+
+      try {
     switch (event.type) {
       case 'checkout.session.completed': {
         const session = event.data.object as Stripe.Checkout.Session;
@@ -55,6 +65,11 @@ export async function POST(req: Request) {
             (session as any).customer_details?.email ||
             session.metadata?.email ||
             undefined;
+          const chargedCents =
+            typeof session.amount_total === 'number' ? session.amount_total : targetPlan.priceCents;
+          const purchaseValue = chargedCents / 100;
+          const purchaseCurrency = (session.currency || targetPlan.currency).toUpperCase();
+
           await sendServerEvent({
             eventName: 'Purchase',
             eventId: `pur_${stripeSubId}_co`,
@@ -64,8 +79,8 @@ export async function POST(req: Request) {
               content_name: targetPlan.name,
               content_category: 'subscription',
               content_type: 'subscription',
-              value: targetPlan.priceCents / 100,
-              currency: targetPlan.currency.toUpperCase(),
+              value: purchaseValue,
+              currency: purchaseCurrency,
             },
           });
 
@@ -75,8 +90,8 @@ export async function POST(req: Request) {
             email: purchaseEmail,
             workspaceId,
             planName: targetPlan.name,
-            value: targetPlan.priceCents / 100,
-            currency: targetPlan.currency.toUpperCase(),
+            value: purchaseValue,
+            currency: purchaseCurrency,
             source: 'checkout',
           });
         }
@@ -119,10 +134,26 @@ export async function POST(req: Request) {
         const hostedUrl = invoiceObj.hosted_invoice_url;
         const stripeInvoiceId = invoiceObj.id;
 
-        const allSubs = await services.subscription.listAllSubscriptions();
-        let matchingSub = allSubs.find(
-          (s) => (customerId && s.paymentProviderCustId === customerId) || (stripeSubId && s.paymentProviderSubId === stripeSubId)
-        );
+        let matchingSub =
+          (stripeSubId && typeof services.subscription.findByProviderSubId === 'function'
+            ? await services.subscription.findByProviderSubId(stripeSubId)
+            : null) ??
+          (customerId && typeof services.subscription.findByProviderCustId === 'function'
+            ? await services.subscription.findByProviderCustId(customerId)
+            : null);
+
+        if (
+          !matchingSub &&
+          typeof services.subscription.findByProviderSubId !== 'function' &&
+          typeof services.subscription.findByProviderCustId !== 'function' &&
+          typeof services.subscription.listAllSubscriptions === 'function'
+        ) {
+          const allSubs = await services.subscription.listAllSubscriptions();
+          matchingSub =
+            allSubs.find(
+              (s) => (customerId && s.paymentProviderCustId === customerId) || (stripeSubId && s.paymentProviderSubId === stripeSubId)
+            ) ?? null;
+        }
 
         let targetWorkspaceId = matchingSub?.workspaceId;
         let planId = matchingSub?.planId;
@@ -220,12 +251,13 @@ export async function POST(req: Request) {
     revalidatePath("/admin/subscriptions", "page");
 
     return NextResponse.json({ received: true });
-  } catch (err: any) {
-    log.error({ err }, 'Stripe webhook handler error');
-    return NextResponse.json({ error: err.message || 'Server error processing webhook' }, { status: 500 });
-  } finally {
-    // Flush queued PostHog events before the serverless function
-    // freezes. Best-effort; never throws.
-    await flushServerEvents();
-  }
+      } catch (err: any) {
+        log.error({ err, eventType: event.type, eventId: event.id }, 'Stripe webhook handler error');
+        return NextResponse.json({ error: 'Server error processing webhook' }, { status: 500 });
+      } finally {
+        // Flush queued analytics & observability events before the serverless function freezes.
+        await Promise.all([flushServerEvents(), flushObservability()]);
+      }
+    }
+  );
 }

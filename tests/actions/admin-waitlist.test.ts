@@ -8,6 +8,7 @@ import * as actions from "@/app/actions/admin-waitlist";
 import { AUDIT_ACTION_LABELS } from "@/app/(admin)/_lib/format";
 import * as adminContext from "@/core/admin/context";
 import { defaultSiteSetting } from "@/lib/site-settings";
+import * as rateLimit from "@/lib/upstash/assert-rate-limit";
 
 const ID = "10000000-0000-4000-8000-000000000001";
 const reason = "Launch week";
@@ -181,5 +182,11 @@ describe("waitlist admin details", () => {
     const result = await run("createWaitlistBroadcastAction", { ...broadcast, body: "Hi {{frist_name}}, hello", reason });
     expect(result.error).toContain("frist_name");
     expect(repo.saveBroadcast).not.toHaveBeenCalled();
+  });
+
+  it("fails open if the admin rate limiter throws", async () => {
+    vi.spyOn(rateLimit, "checkRateLimit").mockRejectedValueOnce(new Error("Redis unavailable"));
+    const result = await run("inviteWaitlistPeopleAction", { ids: [ID], reason });
+    expect(result.success).toBe(true);
   });
 });

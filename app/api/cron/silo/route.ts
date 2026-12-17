@@ -4,6 +4,7 @@ import { getServerAdminServices } from "@/core/server";
 import { HEARTBEAT_JOBS } from "@/core/repositories/system-heartbeat.repository";
 import { env } from "@/lib/env";
 import { createScopedLogger } from "@/lib/logger";
+import { withApiContext, flushObservability } from "@/lib/observability/request-context";
 
 /**
  * The Silo's worker, run every minute by a scheduler with "Authorization: Bearer <CRON_SECRET>".
@@ -22,16 +23,20 @@ function authorized(req: NextRequest): boolean {
 }
 
 async function run(req: NextRequest) {
-  if (env.CRON_SECRET.trim().length < 32) {
-    return NextResponse.json({ error: "Scheduled jobs aren't configured (CRON_SECRET)." }, { status: 503 });
-  }
-  if (!authorized(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!env.isSiloEnabled) return NextResponse.json({ ok: true, off: true });
+  return withApiContext(
+    req,
+    { name: "CRON /api/cron/silo", op: "cron.silo", route: "api/cron/silo" },
+    async () => {
+      if (env.CRON_SECRET.trim().length < 32) {
+        return NextResponse.json({ error: "Scheduled jobs aren't configured (CRON_SECRET)." }, { status: 503 });
+      }
+      if (!authorized(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      if (!env.isSiloEnabled) return NextResponse.json({ ok: true, off: true });
 
-  const services = await getServerAdminServices();
-  const beat = (record: Promise<void>) => record.catch((err) => log.warn({ err }, "Couldn't record the scheduler heartbeat"));
-  await beat(services.heartbeat.started(HEARTBEAT_JOBS.silo));
-  try {
+      const services = await getServerAdminServices();
+      const beat = (record: Promise<void>) => record.catch((err) => log.warn({ err }, "Couldn't record the scheduler heartbeat"));
+      await beat(services.heartbeat.started(HEARTBEAT_JOBS.silo));
+      try {
     const started = Date.now();
     const result = await services.silo.run();
     // Jobs that need a person are told once each, and keep this job's heartbeat red.
@@ -54,11 +59,15 @@ async function run(req: NextRequest) {
     const ok = result.failed === 0 && !needed && !wrong;
     await beat(services.heartbeat.finished(HEARTBEAT_JOBS.silo, ok ? "ok" : "failed", result, ok ? null : ([needed, wrong].filter(Boolean).join(". ") || "A step failed; see the server logs.")));
     return NextResponse.json({ ok, ...result, problems: problems.length });
-  } catch (err) {
-    log.error({ err }, "The Silo's run failed");
-    await beat(services.heartbeat.finished(HEARTBEAT_JOBS.silo, "failed", null, "The run failed; see the server logs."));
-    return NextResponse.json({ error: "The run failed." }, { status: 500 });
-  }
+      } catch (err) {
+        log.error({ err }, "The Silo's run failed");
+        await beat(services.heartbeat.finished(HEARTBEAT_JOBS.silo, "failed", null, "The run failed; see the server logs."));
+        return NextResponse.json({ error: "The run failed." }, { status: 500 });
+      } finally {
+        await flushObservability();
+      }
+    }
+  );
 }
 
 export const GET = run;

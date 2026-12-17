@@ -123,6 +123,12 @@ const envSchema = z.object({
     .enum(["true", "false"])
     .optional()
     .transform((v) => v !== "false"),
+
+  // Sentry Error Tracking & OpenTelemetry Tracing
+  SENTRY_DSN: z.string().optional().default(""),
+  NEXT_PUBLIC_SENTRY_DSN: z.string().optional().default(""),
+  SENTRY_ENVIRONMENT: z.string().optional().default(""),
+  SENTRY_TRACES_SAMPLE_RATE: z.string().optional().default(""),
 });
 
 export type Env = z.infer<typeof envSchema> & {
@@ -140,6 +146,7 @@ export type Env = z.infer<typeof envSchema> & {
   /** Zoho CPaaS WhatsApp: token and a valid sender number are set. */
   isWhatsAppConfigured: boolean;
   isUpstashConfigured: boolean;
+  isSentryConfigured: boolean;
 };
 
 /**
@@ -218,6 +225,10 @@ function parseEnv(): Env {
     Boolean(parsed.UPSTASH_REDIS_REST_URL) &&
     Boolean(parsed.UPSTASH_REDIS_REST_TOKEN);
 
+  const isSentryConfigured = Boolean(
+    (parsed.SENTRY_DSN || parsed.NEXT_PUBLIC_SENTRY_DSN).trim()
+  );
+
   return {
     ...parsed,
     CLOUDFLARE_R2_PUBLIC_BUCKET: publicBucket,
@@ -234,6 +245,7 @@ function parseEnv(): Env {
     isZeptoMailConfigured,
     isWhatsAppConfigured,
     isUpstashConfigured,
+    isSentryConfigured,
   };
 }
 

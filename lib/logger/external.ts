@@ -1,3 +1,5 @@
+import { getLogContext } from './context';
+
 export type LogLevelNumber = 10 | 20 | 30 | 40 | 50 | 60;
 
 export interface ExternalLogEntry {
@@ -38,7 +40,8 @@ const LEVEL_NAMES: Record<LogLevelNumber, ExternalLogEntry['levelName']> = {
  */
 export function dispatchExternalLog(
   level: number,
-  args: [Record<string, unknown>, string?] | [string] | unknown[]
+  args: [Record<string, unknown>, string?] | [string] | unknown[],
+  bindings?: Record<string, unknown>
 ): void {
   if (externalHandlers.size === 0) return;
 
@@ -46,13 +49,16 @@ export function dispatchExternalLog(
   const levelName = LEVEL_NAMES[levelNum];
 
   let message = '';
-  let data: Record<string, unknown> = {};
+  let data: Record<string, unknown> = {
+    ...(getLogContext() || {}),
+    ...(bindings || {}),
+  };
   let error: Error | undefined;
 
   if (typeof args[0] === 'string') {
     message = args[0];
   } else if (typeof args[0] === 'object' && args[0] !== null) {
-    data = { ...(args[0] as Record<string, unknown>) };
+    data = { ...data, ...(args[0] as Record<string, unknown>) };
     if (typeof args[1] === 'string') {
       message = args[1];
     }

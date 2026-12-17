@@ -170,6 +170,7 @@ async function DeliveryDetailContent({
     versions: AssetVersionItem[];
     activeVersion?: AssetVersionItem | null;
     feedback?: FeedbackItem[];
+    createdAt?: string;
   }> = [];
 
   let initialFeedback: FeedbackItem[] = [];
@@ -229,6 +230,7 @@ async function DeliveryDetailContent({
         versions: mappedVersions,
         activeVersion,
         feedback: mappedFeedback,
+        createdAt: a.createdAt,
       };
     });
 
@@ -285,6 +287,7 @@ async function DeliveryDetailContent({
             versions: mappedVersions,
             activeVersion,
             feedback: assetFeedback,
+            createdAt: a.createdAt,
           };
         })
       );

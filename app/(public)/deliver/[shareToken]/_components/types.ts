@@ -48,6 +48,7 @@ export interface DeliveryAssetItem {
   aspectRatio?: string;
   isApproved?: boolean;
   sortOrder?: number;
+  createdAt?: string;
   versions: AssetVersionItem[];
   activeVersion?: AssetVersionItem | null;
   feedback: FeedbackItem[];

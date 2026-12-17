@@ -1,6 +1,11 @@
 import { Ratelimit } from "@upstash/ratelimit";
+import { createScopedLogger } from "@/lib/logger";
+import { isProductionRuntime } from "@/lib/runtime";
 import { redis, isRedisConfigured } from "./redis";
 import type { RatelimitWindow } from "./ratelimit-policies";
+
+const log = createScopedLogger({ module: "upstash/ratelimit" });
+let warnedMissingRedisInProd = false;
 
 export interface RateLimitResult {
   success: boolean;
@@ -124,6 +129,14 @@ export function createRatelimiter(
       timeout: 1500,
       ephemeralCache: new Map(),
     });
+  }
+
+  if (isProductionRuntime() && !warnedMissingRedisInProd) {
+    warnedMissingRedisInProd = true;
+    log.error(
+      { prefix },
+      "Upstash Redis is not configured in production; falling back to per-instance in-memory rate limiting"
+    );
   }
 
   const windowMs = parseDurationMs(window);

@@ -59,5 +59,25 @@ describe("ZeptoMailEmailProvider payload", () => {
 
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(JSON.parse(String(init.body))).toMatchObject({ track_clicks: false });
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("refuses mock mode in production runtime when no provider credentials are configured", async () => {
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevPhase = process.env.NEXT_PHASE;
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("NEXT_PHASE", "");
+
+    try {
+      const provider = new ZeptoMailEmailProvider({ apiToken: "your-zeptomail-token", apiUrl: API_URL });
+      // Clear any Resend fallback inherited from the local test env
+      (provider as unknown as { resendFallback: unknown }).resendFallback = null;
+      const res = await provider.sendEmail({ to: "client@example.com", subject: "Hi", html: "<p>Hi</p>" });
+      expect(res).toEqual({ success: false, error: "Email provider is not configured." });
+    } finally {
+      vi.unstubAllEnvs();
+      if (prevNodeEnv !== undefined) (process.env as Record<string, string | undefined>).NODE_ENV = prevNodeEnv;
+      if (prevPhase !== undefined) (process.env as Record<string, string | undefined>).NEXT_PHASE = prevPhase;
+    }
   });
 });

@@ -1,6 +1,7 @@
 import { Resend } from "resend";
 import { env } from "@/lib/env";
 import { createScopedLogger } from "@/lib/logger";
+import { isProductionRuntime } from "@/lib/runtime";
 import { zohoAuthorization } from "../zoho-auth";
 
 const log = createScopedLogger({ provider: "ZeptoMailEmailProvider" });
@@ -176,6 +177,7 @@ export class ZeptoMailEmailProvider implements IEmailProvider {
             Authorization: authHeader,
           },
           body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(10_000),
         });
 
         let data: any = null;
@@ -255,6 +257,10 @@ export class ZeptoMailEmailProvider implements IEmailProvider {
     }
 
     // 3. Mock mode: If neither ZeptoMail nor Resend credentials are set
+    if (isProductionRuntime()) {
+      log.error("Email provider is not configured in production (neither ZeptoMail nor Resend credentials set)");
+      return { success: false, error: "Email provider is not configured." };
+    }
     const mockId = `mock_zepto_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     log.info(
       {

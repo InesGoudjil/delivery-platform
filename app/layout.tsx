@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
 import "./globals.css";
 import localFont from "next/font/local";
+import { configuredAppOrigin } from "@/lib/app-origin";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { I18nProvider } from "@/i18n/context";
@@ -37,10 +38,37 @@ const satoshi = localFont({
   ],
 });
 
+const siteOrigin = configuredAppOrigin() ?? "https://cinespace.pro";
+
 export const metadata: Metadata = {
-  title: "CineSpace — Deliver films like a studio.",
+  metadataBase: new URL(siteOrigin),
+  title: {
+    default: "CineSpace — Deliver films like a studio.",
+    template: "%s — CineSpace",
+  },
   description:
     "Your portfolio, client review, and delivery — in one place, built for filmmakers in the Gulf.",
+  openGraph: {
+    type: "website",
+    siteName: "CineSpace",
+    title: "CineSpace — Deliver films like a studio.",
+    description:
+      "Your portfolio, client review, and delivery — in one place, built for filmmakers in the Gulf.",
+    url: siteOrigin,
+    images: [
+      {
+        url: "/images/hero.jpg",
+        alt: "CineSpace — Studio-grade film delivery and client review",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "CineSpace — Deliver films like a studio.",
+    description:
+      "Your portfolio, client review, and delivery — in one place, built for filmmakers in the Gulf.",
+    images: ["/images/hero.jpg"],
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",

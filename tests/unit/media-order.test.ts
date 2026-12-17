@@ -104,6 +104,50 @@ describe("media-order helpers", () => {
       ]);
     });
 
+    it("places items with missing or invalid timestamps last for both newest and oldest", () => {
+      const withMissing = [
+        { id: "missing1", title: "No Date 1", createdAt: undefined as string | undefined },
+        { id: "old", title: "Old", createdAt: "2026-01-01T10:00:00.000Z" },
+        { id: "invalid", title: "Invalid", createdAt: "not-a-date" },
+        { id: "new", title: "New", createdAt: "2026-01-05 15:30:00+00" },
+        { id: "missing2", title: "No Date 2", createdAt: "" },
+      ];
+      const dateAccessors = {
+        getTitle: (i: (typeof withMissing)[number]) => i.title,
+        getCreatedAt: (i: (typeof withMissing)[number]) => i.createdAt,
+      };
+
+      expect(sortItemsByPreset(withMissing, "newest", dateAccessors).map((i) => i.id)).toEqual([
+        "new",
+        "old",
+        "missing1",
+        "invalid",
+        "missing2",
+      ]);
+      expect(sortItemsByPreset(withMissing, "oldest", dateAccessors).map((i) => i.id)).toEqual([
+        "old",
+        "new",
+        "missing1",
+        "invalid",
+        "missing2",
+      ]);
+    });
+
+    it("preserves relative order on equal timestamps for both newest and oldest", () => {
+      const tied = [
+        { id: "a", title: "A", createdAt: "2026-01-02T12:00:00Z" },
+        { id: "b", title: "B", createdAt: "2026-01-02T12:00:00Z" },
+        { id: "c", title: "C", createdAt: "2026-01-01T12:00:00Z" },
+      ];
+      const dateAccessors = {
+        getTitle: (i: (typeof tied)[number]) => i.title,
+        getCreatedAt: (i: (typeof tied)[number]) => i.createdAt,
+      };
+
+      expect(sortItemsByPreset(tied, "newest", dateAccessors).map((i) => i.id)).toEqual(["a", "b", "c"]);
+      expect(sortItemsByPreset(tied, "oldest", dateAccessors).map((i) => i.id)).toEqual(["c", "a", "b"]);
+    });
+
     it("sorts approved first while preserving relative order", () => {
       expect(sortItemsByPreset(sample, "approved-first", accessors).map((i) => i.id)).toEqual([
         "p1",
@@ -112,6 +156,16 @@ describe("media-order helpers", () => {
         "p2",
         "v3",
       ]);
+
+      // On a filtered tab (e.g. VIDEOS only), approved videos move ahead of unapproved videos
+      // while photo slots in the full list stay untouched.
+      const videosOnly = sample.filter((i) => i.type === "video");
+      const sortedVideos = sortItemsByPreset(videosOnly, "approved-first", accessors);
+      const merged = reorderSubsetInFullList(
+        sample,
+        sortedVideos.map((i) => i.id)
+      );
+      expect(merged.map((i) => i.id)).toEqual(["v2", "p1", "v1", "p2", "v3"]);
     });
 
     it("sorts videos first or photos first while preserving relative order", () => {

@@ -108,6 +108,14 @@ export class SubscriptionService {
     return this.subscriptionRepo.findByWorkspaceId(workspaceId);
   }
 
+  async findByProviderSubId(providerSubId: string): Promise<Subscription | null> {
+    return this.subscriptionRepo.findByProviderSubId(providerSubId);
+  }
+
+  async findByProviderCustId(providerCustId: string): Promise<Subscription | null> {
+    return this.subscriptionRepo.findByProviderCustId(providerCustId);
+  }
+
   async getPlanBySlug(slug: PlanSlug): Promise<Plan | null> {
     return this.planRepo.findBySlug(slug);
   }

@@ -40,9 +40,10 @@ import type {
   FeedbackItem,
 } from "@/components/workspaces/asset-lightbox/types";
 
-const REEL_ID = "bcb96cb5bbb50ee8093256f33146f473";
-const REEL_POSTER = `https://videodelivery.net/${REEL_ID}/thumbnails/thumbnail.jpg?time=1s&height=720`;
-const REEL_LOOP = `https://iframe.videodelivery.net/${REEL_ID}?autoplay=true&loop=true&muted=true&controls=false&preload=true&poster=${encodeURIComponent(REEL_POSTER)}`;
+const GALA_STREAM_ID = "2dd443c13a06ccf556141d361dd4ea42";
+const GALA_STREAM_HOST = "customer-e4gy5xqx2lpazu5e.cloudflarestream.com";
+const GALA_POSTER = `https://${GALA_STREAM_HOST}/${GALA_STREAM_ID}/thumbnails/thumbnail.jpg?time=1s&height=720`;
+const GALA_LOOP = `https://${GALA_STREAM_HOST}/${GALA_STREAM_ID}/iframe?autoplay=true&loop=true&muted=true&controls=false&preload=true&poster=${encodeURIComponent(GALA_POSTER)}`;
 
 const IMG_CONCERT = "/images/img-concert.webp";
 const IMG_FASHION = "/images/img-fashion.webp";
@@ -53,10 +54,10 @@ const DEMO_VERSIONS: AssetVersionItem[] = [
   {
     id: "ver-1",
     versionNumber: 1,
-    rawFileUrl: REEL_LOOP,
+    rawFileUrl: GALA_LOOP,
     thumbnailUrl: IMG_CAR,
     durationSeconds: 84,
-    fileSizeBytes: 1_820_000_000,
+    fileSizeBytes: 64_000_000,
     transcodingStatus: "ready",
     isActiveVersion: false,
     createdAt: "2026-12-10T10:00:00.000Z",
@@ -64,10 +65,10 @@ const DEMO_VERSIONS: AssetVersionItem[] = [
   {
     id: "ver-2",
     versionNumber: 2,
-    rawFileUrl: REEL_LOOP,
+    rawFileUrl: GALA_LOOP,
     thumbnailUrl: IMG_FASHION,
     durationSeconds: 84,
-    fileSizeBytes: 2_640_000_000,
+    fileSizeBytes: 76_000_000,
     transcodingStatus: "ready",
     isActiveVersion: false,
     createdAt: "2026-12-12T14:30:00.000Z",
@@ -75,10 +76,10 @@ const DEMO_VERSIONS: AssetVersionItem[] = [
   {
     id: "ver-3",
     versionNumber: 3,
-    rawFileUrl: REEL_LOOP,
-    thumbnailUrl: REEL_POSTER,
+    rawFileUrl: GALA_LOOP,
+    thumbnailUrl: GALA_POSTER,
     durationSeconds: 84,
-    fileSizeBytes: 4_800_000_000,
+    fileSizeBytes: 91_674_351,
     transcodingStatus: "ready",
     isActiveVersion: true,
     createdAt: "2026-12-14T18:15:00.000Z",
@@ -86,9 +87,9 @@ const DEMO_VERSIONS: AssetVersionItem[] = [
 ];
 
 const VERSION_META: Record<string, { fileSize: string; subtitle: string }> = {
-  "ver-1": { fileSize: "1.8 GB", subtitle: "Rough Cut" },
-  "ver-2": { fileSize: "2.6 GB", subtitle: "Color Grade" },
-  "ver-3": { fileSize: "4.8 GB", subtitle: "Final Master" },
+  "ver-1": { fileSize: "64 MB", subtitle: "Rough Cut" },
+  "ver-2": { fileSize: "76 MB", subtitle: "Color Grade" },
+  "ver-3": { fileSize: "88 MB", subtitle: "Final Cut" },
 };
 
 const INITIAL_FEEDBACK: FeedbackItem[] = [
@@ -324,13 +325,13 @@ export function FeaturesSection({
                   <div className="text-[12px] font-semibold text-primary tracking-wide flex items-center gap-1.5">
                     <span>Video · {meta.fileSize}</span>
                     <span className="text-zinc-500">·</span>
-                    <span className="text-zinc-400 font-normal">Commercial</span>
+                    <span className="text-zinc-400 font-normal">Event Film</span>
                   </div>
                   <TypographyH3
                     color="white"
                     className="font-bold text-xl sm:text-2xl tracking-tight truncate mt-0.5"
                   >
-                    Aisha_Omar_Campaign — {meta.subtitle}
+                    Gala Event, Al Habtoor Hotel Dubai
                   </TypographyH3>
                 </div>
 
@@ -352,20 +353,20 @@ export function FeaturesSection({
               <div className="relative aspect-[16/9] w-full rounded-2xl overflow-hidden bg-black/80 border border-white/10 shadow-xl">
                 {/* eslint-disable-next-line @next/next/no-img-element -- Cloudflare Stream poster sized remotely */}
                 <img
-                  src={REEL_POSTER}
-                  alt="Screening room looping cut"
+                  src={GALA_POSTER}
+                  alt="Gala Event, Al Habtoor Hotel Dubai"
                   className="absolute inset-0 h-full w-full object-cover"
                 />
                 {startLoop && (
                   <iframe
-                    src={REEL_LOOP}
+                    src={GALA_LOOP}
                     onLoad={() => setLoopReady(true)}
                     className={`absolute inset-0 h-full w-full border-none pointer-events-none transition-opacity duration-700 ${
                       loopReady ? "opacity-100" : "opacity-0"
                     }`}
                     allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture;"
                     allowFullScreen
-                    title="CineSpace Screening Room Cut Preview"
+                    title="Gala Event, Al Habtoor Hotel Dubai"
                   />
                 )}
 
@@ -437,7 +438,7 @@ export function FeaturesSection({
               <div className="w-full pt-1">
                 <LightboxFeedbackDrawer
                   key={currentVersion.id}
-                  assetTitle={`Aisha_Omar_Campaign — ${meta.subtitle}`}
+                  assetTitle="Gala Event, Al Habtoor Hotel Dubai"
                   isStill={false}
                   activeVersionNumber={currentVersion.versionNumber}
                   feedbackList={currentVersionFeedback}

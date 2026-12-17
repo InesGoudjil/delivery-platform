@@ -5,14 +5,14 @@ import { headers } from "next/headers";
 import { after } from "next/server";
 import { getServerAdminServices, getServerServices } from "@/core/server";
 import { WaitlistInputError } from "@/core/services/waitlist.service";
-import { captchaTokenFrom } from "@/lib/auth/form-helpers";
+import { captchaTokenFrom, rateLimitRefusal } from "@/lib/auth/form-helpers";
 import { configuredAppOrigin } from "@/lib/app-origin";
 import { createScopedLogger } from "@/lib/logger";
 import { sendServerEvent } from "@/lib/meta";
-import { captureWaitlistLead } from "@/lib/posthog";
+import { captureWaitlistLead, flushServerEvents } from "@/lib/posthog";
 import { CAPTCHA_FAILED_MESSAGE, verifyTurnstileToken } from "@/lib/security/turnstile";
 import { defaultSiteSetting } from "@/lib/site-settings";
-import { checkRateLimit, getClientIp, RATELIMIT_POLICIES } from "@/lib/upstash";
+import { getClientIp, RATELIMIT_POLICIES } from "@/lib/upstash";
 import { checkStatusSchema, joinWaitlistSchema } from "@/lib/validations/waitlist";
 
 const log = createScopedLogger({ action: "waitlist" });
@@ -61,11 +61,13 @@ function flushAfterResponse() {
  */
 export async function joinWaitlistAction(formData: FormData): Promise<WaitlistActionState> {
   const field = (name: string) => String(formData.get(name) ?? "").trim() || undefined;
+  const rawReferral = field("referralCode");
+  const cleanReferral = rawReferral && /^[a-zA-Z0-9]{1,32}$/.test(rawReferral) ? rawReferral : undefined;
   const parsed = joinWaitlistSchema.safeParse({
     email: field("email") ?? "",
     name: field("name"),
     role: field("role"),
-    referralCode: field("referralCode"),
+    referralCode: cleanReferral,
   });
   if (!parsed.success) return { success: false, error: parsed.error.issues[0]?.message ?? "Check the form." };
   const { email, name, role, referralCode } = parsed.data;
@@ -74,8 +76,8 @@ export async function joinWaitlistAction(formData: FormData): Promise<WaitlistAc
   if (field("hp_field")) return { success: true, eventId: leadEventId(email) };
 
   const ip = await getClientIp();
-  const limit = await checkRateLimit({ policy: RATELIMIT_POLICIES.waitlistJoin, identifier: [ip] });
-  if (!limit.success) return { success: false, error: limit.error };
+  const limited = await rateLimitRefusal(RATELIMIT_POLICIES.waitlistJoin, [ip]);
+  if (limited) return { success: false, error: limited };
   if (!(await verifyTurnstileToken(captchaTokenFrom(formData), ip))) {
     return { success: false, error: CAPTCHA_FAILED_MESSAGE };
   }
@@ -112,6 +114,8 @@ export async function joinWaitlistAction(formData: FormData): Promise<WaitlistAc
           });
         } catch (err) {
           log.warn({ err }, "Could not record the lead");
+        } finally {
+          await flushServerEvents();
         }
       });
     }
@@ -129,8 +133,8 @@ export async function checkWaitlistStatusAction(formData: FormData): Promise<Wai
   if (!parsed.success) return { success: false, error: parsed.error.issues[0]?.message ?? "Check the form." };
 
   const ip = await getClientIp();
-  const limit = await checkRateLimit({ policy: RATELIMIT_POLICIES.waitlistStatus, identifier: [ip] });
-  if (!limit.success) return { success: false, error: limit.error };
+  const limited = await rateLimitRefusal(RATELIMIT_POLICIES.waitlistStatus, [ip]);
+  if (limited) return { success: false, error: limited };
   if (!(await verifyTurnstileToken(captchaTokenFrom(formData), ip))) {
     return { success: false, error: CAPTCHA_FAILED_MESSAGE };
   }
@@ -147,8 +151,8 @@ export async function checkWaitlistStatusAction(formData: FormData): Promise<Wai
 
 /** The button on /waitlist/unsubscribe. The token in the email is the credential. */
 export async function unsubscribeWaitlistAction(token: string): Promise<WaitlistActionState> {
-  const limit = await checkRateLimit({ policy: RATELIMIT_POLICIES.waitlistStatus, identifier: ["unsubscribe", await getClientIp()] });
-  if (!limit.success) return { success: false, error: limit.error };
+  const limited = await rateLimitRefusal(RATELIMIT_POLICIES.waitlistStatus, ["unsubscribe", await getClientIp()]);
+  if (limited) return { success: false, error: limited };
   try {
     const services = await getServerServices();
     const found = await services.waitlist.unsubscribe(String(token));

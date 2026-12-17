@@ -103,13 +103,24 @@ export function moveIdToIndex(
   return next;
 }
 
-function toTimestamp(value: string | number | null | undefined): number {
+function toTimestamp(value: string | number | null | undefined): number | null {
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (typeof value === "string" && value.trim()) {
     const parsed = Date.parse(value);
     if (Number.isFinite(parsed)) return parsed;
   }
-  return 0;
+  return null;
+}
+
+function compareTimestamps(
+  ta: number | null,
+  tb: number | null,
+  direction: "newest" | "oldest"
+): number {
+  if (ta === null && tb === null) return 0;
+  if (ta === null) return 1;
+  if (tb === null) return -1;
+  return direction === "newest" ? tb - ta : ta - tb;
 }
 
 /**
@@ -145,13 +156,13 @@ export function sortItemsByPreset<T>(
       case "newest": {
         const ta = toTimestamp(accessors.getCreatedAt?.(a.item));
         const tb = toTimestamp(accessors.getCreatedAt?.(b.item));
-        diff = tb - ta;
+        diff = compareTimestamps(ta, tb, "newest");
         break;
       }
       case "oldest": {
         const ta = toTimestamp(accessors.getCreatedAt?.(a.item));
         const tb = toTimestamp(accessors.getCreatedAt?.(b.item));
-        diff = ta - tb;
+        diff = compareTimestamps(ta, tb, "oldest");
         break;
       }
       case "approved-first": {

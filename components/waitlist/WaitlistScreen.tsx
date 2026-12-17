@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { WaitlistForm } from "./WaitlistForm";
-import { getWaitlistImageUrl, CLOUDFLARE_PUBLIC_DOMAIN } from "@/lib/assets";
+import { getWaitlistImageUrl } from "@/lib/assets";
 import {
   motion,
   FadeIn,
@@ -60,12 +60,25 @@ export function WaitlistScreen({ initialReferralCode = "", count, joinsOpen }: W
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
         >
-          <Link href="/">
+          <a
+            href="#top"
+            className="wl-logo-link"
+            aria-label="CineSpace"
+            onClick={(e) => {
+              e.preventDefault();
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
+          >
             <img className="wl-logo-img" src="/images/logo.svg" alt="CineSpace" />
-          </Link>
-          <span className="wl-badge">
-            <Lock size={12} /> Private beta
-          </span>
+          </a>
+          <div className="wl-top-actions">
+            <span className="wl-badge">
+              <Lock size={12} /> Private beta
+            </span>
+            <Link href="/login" className="wl-signin">
+              Sign in
+            </Link>
+          </div>
         </motion.header>
 
         {/* Hero Section */}
@@ -401,7 +414,7 @@ export function WaitlistScreen({ initialReferralCode = "", count, joinsOpen }: W
               <div>
                 <b>Watermark &amp; protect</b>
                 <span>
-                  Preview cuts with watermarks until they're approved and paid —
+                  Preview cuts with watermarks until they&apos;re approved and paid —
                   then release the clean files.
                 </span>
               </div>
@@ -424,7 +437,7 @@ export function WaitlistScreen({ initialReferralCode = "", count, joinsOpen }: W
         <ScrollReveal className="wl-sec">
           <div className="wl-sec-head">
             <div className="wl-eyebrow">Plans</div>
-            <h2 className="wl-h2">Start free. Grow when you're ready.</h2>
+            <h2 className="wl-h2">Start free. Grow when you&apos;re ready.</h2>
             <p className="wl-sec-sub">
               From a free portfolio to a full studio setup.
             </p>

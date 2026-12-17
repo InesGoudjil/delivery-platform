@@ -36,7 +36,11 @@ export default async function InvitePage({
     if (waitlist.state === "valid") {
       return (
         <div className="min-h-screen flex items-center justify-center p-4 bg-[#070709] text-white">
-          <WaitlistInviteClaim token={token} email={waitlist.entry.email} />
+          <WaitlistInviteClaim
+            token={token}
+            email={waitlist.entry.email}
+            currentUserEmail={user?.email ?? null}
+          />
         </div>
       );
     }

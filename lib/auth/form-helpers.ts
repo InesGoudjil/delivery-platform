@@ -1,4 +1,5 @@
 import { headers } from "next/headers";
+import { APP_ORIGIN_MISSING, configuredAppOrigin } from "@/lib/app-origin";
 import { checkRateLimit, type RatelimitPolicy } from "@/lib/upstash";
 import { CAPTCHA_FAILED_MESSAGE } from "@/lib/security/turnstile";
 import { createScopedLogger } from "@/lib/logger";
@@ -7,8 +8,20 @@ import { createScopedLogger } from "@/lib/logger";
 
 const log = createScopedLogger({ module: "auth-form-helpers" });
 
-/** This request's public origin (scheme and host), for links in emails. */
+/**
+ * Public origin (scheme and host) for links in auth emails.
+ * In production, always uses NEXT_PUBLIC_APP_URL (`configuredAppOrigin`) and never trusts
+ * incoming Host / X-Forwarded-Host headers (prevents host-header poisoning).
+ */
 export async function requestOrigin(): Promise<string> {
+  const configured = configuredAppOrigin();
+  if (process.env.NODE_ENV === "production") {
+    if (!configured) throw new Error(APP_ORIGIN_MISSING);
+    return configured;
+  }
+  if (process.env.NEXT_PUBLIC_APP_URL?.trim() && configured) {
+    return configured;
+  }
   const headersList = await headers();
   const host = headersList.get("x-forwarded-host") || headersList.get("host") || "localhost:3000";
   const protocol = headersList.get("x-forwarded-proto") || (host.includes("localhost") ? "http" : "https");

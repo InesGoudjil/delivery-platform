@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { IN_SILO_MESSAGE } from "@/core/entities/delivery";
 import { headers } from "next/headers";
+import * as Sentry from "@sentry/nextjs";
 import { formatZodError, safeValidate } from "@/lib/validations";
-import { createScopedLogger } from "@/lib/logger";
+import { createScopedLogger, runWithLogContext, type LogContext } from "@/lib/logger";
 import { getPlatformAdminServices, type PlatformAdminContext } from "@/core/admin/context";
 import type { AdminAuditChanges } from "@/core/admin/types";
 import { checkRateLimit, getClientIp } from "@/lib/upstash/assert-rate-limit";
@@ -18,6 +19,43 @@ import {
 } from "@/core/security/guards";
 
 const defaultLog = createScopedLogger({ actionGroup: "safe-action" });
+
+async function readRequestId(): Promise<string | undefined> {
+  try {
+    return (await headers()).get("x-request-id") ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function runActionWithContext<T>(
+  actionName: string | undefined,
+  fn: () => Promise<T>
+): Promise<T> {
+  const requestId = await readRequestId();
+  const baseContext: LogContext = {
+    ...(requestId ? { requestId } : {}),
+    ...(actionName ? { action: actionName } : {}),
+  };
+
+  return Sentry.startSpan(
+    {
+      name: actionName ? `action:${actionName}` : "server-action",
+      op: "function.nextjs.action",
+      attributes: {
+        ...(actionName ? { "action.name": actionName } : {}),
+        ...(requestId ? { "request.id": requestId } : {}),
+      },
+    },
+    (span) => {
+      const spanCtx = span?.spanContext();
+      const ctx: LogContext = spanCtx
+        ? { ...baseContext, traceId: spanCtx.traceId, spanId: spanCtx.spanId }
+        : baseContext;
+      return runWithLogContext(ctx, fn);
+    }
+  );
+}
 
 /** Errors the database raises by name, in words. */
 function plainMessage(message: string): string {
@@ -48,19 +86,20 @@ export function createSafeAction<TInput, TOutput>(
   handler: (input: TInput) => Promise<TOutput>,
   options?: { actionName?: string }
 ) {
-  return async (rawInput: unknown): Promise<TOutput | { success: false; error: string }> => {
-    try {
-      const validation = safeValidate(schema, rawInput);
-      if (!validation.success) {
-        return { success: false, error: validation.error } as any;
+  return async (rawInput: unknown): Promise<TOutput | { success: false; error: string }> =>
+    runActionWithContext(options?.actionName, async () => {
+      try {
+        const validation = safeValidate(schema, rawInput);
+        if (!validation.success) {
+          return { success: false, error: validation.error } as any;
+        }
+        return await handler(validation.data);
+      } catch (err: unknown) {
+        const errorMsg = normalizeActionError(err);
+        defaultLog.error({ err, actionName: options?.actionName }, `Action execution failed: ${errorMsg}`);
+        return { success: false, error: errorMsg } as any;
       }
-      return await handler(validation.data);
-    } catch (err: unknown) {
-      const errorMsg = normalizeActionError(err);
-      defaultLog.error({ err, actionName: options?.actionName }, `Action execution failed: ${errorMsg}`);
-      return { success: false, error: errorMsg } as any;
-    }
-  };
+    });
 }
 
 /**
@@ -71,20 +110,21 @@ export function createAuthUserAction<TInput, TOutput>(
   handler: (input: TInput, ctx: AuthContext) => Promise<TOutput>,
   options?: { actionName?: string }
 ) {
-  return async (rawInput: unknown): Promise<TOutput | { success: false; error: string }> => {
-    try {
-      const ctx = await requireUser();
-      const validation = safeValidate(schema, rawInput);
-      if (!validation.success) {
-        return { success: false, error: validation.error } as any;
+  return async (rawInput: unknown): Promise<TOutput | { success: false; error: string }> =>
+    runActionWithContext(options?.actionName, async () => {
+      try {
+        const ctx = await requireUser();
+        const validation = safeValidate(schema, rawInput);
+        if (!validation.success) {
+          return { success: false, error: validation.error } as any;
+        }
+        return await runWithLogContext({ userId: ctx.user.id }, () => handler(validation.data, ctx));
+      } catch (err: unknown) {
+        const errorMsg = normalizeActionError(err);
+        defaultLog.error({ err, actionName: options?.actionName }, `Auth action failed: ${errorMsg}`);
+        return { success: false, error: errorMsg } as any;
       }
-      return await handler(validation.data, ctx);
-    } catch (err: unknown) {
-      const errorMsg = normalizeActionError(err);
-      defaultLog.error({ err, actionName: options?.actionName }, `Auth action failed: ${errorMsg}`);
-      return { success: false, error: errorMsg } as any;
-    }
-  };
+    });
 }
 
 /**
@@ -96,24 +136,27 @@ export function createAuthWorkspaceAction<TInput, TOutput>(
   handler: (input: TInput, ctx: WorkspaceAuthContext) => Promise<TOutput>,
   options?: { minRole?: WorkspaceRoleLevel; actionName?: string }
 ) {
-  return async (rawInput: unknown): Promise<TOutput | { success: false; error: string }> => {
-    try {
-      const validation = safeValidate(schema, rawInput);
-      if (!validation.success) {
-        return { success: false, error: validation.error } as any;
+  return async (rawInput: unknown): Promise<TOutput | { success: false; error: string }> =>
+    runActionWithContext(options?.actionName, async () => {
+      try {
+        const validation = safeValidate(schema, rawInput);
+        if (!validation.success) {
+          return { success: false, error: validation.error } as any;
+        }
+        const workspaceId = getWorkspaceId(validation.data);
+        if (!workspaceId) {
+          return { success: false, error: "Workspace ID is required." } as any;
+        }
+        const ctx = await requireWorkspaceMember(workspaceId, options?.minRole || "editor");
+        return await runWithLogContext({ userId: ctx.user.id, workspaceId }, () =>
+          handler(validation.data, ctx)
+        );
+      } catch (err: unknown) {
+        const errorMsg = normalizeActionError(err);
+        defaultLog.error({ err, actionName: options?.actionName }, `Workspace action failed: ${errorMsg}`);
+        return { success: false, error: errorMsg } as any;
       }
-      const workspaceId = getWorkspaceId(validation.data);
-      if (!workspaceId) {
-        return { success: false, error: "Workspace ID is required." } as any;
-      }
-      const ctx = await requireWorkspaceMember(workspaceId, options?.minRole || "editor");
-      return await handler(validation.data, ctx);
-    } catch (err: unknown) {
-      const errorMsg = normalizeActionError(err);
-      defaultLog.error({ err, actionName: options?.actionName }, `Workspace action failed: ${errorMsg}`);
-      return { success: false, error: errorMsg } as any;
-    }
-  };
+    });
 }
 
 /**
@@ -125,24 +168,28 @@ export function createAuthDeliveryAction<TInput, TOutput>(
   handler: (input: TInput, ctx: DeliveryAuthContext) => Promise<TOutput>,
   options?: { minRole?: WorkspaceRoleLevel; actionName?: string }
 ) {
-  return async (rawInput: unknown): Promise<TOutput | { success: false; error: string }> => {
-    try {
-      const validation = safeValidate(schema, rawInput);
-      if (!validation.success) {
-        return { success: false, error: validation.error } as any;
+  return async (rawInput: unknown): Promise<TOutput | { success: false; error: string }> =>
+    runActionWithContext(options?.actionName, async () => {
+      try {
+        const validation = safeValidate(schema, rawInput);
+        if (!validation.success) {
+          return { success: false, error: validation.error } as any;
+        }
+        const deliveryId = getDeliveryId(validation.data);
+        if (!deliveryId) {
+          return { success: false, error: "Delivery ID is required." } as any;
+        }
+        const ctx = await requireDeliveryAccess(deliveryId, options?.minRole || "editor");
+        return await runWithLogContext(
+          { userId: ctx.user.id, workspaceId: ctx.workspace.id },
+          () => handler(validation.data, ctx)
+        );
+      } catch (err: unknown) {
+        const errorMsg = normalizeActionError(err);
+        defaultLog.error({ err, actionName: options?.actionName }, `Delivery action failed: ${errorMsg}`);
+        return { success: false, error: errorMsg } as any;
       }
-      const deliveryId = getDeliveryId(validation.data);
-      if (!deliveryId) {
-        return { success: false, error: "Delivery ID is required." } as any;
-      }
-      const ctx = await requireDeliveryAccess(deliveryId, options?.minRole || "editor");
-      return await handler(validation.data, ctx);
-    } catch (err: unknown) {
-      const errorMsg = normalizeActionError(err);
-      defaultLog.error({ err, actionName: options?.actionName }, `Delivery action failed: ${errorMsg}`);
-      return { success: false, error: errorMsg } as any;
-    }
-  };
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -227,9 +274,13 @@ export function createPlatformAdminAction<TSchema extends z.ZodObject, TOutput e
     }
     const input = validation.data;
 
-    const limit = await checkRateLimit({ policy: RATELIMIT_POLICIES.adminWrite, identifier: admin.user.id });
-    if (!limit.success) {
-      return { success: false, error: limit.error || "Too many admin changes. Please try again shortly." };
+    try {
+      const limit = await checkRateLimit({ policy: RATELIMIT_POLICIES.adminWrite, identifier: admin.user.id });
+      if (!limit.success) {
+        return { success: false, error: limit.error || "Too many admin changes. Please try again shortly." };
+      }
+    } catch (err: unknown) {
+      adminLog.warn({ err, action: config.action }, "Admin rate limiter unavailable; letting the request through");
     }
 
     const target = config.target(input);

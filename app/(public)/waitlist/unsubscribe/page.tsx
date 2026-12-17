@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { UnsubscribeForm } from "@/components/waitlist/UnsubscribeForm";
 
 export const metadata: Metadata = {
-  title: "Unsubscribe | CineSpace",
+  title: "Unsubscribe",
   robots: { index: false, follow: false },
   referrer: "no-referrer",
 };

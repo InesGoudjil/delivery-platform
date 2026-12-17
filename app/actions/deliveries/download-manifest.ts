@@ -130,6 +130,7 @@ export async function loadMoreDeliveryAssetsAction(params: {
         hlsUrl: resolveMediaUrl(activeVer?.hlsManifestUrl),
         videoUrl: resolveMediaUrl(activeVer?.hlsManifestUrl) || resolveMediaUrl(activeVer?.rawFileUrl) || undefined,
         feedback: a.feedback || [],
+        createdAt: a.createdAt || activeVer?.createdAt,
       };
     });
 

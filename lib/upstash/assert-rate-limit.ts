@@ -1,7 +1,10 @@
 import { headers } from "next/headers";
+import { createScopedLogger } from "@/lib/logger";
 import { clientIpFromHeaders } from "@/lib/security/client-ip";
 import { createRatelimiter, type RateLimitResult } from "./ratelimit";
 import type { RatelimitPolicy } from "./ratelimit-policies";
+
+const log = createScopedLogger({ module: "upstash/assert-rate-limit" });
 
 /**
  * Formats milliseconds until reset into human-readable duration string.
@@ -91,6 +94,10 @@ export async function checkRateLimit({
 
   const limiter = getLimiterForPolicy(policy);
   const result: RateLimitResult = await limiter.limit(resolvedId);
+
+  if (result.reason === "timeout") {
+    log.warn({ policy: policy.keyPrefix }, "Upstash rate limit timed out; request allowed through");
+  }
 
   if (!result.success) {
     const retryAfter = formatRetryAfter(result.reset);

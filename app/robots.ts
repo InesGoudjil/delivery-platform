@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { configuredAppOrigin } from "@/lib/app-origin";
 
 /**
  * Crawlers stay out of the admin panel, the API and the two-factor page.
@@ -9,6 +10,7 @@ import type { MetadataRoute } from "next";
  * `noindex` instead (their page metadata, or the X-Robots-Tag header for /r/).
  */
 export default function robots(): MetadataRoute.Robots {
+  const origin = (configuredAppOrigin() ?? "https://cinespace.pro").replace(/\/+$/, "");
   return {
     rules: [
       {
@@ -17,5 +19,6 @@ export default function robots(): MetadataRoute.Robots {
         disallow: ["/admin", "/api/", "/mfa"],
       },
     ],
+    sitemap: `${origin}/sitemap.xml`,
   };
 }

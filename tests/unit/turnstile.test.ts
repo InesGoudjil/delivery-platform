@@ -21,6 +21,15 @@ describe("verifyTurnstileToken", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it("fails closed in production when TURNSTILE_SECRET_KEY is missing", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("TURNSTILE_SECRET_KEY", "");
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+    await expect(verifyTurnstileToken("any-token")).resolves.toBe(false);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
   it("refuses a missing token once the key is set, without asking Cloudflare", async () => {
     vi.stubEnv("TURNSTILE_SECRET_KEY", "secret");
     const fetchSpy = vi.spyOn(globalThis, "fetch");

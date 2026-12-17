@@ -1,9 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ after: vi.fn(), sendServerEvent: vi.fn(), capture: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  after: vi.fn(),
+  sendServerEvent: vi.fn(),
+  capture: vi.fn(),
+  flush: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock("next/server", async (original) => ({ ...(await original<object>()), after: mocks.after }));
 vi.mock("@/lib/meta", () => ({ sendServerEvent: mocks.sendServerEvent }));
-vi.mock("@/lib/posthog", () => ({ captureWaitlistLead: mocks.capture }));
+vi.mock("@/lib/posthog", () => ({ captureWaitlistLead: mocks.capture, flushServerEvents: mocks.flush }));
 
 import * as serverModule from "@/core/server";
 import { WaitlistInputError } from "@/core/services/waitlist.service";
@@ -52,6 +57,8 @@ describe("public waitlist actions", () => {
     const fresh = await joinWaitlistAction(form(valid));
     await runAfter();
     expect(mocks.sendServerEvent).toHaveBeenCalledTimes(1);
+    expect(mocks.capture).toHaveBeenCalledTimes(1);
+    expect(mocks.flush).toHaveBeenCalledTimes(1);
     expect(services.waitlistEmail.flush).toHaveBeenCalledWith("http://localhost:3000", 5);
 
     mocks.after.mockReset();
@@ -118,5 +125,24 @@ describe("public waitlist actions", () => {
     expect(services.waitlist.unsubscribe).toHaveBeenCalledWith("abc");
     services.waitlist.unsubscribe.mockResolvedValue(false);
     expect((await POST(new NextRequest(url, { method: "POST" }))).status).toBe(200);
+  });
+
+  it("ignores malformed or oversized referral codes instead of blocking join", async () => {
+    const longRef = "A".repeat(80);
+    const res = await joinWaitlistAction(form({ ...valid, referralCode: longRef }));
+    expect(res.success).toBe(true);
+    expect(services.waitlist.join).toHaveBeenCalledWith(expect.objectContaining({ referralCode: undefined }));
+
+    services.waitlist.join.mockClear();
+    const dirtyRef = await joinWaitlistAction(form({ ...valid, referralCode: "bad code!!" }));
+    expect(dirtyRef.success).toBe(true);
+    expect(services.waitlist.join).toHaveBeenCalledWith(expect.objectContaining({ referralCode: undefined }));
+  });
+
+  it("fails open when the rate limiter throws so Redis outages do not break signups", async () => {
+    vi.mocked(upstash.checkRateLimit).mockRejectedValue(new Error("Upstash unreachable"));
+    expect((await joinWaitlistAction(form(valid))).success).toBe(true);
+    expect((await checkWaitlistStatusAction(form({ email: "ann@test.com" }))).success).toBe(true);
+    expect((await unsubscribeWaitlistAction("t")).success).toBe(true);
   });
 });

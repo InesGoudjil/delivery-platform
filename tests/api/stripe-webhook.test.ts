@@ -74,23 +74,61 @@ describe("POST /api/webhooks/stripe", () => {
     expect(services.subscription.recordInvoice).not.toHaveBeenCalled();
   });
 
+  it("reports the actual charged session.amount_total and session.currency rather than plan list price", async () => {
+    services.stripe.applyCompletedCheckout.mockResolvedValue({ applied: true, workspaceId: "ws_1", plan: proPlan });
+    const discountedCheckout = {
+      type: "checkout.session.completed",
+      data: {
+        object: {
+          ...completedCheckout.data.object,
+          amount_total: 1450,
+          currency: "eur",
+        },
+      },
+    };
+    expect((await webhook(discountedCheckout)).status).toBe(200);
+    expect(capturePurchase).toHaveBeenCalledWith(
+      expect.objectContaining({ value: 14.5, currency: "EUR", planName: "Pro" })
+    );
+  });
+
   it("reports nothing for a redelivered or unpaid checkout", async () => {
     services.stripe.applyCompletedCheckout.mockResolvedValue({ applied: false, workspaceId: "ws_1", reason: "duplicate" });
     expect((await webhook(completedCheckout)).status).toBe(200);
     expect(capturePurchase).not.toHaveBeenCalled();
   });
 
-  it("fails so that Stripe retries when the checkout couldn't be saved", async () => {
-    services.stripe.applyCompletedCheckout.mockRejectedValue(new Error("db down"));
-    expect((await webhook(completedCheckout)).status).toBe(500);
+  it("fails so that Stripe retries when the checkout couldn't be saved, without leaking raw error details", async () => {
+    services.stripe.applyCompletedCheckout.mockRejectedValue(new Error("internal postgres password xyz"));
+    const res = await webhook(completedCheckout);
+    expect(res.status).toBe(500);
+    await expect(res.json()).resolves.toEqual({ error: "Server error processing webhook" });
+  });
+
+  it("does not leak raw Stripe signature error details", async () => {
+    services.stripe.constructWebhookEvent.mockImplementation(() => {
+      throw new Error("No signatures found matching the expected signature for payload");
+    });
+    const res = await POST(
+      new Request("http://localhost:3000/api/webhooks/stripe", {
+        method: "POST",
+        headers: { "stripe-signature": "bad" },
+        body: "{}",
+      })
+    );
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toEqual({ error: "Invalid webhook signature" });
   });
 
   it.each([{ subscription: "sub_1" }, { parent: { subscription_details: { subscription: "sub_1" } } }])(
-    "records a paid invoice once, whichever way it names its subscription (%o)",
+    "records a paid invoice once via indexed lookup, whichever way it names its subscription (%o)",
     async (shape) => {
-      services.subscription.listAllSubscriptions = vi.fn().mockResolvedValue([
-        { workspaceId: "ws_1", planId: "plan_pro", paymentProviderSubId: "sub_1" },
-      ]);
+      services.subscription.findByProviderSubId = vi.fn().mockResolvedValue({
+        workspaceId: "ws_1",
+        planId: "plan_pro",
+        paymentProviderSubId: "sub_1",
+      });
+      services.subscription.findByProviderCustId = vi.fn().mockResolvedValue(null);
       const seen = new Set<string>();
       services.stripe.oncePerInvoice = vi.fn(async (id: string, _ws: string, record: () => Promise<void>) => {
         if (seen.has(id)) return false;
@@ -104,6 +142,7 @@ describe("POST /api/webhooks/stripe", () => {
       };
       await webhook(event);
       await webhook(event);
+      expect(services.subscription.findByProviderSubId).toHaveBeenCalledWith("sub_1");
       expect(services.subscription.recordInvoice).toHaveBeenCalledTimes(1);
       expect(services.subscription.recordInvoice).toHaveBeenCalledWith(
         expect.objectContaining({ stripeInvoiceId: "in_1", description: "Pro Plan Payment" })
@@ -118,9 +157,13 @@ describe("POST /api/webhooks/stripe", () => {
     ["+1 TB Storage", { subscription: "sub_x" }, { type: "storage_addon" }],
     ["subscription", { subscription: "sub_x" }, {}],
   ])("reports an add-on as %s, never as the plan", async (name, shape, metadata) => {
-    services.subscription.listAllSubscriptions = vi.fn().mockResolvedValue([
-      { workspaceId: "ws_1", planId: "plan_pro", paymentProviderSubId: "sub_1", paymentProviderCustId: "cus_1" },
-    ]);
+    services.subscription.findByProviderSubId = vi.fn().mockResolvedValue(null);
+    services.subscription.findByProviderCustId = vi.fn().mockResolvedValue({
+      workspaceId: "ws_1",
+      planId: "plan_pro",
+      paymentProviderSubId: "sub_1",
+      paymentProviderCustId: "cus_1",
+    });
     services.stripe.retrieveSubscription.mockResolvedValue({ metadata });
     services.stripe.oncePerInvoice = vi.fn(async (_id: string, _ws: string, record: () => Promise<void>) => (await record(), true));
     await webhook({ type: "invoice.payment_succeeded", data: { object: { id: "in_2", customer: "cus_1", amount_paid: 8900, currency: "usd", ...shape } } });

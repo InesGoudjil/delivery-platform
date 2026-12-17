@@ -140,7 +140,7 @@ describe.each(["baseline", "already has the columns"])("migrating rows already t
   let old: TestDatabase;
 
   beforeAll(async () => {
-    old = await createTestDatabase({ skip: ["20261201"] });
+    old = await createTestDatabase({ skip: ["20261201", "20261220"] });
     if (shape !== "baseline") {
       await old.owner(`alter table public.waitlist_entries
         add column registered_at timestamptz, add column updated_at timestamptz default now(), drop column joined_at`);
@@ -387,6 +387,51 @@ describe("emails and the admin console", () => {
     expect(Number(page.total_count)).toBe(2);
   });
 
+  it("cancels queued invites when a manual link is issued, and restores previous links on send failure", async () => {
+    const id = await add("a@test");
+    await val("public.waitlist_queue_invites(null, 1)");
+    // Issuing a manual link cancels the queued invite so cron cannot overwrite it later.
+    expect(await val(`public.waitlist_set_link('${id}', 'manual-hash', 7, false)`)).not.toBeNull();
+    expect(await due()).toHaveLength(0);
+    expect((await messages())[0].state).toBe("cancelled");
+
+    // Replace + restore preserves the previous working link when a resend fails.
+    await val(`public.waitlist_set_link('${id}', 'rem-hash', 7, true)`);
+    const beforeExpires = (await row(id)).invite_expires_at;
+    const [snap] = await c.owner(`select * from public.waitlist_replace_link('${id}', 'resend-hash', 14, false)`);
+    expect([snap.prev_invite_token_hash, snap.prev_reminder_token_hash]).toEqual(["manual-hash", "rem-hash"]);
+    expect((await row(id)).invite_token_hash).toBe("resend-hash");
+    expect((await row(id)).reminder_token_hash).toBeNull();
+
+    // Wrong expected hash does not clobber; matching hash restores both links and expiry.
+    expect(
+      await val(
+        `public.waitlist_restore_link('${id}', 'wrong-hash', false, '${snap.prev_invite_token_hash}', '${snap.prev_reminder_token_hash}', '${new Date(snap.prev_invite_expires_at).toISOString()}')`
+      )
+    ).toBe(false);
+    expect(
+      await val(
+        `public.waitlist_restore_link('${id}', 'resend-hash', false, '${snap.prev_invite_token_hash}', '${snap.prev_reminder_token_hash}', '${new Date(snap.prev_invite_expires_at).toISOString()}')`
+      )
+    ).toBe(true);
+    const restored = await row(id);
+    expect([restored.invite_token_hash, restored.reminder_token_hash]).toEqual(["manual-hash", "rem-hash"]);
+    expect(restored.invite_expires_at).toEqual(beforeExpires);
+  });
+
+  it("releases untried messages without burning retry attempts", async () => {
+    await add("a@test");
+    await val("public.waitlist_queue_confirmation('a@test')");
+    const [claimed] = await due();
+    expect(claimed.attempts).toBe(1);
+    await c.owner(`select public.waitlist_release_message('${claimed.message_id}', ${claimed.attempts}, 5)`);
+    const [released] = await messages();
+    expect([released.state, released.attempts]).toEqual(["queued", 0]);
+    await later();
+    const [reclaimed] = await due();
+    expect(reclaimed.attempts).toBe(1);
+  });
+
   it("gives none of it to signed-in users or the public key", async () => {
     for (const role of ["anon", "authenticated"] as const) {
       for (const sql of [
@@ -398,13 +443,21 @@ describe("emails and the admin console", () => {
         "select public.waitlist_unsubscribe(gen_random_uuid())",
         "select public.admin_waitlist_retry_failed()",
         "select public.waitlist_allow_signup('a@test')",
+        `select * from public.waitlist_replace_link('${USER}', 'h', 7, false)`,
+        `select public.waitlist_restore_link('${USER}', 'h', false, null, null, null)`,
+        `select public.waitlist_release_message('${USER}', 1, 5)`,
       ])
         expect((await c.as(role, USER, sql)).error, sql).toMatch(/permission denied/i);
     }
   });
 
-  it("re-runs all three migrations in order", async () => {
-    for (const file of [MIGRATION, "20261201130000_waitlist_signup_gate.sql", "20261201140000_waitlist_console.sql"])
+  it("re-runs all four waitlist migrations in order", async () => {
+    for (const file of [
+      MIGRATION,
+      "20261201130000_waitlist_signup_gate.sql",
+      "20261201140000_waitlist_console.sql",
+      "20261220120000_waitlist_hardening.sql",
+    ])
       await c.owner(shimForPglite(readFileSync(join(MIGRATIONS_DIR, file), "utf8")));
     expect((await c.owner("select * from public.admin_waitlist_stats()"))[0]).toHaveProperty("failed_emails");
   });

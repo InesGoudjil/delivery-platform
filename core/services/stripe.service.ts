@@ -16,6 +16,7 @@ import { Plan, isPlanOnSale } from '@/core/entities/plan';
 import { Subscription } from '@/core/entities/subscription';
 import { SubscriptionService, type ProviderSubscriptionState } from './subscription.service';
 import type { IWorkspaceAddonRepository } from '@/core/repositories/workspace-addon.repository';
+import { BillingError } from '@/core/errors/billing-error';
 import { createScopedLogger } from '@/lib/logger';
 
 const log = createScopedLogger({ service: 'StripeService' });
@@ -161,7 +162,7 @@ export class StripeService {
   private getStripe(): Stripe {
     const stripe = getStripeClient();
     if (!stripe) {
-      throw new Error('Stripe is not configured. Please set STRIPE_SECRET_KEY in environment variables.');
+      throw new BillingError('Stripe is not configured. Please set STRIPE_SECRET_KEY in environment variables.', 503, 'stripe_unconfigured');
     }
     return stripe;
   }
@@ -224,7 +225,7 @@ export class StripeService {
     deniedMessage = 'Permission denied for this workspace. Only the owner can manage billing.'
   ): Promise<void> {
     if (!workspaceId || !userId) {
-      throw new Error(deniedMessage);
+      throw new BillingError(deniedMessage, 403, 'forbidden');
     }
 
     const member = await this.memberRepo.findByWorkspaceAndUserId(workspaceId, userId);
@@ -239,7 +240,7 @@ export class StripeService {
       }
     }
 
-    throw new Error(deniedMessage);
+    throw new BillingError(deniedMessage, 403, 'forbidden');
   }
 
   /**
@@ -261,14 +262,14 @@ export class StripeService {
 
     const plan = await this.planRepo.findById(input.planId);
     if (!plan) {
-      throw new Error('Plan not found.');
+      throw new BillingError('Plan not found.', 404, 'plan_not_found');
     }
     if (!isPlanOnSale(plan)) {
-      throw new Error('This plan is not available.');
+      throw new BillingError('This plan is not available.', 400, 'plan_unavailable');
     }
     const priceId = plan.stripePriceId;
     if (!priceId) {
-      throw new Error(`Plan "${plan.name}" does not have a stripePriceId set.`);
+      throw new BillingError(`Plan "${plan.name}" does not have a stripePriceId set.`, 400, 'plan_unconfigured');
     }
 
     const current = await this.subscriptionRepo.findByWorkspaceId(input.workspaceId);
@@ -279,7 +280,7 @@ export class StripeService {
 
     // Checkout creates plan subscriptions with one item; anything else was set up by hand.
     if (liveSub.items.data.length !== 1) {
-      throw new Error('This subscription has more than one item. Contact support to change your plan.');
+      throw new BillingError('This subscription has more than one item. Contact support to change your plan.', 409, 'multi_item_subscription');
     }
     const item = liveSub.items.data[0];
     const customerId = customerIdOf(liveSub);
@@ -352,8 +353,10 @@ export class StripeService {
 
     // past_due, unpaid, incomplete or paused: it can still charge the customer, so a second
     // subscription would bill them twice.
-    throw new Error(
-      'Your current subscription has a payment issue. Update your payment method in the billing portal, then change your plan.'
+    throw new BillingError(
+      'Your current subscription has a payment issue. Update your payment method in the billing portal, then change your plan.',
+      409,
+      'payment_issue'
     );
   }
 
@@ -471,7 +474,7 @@ export class StripeService {
 
     const stripe = getStripeClient();
     if (!stripe) {
-      throw new Error("Stripe is not configured in this environment.");
+      throw new BillingError("Stripe is not configured in this environment.", 503, 'stripe_unconfigured');
     }
 
     const customerId = await this.getOrCreateValidCustomer(
@@ -547,14 +550,14 @@ export class StripeService {
       input.workspaceId, input.userId, 'Permission denied for this workspace. Only the owner can change Silo storage.'
     );
     if (!Number.isInteger(input.tb) || input.tb < 1 || input.tb > SILO_MAX_TB) {
-      throw new Error(`Choose between 1 and ${SILO_MAX_TB} TB.`);
+      throw new BillingError(`Choose between 1 and ${SILO_MAX_TB} TB.`, 400, 'invalid_silo_tb');
     }
     if (input.tb < input.minimumTb) {
-      throw new Error(`You have more than ${input.tb} TB in The Silo. Restore or delete projects first.`);
+      throw new BillingError(`You have more than ${input.tb} TB in The Silo. Restore or delete projects first.`, 400, 'silo_below_usage');
     }
     const stripe = this.getStripe();
     if (input.refuseMore && !(await this.subscriptionRepo.findByWorkspaceId(input.workspaceId))?.paymentProviderCustId) {
-      throw new Error(input.refuseMore);
+      throw new BillingError(input.refuseMore, 400, 'silo_refused');
     }
     const customer = await this.getOrCreateValidCustomer(stripe, input.workspaceId, input.userId, input.userEmail);
     const existing = (await this.listCustomerSubscriptions(customer)).filter(
@@ -563,18 +566,20 @@ export class StripeService {
         sub.metadata.workspace_id === input.workspaceId &&
         !['canceled', 'incomplete_expired', 'incomplete'].includes(sub.status)
     );
-    if (existing.length > 1) throw new Error('There is more than one Silo subscription. Contact support to change it.');
+    if (existing.length > 1) throw new BillingError('There is more than one Silo subscription. Contact support to change it.', 409, 'multiple_silo_subscriptions');
     const current = existing[0];
     const currentTb = current?.items.data[0]?.quantity ?? 0;
-    if (input.refuseMore && input.tb > currentTb) throw new Error(input.refuseMore);
+    if (input.refuseMore && input.tb > currentTb) throw new BillingError(input.refuseMore, 400, 'silo_refused');
     if (current && input.tb < currentTb && input.tb < (input.restoredTb ?? 0)) {
-      throw new Error(
-        `You have used the free restores of ${input.restoredTb} TB this year, so you can't go below ${Math.min(currentTb, input.restoredTb!)} TB yet. You can still cancel.`
+      throw new BillingError(
+        `You have used the free restores of ${input.restoredTb} TB this year, so you can't go below ${Math.min(currentTb, input.restoredTb!)} TB yet. You can still cancel.`,
+        400,
+        'silo_restore_floor'
       );
     }
     if (current) {
       if (!isLiveSubscriptionStatus(current.status)) {
-        throw new Error('Your Silo storage has a payment issue. Update your payment method in the billing portal first.');
+        throw new BillingError('Your Silo storage has a payment issue. Update your payment method in the billing portal first.', 409, 'silo_payment_issue');
       }
       const item = current.items.data[0];
       const ending = Boolean(scheduledCancellation(current));
@@ -639,16 +644,16 @@ export class StripeService {
     const stripe = this.getStripe();
     const current = await this.retrieveSubscriptionIfExists(stripe, input.subscriptionId);
     if (!current || current.metadata?.type !== SILO_ADDON || current.metadata.workspace_id !== input.workspaceId) {
-      throw new Error("We couldn't find your Silo subscription.");
+      throw new BillingError("We couldn't find your Silo subscription.", 404, 'silo_not_found');
     }
     if (['canceled', 'incomplete_expired'].includes(current.status)) {
       // Our record was behind.
       await this.applyAddon(current.id);
-      throw new Error('Your Silo storage has already ended.');
+      throw new BillingError('Your Silo storage has already ended.', 409, 'silo_ended');
     }
     let endsAt: string | null = null;
     if (!isLiveSubscriptionStatus(current.status)) {
-      if (!input.cancel) throw new Error('Your Silo storage has a payment issue. Update your payment method first.');
+      if (!input.cancel) throw new BillingError('Your Silo storage has a payment issue. Update your payment method first.', 409, 'silo_payment_issue');
       await stripe.subscriptions.cancel(current.id);
       endsAt = new Date().toISOString();
     } else if (input.cancel) {
@@ -777,16 +782,17 @@ export class StripeService {
     let customerId = subscription?.paymentProviderCustId;
 
     if (!customerId || customerId.startsWith('cus_test_mock') || customerId.startsWith('cus_mock')) {
-      throw new Error('No active Stripe billing history found for this workspace. Please upgrade to a paid plan first.');
+      throw new BillingError('No active Stripe billing history found for this workspace. Please upgrade to a paid plan first.', 400, 'no_billing_history');
     }
 
     try {
       const existingCustomer = await stripe.customers.retrieve(customerId);
       if (existingCustomer.deleted) {
-        throw new Error('Stripe billing customer was removed. Please subscribe to a plan to start billing history.');
+        throw new BillingError('Stripe billing customer was removed. Please subscribe to a plan to start billing history.', 400, 'customer_deleted');
       }
     } catch (err: any) {
-      throw new Error('Stripe billing profile could not be verified. Please subscribe to a plan to start your billing history.');
+      if (err instanceof BillingError) throw err;
+      throw new BillingError('Stripe billing profile could not be verified. Please subscribe to a plan to start your billing history.', 400, 'customer_unverified');
     }
 
     let slug = input.workspaceSlug;
@@ -1133,6 +1139,11 @@ export class StripeService {
     const workspaceId = stripeSub.metadata?.workspace_id;
     if (workspaceId) {
       return { workspaceId, current: await this.subscriptionRepo.findByWorkspaceId(workspaceId) };
+    }
+
+    if (typeof this.subscriptionRepo.findByProviderSubId === 'function') {
+      const current = await this.subscriptionRepo.findByProviderSubId(stripeSub.id);
+      return { workspaceId: current?.workspaceId, current };
     }
 
     const all = await this.subscriptionRepo.listAllSubscriptions();

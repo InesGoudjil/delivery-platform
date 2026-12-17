@@ -1,4 +1,12 @@
+import type { Metadata } from "next";
 import { cookies } from "next/headers";
+
+export const metadata: Metadata = {
+  robots: {
+    index: false,
+    follow: false,
+  },
+};
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getServerServices } from "@/core/server";

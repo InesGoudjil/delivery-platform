@@ -22,8 +22,16 @@ beforeEach(() => {
     findByInviteTokenHash: vi.fn().mockResolvedValue(null),
     claim: vi.fn().mockResolvedValue(true),
     setLink: vi.fn().mockResolvedValue("2026-12-08T10:00:00Z"),
+    replaceLink: vi.fn().mockResolvedValue({
+      expiresAt: "2026-12-08T10:00:00Z",
+      prevInviteTokenHash: null,
+      prevReminderTokenHash: null,
+      prevInviteExpiresAt: null,
+    }),
+    restoreLink: vi.fn().mockResolvedValue(true),
     claimDueMessages: vi.fn().mockResolvedValue([]),
     finishMessage: vi.fn().mockResolvedValue(undefined),
+    releaseMessage: vi.fn().mockResolvedValue(undefined),
   };
 });
 
@@ -107,14 +115,14 @@ describe("WaitlistEmailService", () => {
   it("makes an invite's link as it sends it, and stores only its hash", async () => {
     const { email } = await sendOne(message("invite", { status: "invited" }));
     const token = email.text.match(/\/invite\/([0-9a-f]{64})/)[1];
-    expect(repo.setLink).toHaveBeenCalledWith("e1", hash(token), 7, false);
+    expect(repo.replaceLink).toHaveBeenCalledWith("e1", hash(token), 7, false);
     expect(email.text).toContain("for 7 days");
     expect(email.headers).toBeUndefined();
   });
 
   it("gives a reminder its own link, the date, and one-click unsubscribe", async () => {
     const { email } = await sendOne(message("reminder", { status: "invited" }));
-    expect(repo.setLink).toHaveBeenCalledWith("e1", expect.any(String), 7, true);
+    expect(repo.replaceLink).toHaveBeenCalledWith("e1", expect.any(String), 7, true);
     expect(email.subject).toBe("Your CineSpace invite expires on 8 December");
     expect(email.headers).toEqual({
       "List-Unsubscribe": `<${ORIGIN}/api/waitlist/unsubscribe?t=u-1>`,
@@ -123,10 +131,34 @@ describe("WaitlistEmailService", () => {
   });
 
   it("sends nothing to someone whose invite was taken back meanwhile", async () => {
-    repo.setLink.mockResolvedValue(null);
+    repo.replaceLink.mockResolvedValue(null);
     await sendOne(message("invite"));
     expect(sendEmail).not.toHaveBeenCalled();
     expect(repo.finishMessage).toHaveBeenCalledWith(expect.anything(), null);
+  });
+
+  it.each([
+    ["refused", () => Promise.resolve({ success: false, error: "Refused" })],
+    ["thrown", () => Promise.reject(new Error("Refused"))],
+  ])("restores the previous invite link when an invite resend is %s", async (_name, fail) => {
+    repo.replaceLink.mockResolvedValue({
+      expiresAt: "2026-12-15T10:00:00Z",
+      prevInviteTokenHash: "old-hash",
+      prevReminderTokenHash: "old-rem",
+      prevInviteExpiresAt: "2026-12-08T10:00:00Z",
+    });
+    sendEmail.mockImplementation(fail);
+    const { result } = await sendOne(message("invite", { status: "invited" }));
+    expect(result).toEqual({ sent: 0, failed: 1 });
+    expect(repo.restoreLink).toHaveBeenCalledWith(
+      expect.objectContaining({
+        entryId: "e1",
+        reminder: false,
+        prevInviteTokenHash: "old-hash",
+        prevReminderTokenHash: "old-rem",
+        prevInviteExpiresAt: "2026-12-08T10:00:00Z",
+      })
+    );
   });
 
   it.each([
@@ -138,12 +170,13 @@ describe("WaitlistEmailService", () => {
     expect(repo.finishMessage).toHaveBeenCalledWith(expect.anything(), "Refused");
   });
 
-  it("stops trying after three failures in a row, and hands every message back", async () => {
+  it("stops trying after three failures in a row, and releases untried messages without burning attempts", async () => {
     sendEmail.mockResolvedValue({ success: false, error: "Down" });
     repo.claimDueMessages.mockResolvedValue(Array.from({ length: 8 }, (_, i) => message("confirmation", { id: `m${i}` })));
-    expect(await service().flush(ORIGIN)).toEqual({ sent: 0, failed: 8 });
+    expect(await service().flush(ORIGIN)).toEqual({ sent: 0, failed: 3 });
     expect(sendEmail).toHaveBeenCalledTimes(3);
-    expect(repo.finishMessage).toHaveBeenCalledTimes(8);
+    expect(repo.finishMessage).toHaveBeenCalledTimes(3);
+    expect(repo.releaseMessage).toHaveBeenCalledTimes(5);
   });
 
   it("queues reminders on the schedule, and works with defaults when settings can't be read", async () => {

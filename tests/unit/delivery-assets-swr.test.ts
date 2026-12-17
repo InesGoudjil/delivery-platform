@@ -54,6 +54,7 @@ describe("Delivery Assets SWR & State Helpers", () => {
       expect(next.items).toHaveLength(2);
       // Last, matching where the server files it (sort_order = sibling count).
       expect(next.items.map((item) => item.id)).toEqual(["asset_1", "asset_new"]);
+      expect(next.items[1].createdAt).toBeTruthy();
       expect(next.totalCount).toBe(2);
     });
 

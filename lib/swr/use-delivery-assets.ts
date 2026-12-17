@@ -95,6 +95,8 @@ export function applyUploadComplete(
         resolveMediaUrl(newVersion.rawFileUrl) ||
         (isPhoto ? undefined : "https://files.vidstack.io/sprite-fight/hls/stream.m3u8"),
       feedback: [],
+      createdAt:
+        uploadedAsset.createdAt || newVersion.createdAt || new Date().toISOString(),
     };
 
     // The server files a new upload after its siblings (sort_order = sibling count), so it goes

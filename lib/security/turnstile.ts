@@ -1,4 +1,5 @@
 import { createScopedLogger } from "@/lib/logger";
+import { isProductionRuntime } from "@/lib/runtime";
 
 const log = createScopedLogger({ module: "turnstile" });
 
@@ -17,7 +18,13 @@ export const CAPTCHA_FAILED_MESSAGE = "Please complete the security check and tr
  */
 export async function verifyTurnstileToken(token: string | null | undefined, ip?: string): Promise<boolean> {
   const secret = process.env.TURNSTILE_SECRET_KEY?.trim();
-  if (!secret) return true;
+  if (!secret) {
+    if (isProductionRuntime()) {
+      log.error("TURNSTILE_SECRET_KEY is not configured in production; refusing verification");
+      return false;
+    }
+    return true;
+  }
   if (!token) return false;
 
   try {

@@ -66,6 +66,7 @@ export function mapRoomAssets(assets: DeliveryWithDetails["assets"], viewer: Roo
       aspectRatio: asset.aspectRatio || undefined,
       isApproved: asset.isApproved,
       sortOrder: asset.sortOrder,
+      createdAt: asset.createdAt,
       versions,
       activeVersion,
       feedback: (asset.feedback || []).map((f) => ({

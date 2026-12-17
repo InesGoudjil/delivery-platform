@@ -13,6 +13,22 @@ import type {
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- the generated types don't have these tables */
 
+export interface WaitlistLinkSnapshot {
+  expiresAt: string;
+  prevInviteTokenHash: string | null;
+  prevReminderTokenHash: string | null;
+  prevInviteExpiresAt: string | null;
+}
+
+export interface WaitlistLinkRollback {
+  entryId: string;
+  expectedHash: string;
+  reminder: boolean;
+  prevInviteTokenHash: string | null;
+  prevReminderTokenHash: string | null;
+  prevInviteExpiresAt: string | null;
+}
+
 export interface IWaitlistRepository {
   /** Adds the address once. `created` is false when it was already on the list. */
   join(dto: JoinWaitlistDTO, referralPoints: number): Promise<{ entryId: string; created: boolean }>;
@@ -30,8 +46,14 @@ export interface IWaitlistRepository {
   queueReminders(days: number): Promise<number>;
   claimDueMessages(limit: number): Promise<WaitlistDueMessage[]>;
   finishMessage(message: Pick<WaitlistDueMessage, "id" | "attempts">, error: string | null): Promise<void>;
+  /** Returns an untried message back to queued without burning an attempt. */
+  releaseMessage(message: Pick<WaitlistDueMessage, "id" | "attempts">, delayMinutes?: number): Promise<void>;
   /** Stores a link's hash and returns when it expires; null when they aren't invited any more. */
   setLink(entryId: string, tokenHash: string, days: number, reminder: boolean): Promise<string | null>;
+  /** Stores a link's hash and returns its expiry along with the previous link state for rollback. */
+  replaceLink(entryId: string, tokenHash: string, days: number, reminder: boolean): Promise<WaitlistLinkSnapshot | null>;
+  /** Restores the previous link if the entry still holds `expectedHash`. */
+  restoreLink(rollback: WaitlistLinkRollback): Promise<boolean>;
 
   // Admin
   list(query: AdminWaitlistQuery): Promise<{ rows: AdminWaitlistRow[]; total: number }>;
@@ -206,6 +228,14 @@ export class SupabaseWaitlistRepository implements IWaitlistRepository {
     });
   }
 
+  async releaseMessage(message: Pick<WaitlistDueMessage, "id" | "attempts">, delayMinutes = 5) {
+    await this.rpc("waitlist_release_message", {
+      p_id: message.id,
+      p_attempt: message.attempts,
+      p_delay_minutes: delayMinutes,
+    });
+  }
+
   async setLink(entryId: string, tokenHash: string, days: number, reminder: boolean): Promise<string | null> {
     return (
       (await this.rpc("waitlist_set_link", {
@@ -214,6 +244,41 @@ export class SupabaseWaitlistRepository implements IWaitlistRepository {
         p_days: days,
         p_reminder: reminder,
       })) ?? null
+    );
+  }
+
+  async replaceLink(
+    entryId: string,
+    tokenHash: string,
+    days: number,
+    reminder: boolean
+  ): Promise<WaitlistLinkSnapshot | null> {
+    const rows = await this.rpc("waitlist_replace_link", {
+      p_entry_id: entryId,
+      p_token_hash: tokenHash,
+      p_days: days,
+      p_reminder: reminder,
+    });
+    const row = rows?.[0];
+    if (!row?.expires_at) return null;
+    return {
+      expiresAt: row.expires_at,
+      prevInviteTokenHash: row.prev_invite_token_hash ?? null,
+      prevReminderTokenHash: row.prev_reminder_token_hash ?? null,
+      prevInviteExpiresAt: row.prev_invite_expires_at ?? null,
+    };
+  }
+
+  async restoreLink(rollback: WaitlistLinkRollback): Promise<boolean> {
+    return (
+      (await this.rpc("waitlist_restore_link", {
+        p_entry_id: rollback.entryId,
+        p_expected_hash: rollback.expectedHash,
+        p_reminder: rollback.reminder,
+        p_prev_invite_token_hash: rollback.prevInviteTokenHash,
+        p_prev_reminder_token_hash: rollback.prevReminderTokenHash,
+        p_prev_invite_expires_at: rollback.prevInviteExpiresAt,
+      })) === true
     );
   }
 

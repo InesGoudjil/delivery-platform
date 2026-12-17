@@ -223,6 +223,23 @@ export const RATELIMIT_POLICIES = {
     keyPrefix: "rl:short-link:miss-site",
   },
 
+  // Stripe checkout & billing portal session creation (per user + workspace)
+  stripeCheckout: {
+    attempts: 10,
+    window: "10 m",
+    keyPrefix: "rl:stripe:checkout",
+    message: ({ retryAfter }: RatelimitMessageContext) =>
+      `Too many billing requests. Please try again in ${retryAfter}.`,
+  },
+
+  stripePortal: {
+    attempts: 15,
+    window: "10 m",
+    keyPrefix: "rl:stripe:portal",
+    message: ({ retryAfter }: RatelimitMessageContext) =>
+      `Too many billing portal requests. Please try again in ${retryAfter}.`,
+  },
+
   // Direct media streaming / downloads
   mediaAccess: {
     attempts: 60,

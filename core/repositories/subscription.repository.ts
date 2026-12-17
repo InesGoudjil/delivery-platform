@@ -16,6 +16,8 @@ export interface CreateSubscriptionDTO {
 
 export interface ISubscriptionRepository {
   findByWorkspaceId(workspaceId: string): Promise<Subscription | null>;
+  findByProviderSubId(providerSubId: string): Promise<Subscription | null>;
+  findByProviderCustId(providerCustId: string): Promise<Subscription | null>;
   listByWorkspaceIds(workspaceIds: string[]): Promise<Subscription[]>;
   findById(id: string): Promise<Subscription | null>;
   create(dto: CreateSubscriptionDTO): Promise<Subscription>;
@@ -52,6 +54,32 @@ export class SupabaseSubscriptionRepository implements ISubscriptionRepository {
       .maybeSingle();
 
     if (error) throw new Error(`Error fetching subscription: ${error.message}`);
+    return data ? this.mapRowToEntity(data) : null;
+  }
+
+  async findByProviderSubId(providerSubId: string): Promise<Subscription | null> {
+    const { data, error } = await (this.supabase as any)
+      .from('subscriptions')
+      .select('*')
+      .eq('payment_provider_sub_id', providerSubId)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (error) throw new Error(`Error fetching subscription by provider subscription id: ${error.message}`);
+    return data ? this.mapRowToEntity(data) : null;
+  }
+
+  async findByProviderCustId(providerCustId: string): Promise<Subscription | null> {
+    const { data, error } = await (this.supabase as any)
+      .from('subscriptions')
+      .select('*')
+      .eq('payment_provider_cust_id', providerCustId)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (error) throw new Error(`Error fetching subscription by provider customer id: ${error.message}`);
     return data ? this.mapRowToEntity(data) : null;
   }
 

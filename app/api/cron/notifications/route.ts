@@ -4,6 +4,7 @@ import { getServerAdminServices } from "@/core/server";
 import { configuredAppOrigin } from "@/lib/app-origin";
 import { env } from "@/lib/env";
 import { createScopedLogger } from "@/lib/logger";
+import { withApiContext, flushObservability } from "@/lib/observability/request-context";
 import { HEARTBEAT_JOBS } from "@/core/repositories/system-heartbeat.repository";
 
 /**
@@ -24,6 +25,7 @@ const MIN_SECRET_LENGTH = 32;
 const NOTIFICATIONS_JOB = HEARTBEAT_JOBS.notifications;
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 function configuredSecret(): string | null {
   const secret = env.CRON_SECRET.trim();
@@ -47,21 +49,25 @@ async function beat(record: () => Promise<void>) {
 }
 
 async function run(req: NextRequest) {
-  const secret = configuredSecret();
-  if (!secret) {
-    return NextResponse.json({ error: "Scheduled jobs aren't configured (CRON_SECRET)." }, { status: 503 });
-  }
-  const presented = req.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim();
-  if (!presented || !secretsMatch(presented, secret)) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  return withApiContext(
+    req,
+    { name: "CRON /api/cron/notifications", op: "cron.notifications", route: "api/cron/notifications" },
+    async () => {
+      const secret = configuredSecret();
+      if (!secret) {
+        return NextResponse.json({ error: "Scheduled jobs aren't configured (CRON_SECRET)." }, { status: 503 });
+      }
+      const presented = req.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim();
+      if (!presented || !secretsMatch(presented, secret)) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      }
 
-  const origin = configuredAppOrigin();
-  if (!origin) {
-    return NextResponse.json({ error: "NEXT_PUBLIC_APP_URL isn't set to the app's public URL." }, { status: 503 });
-  }
+      const origin = configuredAppOrigin();
+      if (!origin) {
+        return NextResponse.json({ error: "NEXT_PUBLIC_APP_URL isn't set to the app's public URL." }, { status: 503 });
+      }
 
-  try {
+      try {
     const services = await getServerAdminServices();
     await beat(() => services.heartbeat.started(NOTIFICATIONS_JOB));
 
@@ -115,9 +121,13 @@ async function run(req: NextRequest) {
     await beat(() =>
       services.heartbeat.finished(
         HEARTBEAT_JOBS.waitlist,
-        waitlist ? "ok" : "failed",
+        waitlist && waitlist.failed === 0 ? "ok" : "failed",
         waitlist,
-        waitlist ? null : "The waitlist emails failed; see the server logs."
+        waitlist && waitlist.failed === 0
+          ? null
+          : waitlist
+            ? "Some waitlist emails failed; see the server logs."
+            : "The waitlist emails failed; see the server logs."
       )
     );
 
@@ -131,10 +141,14 @@ async function run(req: NextRequest) {
       )
     );
     return NextResponse.json({ ok, commentEmails, whatsapp }, { status: ok ? 200 : 500 });
-  } catch (err) {
-    log.error({ err }, "Scheduled notifications failed");
-    return NextResponse.json({ error: "Scheduled notifications failed." }, { status: 500 });
-  }
+      } catch (err) {
+        log.error({ err }, "Scheduled notifications failed");
+        return NextResponse.json({ error: "Scheduled notifications failed." }, { status: 500 });
+      } finally {
+        await flushObservability();
+      }
+    }
+  );
 }
 
 export function GET(req: NextRequest) {

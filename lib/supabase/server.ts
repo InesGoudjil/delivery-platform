@@ -3,6 +3,7 @@ import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { cookies } from 'next/headers';
 import { cache } from 'react';
 import { env } from '@/lib/env';
+import { isProductionRuntime } from '@/lib/runtime';
 import { AUTH_COOKIE_OPTIONS } from './cookie-options';
 
 /**
@@ -90,13 +91,16 @@ export function createAdminClient() {
       ? env.NEXT_PUBLIC_SUPABASE_URL
       : 'https://placeholder.supabase.co';
 
+  const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
   const hasValidServiceKey =
-    Boolean(env.SUPABASE_SERVICE_ROLE_KEY) &&
-    env.SUPABASE_SERVICE_ROLE_KEY !== 'your-supabase-service-role-key' &&
-    env.SUPABASE_SERVICE_ROLE_KEY.trim() !== '';
+    Boolean(serviceKey) && serviceKey !== 'your-supabase-service-role-key';
+
+  if (!hasValidServiceKey && isProductionRuntime()) {
+    throw new Error('SUPABASE_SERVICE_ROLE_KEY is required in production.');
+  }
 
   const key = hasValidServiceKey
-    ? env.SUPABASE_SERVICE_ROLE_KEY
+    ? serviceKey
     : env.NEXT_PUBLIC_SUPABASE_ANON_KEY && env.NEXT_PUBLIC_SUPABASE_ANON_KEY.trim() !== ''
       ? env.NEXT_PUBLIC_SUPABASE_ANON_KEY
       : 'placeholder-anon-key';

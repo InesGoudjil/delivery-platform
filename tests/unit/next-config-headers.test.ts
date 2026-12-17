@@ -28,14 +28,27 @@ describe("client room headers", () => {
     }
   });
 
-  it("cover every room URL and nothing else", async () => {
+  it("applies global baseline security headers across all routes", async () => {
+    const globalRule = (await rules()).find((candidate) => candidate.source === "/:path*");
+    expect(globalRule).toBeDefined();
+    expect(Object.fromEntries(globalRule!.headers.map((header) => [header.key, header.value]))).toEqual({
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "strict-origin-when-cross-origin",
+      "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    });
+  });
+
+  it("covers every room, admin, and auth URL with frame-ancestors 'none' while leaving public portfolios embeddable", async () => {
     const all = await rules();
-    const covered = (path: string) => all.some((rule) => pathToRegexp(rule.source).test(path));
-    for (const path of ["/deliver/abc123token", "/deliver/abc123token/more", "/demo"]) {
-      expect(covered(path), path).toBe(true);
+    const frameRules = all.filter((rule) =>
+      rule.headers.some((h) => h.key === "X-Frame-Options" && h.value === "DENY")
+    );
+    const frameDenied = (path: string) => frameRules.some((rule) => pathToRegexp(rule.source).test(path));
+    for (const path of ["/deliver/abc123token", "/deliver/abc123token/more", "/demo", "/admin/users", "/login", "/signup", "/mfa", "/invite/tok"]) {
+      expect(frameDenied(path), path).toBe(true);
     }
     for (const path of ["/", "/deliverables", "/demo-reel", "/studio-a/deliveries", "/r/Xk7pQ2mA9d", "/p/studio-a"]) {
-      expect(covered(path), path).toBe(false);
+      expect(frameDenied(path), path).toBe(false);
     }
   });
 });

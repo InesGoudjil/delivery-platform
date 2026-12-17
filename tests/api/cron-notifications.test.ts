@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { GET, POST } from "@/app/api/cron/notifications/route";
+import { GET, POST, maxDuration } from "@/app/api/cron/notifications/route";
 import * as serverModule from "@/core/server";
 import { env } from "@/lib/env";
 
@@ -115,10 +115,23 @@ describe("/api/cron/notifications", () => {
     expect(heartbeat.finished).toHaveBeenLastCalledWith("notifications", "failed", expect.anything(), expect.any(String));
   });
 
+  it("exports a 300s maxDuration for scheduled batches", () => {
+    expect(maxDuration).toBe(300);
+  });
+
   it("runs the waitlist emails under their own heartbeat, and their failure doesn't fail the other jobs", async () => {
     await GET(request({ authorization: `Bearer ${SECRET}` }));
     expect(waitlistEmail.runScheduled).toHaveBeenCalledWith("http://localhost:3000");
     expect(heartbeat.finished).toHaveBeenCalledWith("waitlist", "ok", { reminders: 0, sent: 3, failed: 0 }, null);
+
+    waitlistEmail.runScheduled.mockResolvedValueOnce({ reminders: 0, sent: 2, failed: 1 });
+    expect((await GET(request({ authorization: `Bearer ${SECRET}` }))).status).toBe(200);
+    expect(heartbeat.finished).toHaveBeenCalledWith(
+      "waitlist",
+      "failed",
+      { reminders: 0, sent: 2, failed: 1 },
+      expect.any(String)
+    );
 
     waitlistEmail.runScheduled.mockRejectedValueOnce(new Error("function missing"));
     const res = await GET(request({ authorization: `Bearer ${SECRET}` }));

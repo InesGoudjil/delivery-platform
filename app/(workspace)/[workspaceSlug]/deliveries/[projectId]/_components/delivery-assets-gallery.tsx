@@ -121,7 +121,8 @@ export function DeliveryAssetsGallery({
       if (!onReorderAssets) return;
       const sorted = sortItemsByPreset(filteredItems, preset, {
         getTitle: (item) => item.title || "",
-        getCreatedAt: (item) => item.createdAt || item.versions?.[0]?.createdAt,
+        getCreatedAt: (item) =>
+          item.createdAt || item.versions?.[item.versions.length - 1]?.createdAt,
         isApproved: (item) => item.status === "approved",
         isVideo: (item) => item.type === "video",
       });
