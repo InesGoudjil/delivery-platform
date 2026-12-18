@@ -14,6 +14,7 @@ import type { DeliveryRoomProps } from "@/app/(public)/deliver/[shareToken]/_com
 import { DemoRoomCard, demoRoomNotes, type DemoRoomCardData, type DemoRoomDelivery } from "@/app/(admin)/admin/site/demo-room-card";
 import { HeroSection } from "@/components/landing/HeroSection";
 import { HeaderSection } from "@/components/landing/HeaderSection";
+import { CtaSection } from "@/components/landing/CtaSection";
 import { FeaturesSection } from "@/components/landing/FeaturesSection";
 import { I18nProvider } from "@/i18n";
 
@@ -119,10 +120,10 @@ describe("the admin's demo room card", () => {
   });
 });
 
-const header = (demoHref?: string) =>
+const header = (demoHref?: string, waitlistHref?: string) =>
   renderToStaticMarkup(
     <I18nProvider>
-      <HeaderSection demoHref={demoHref} />
+      <HeaderSection demoHref={demoHref} waitlistHref={waitlistHref} />
     </I18nProvider>
   );
 
@@ -142,5 +143,33 @@ describe("the landing page", () => {
       expect(html).not.toContain('href="/demo"');
       expect(html).not.toContain("See a demo delivery");
     }
+  });
+});
+
+describe("the landing page in waitlist mode", () => {
+  const pages = () => [
+    header("/demo", "/waitlist"),
+    renderToStaticMarkup(<HeroSection startHref="/waitlist" waitlistMode />),
+    renderToStaticMarkup(<CtaSection startHref="/waitlist" waitlistMode />),
+  ];
+
+  it("has no sign-up or log-in links in the header, hero or closing section", () => {
+    for (const html of pages()) {
+      expect(html).not.toContain('href="/signup"');
+      expect(html).not.toContain('href="/login"');
+      expect(html).not.toContain("Start for free");
+      expect(html).not.toContain("Log in");
+      expect(html).toContain('href="/waitlist"');
+      expect(html).toContain("Join the waitlist");
+    }
+  });
+
+  it("is unchanged when the mode is off", () => {
+    const html = header();
+    expect(html).toContain('href="/login"');
+    expect(html).toContain('href="/signup"');
+    expect(html).not.toContain("Join the waitlist");
+    expect(renderToStaticMarkup(<HeroSection startHref="/signup" />)).toContain("Start for free");
+    expect(renderToStaticMarkup(<CtaSection startHref="/signup" />)).toContain('href="/signup"');
   });
 });

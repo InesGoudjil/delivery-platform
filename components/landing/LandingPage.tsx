@@ -37,6 +37,8 @@ interface LandingPageProps {
   plans?: PricingPlanItem[];
   /** "/demo" while the demo room is on (Admin -> Site settings). Without it, no demo links show. */
   demoHref?: string;
+  /** Waitlist mode is on: every sign-up button leads to /waitlist and pricing doesn't sell. */
+  waitlistMode?: boolean;
 }
 
 export default function LandingPage({
@@ -45,6 +47,7 @@ export default function LandingPage({
   referralCode,
   plans,
   demoHref,
+  waitlistMode = false,
 }: LandingPageProps) {
   const router = useRouter();
   const [showWaitlistModal, setShowWaitlistModal] = useState(Boolean(referralCode));
@@ -56,14 +59,25 @@ export default function LandingPage({
       .map((tier) => tier.monthly.name);
   const brandingPlanNames = planNamesWith("branding", "white_label");
 
+  // A signed-in user (the team) keeps the normal buttons.
+  const waitlistOn = waitlistMode && !user;
+  const waitlistHref = referralCode ? `/waitlist?ref=${encodeURIComponent(referralCode)}` : "/waitlist";
+
   const startHref = user
     ? workspace
       ? `/${workspace.slug}/deliveries`
       : "/new-workspace"
-    : "/signup";
+    : waitlistOn
+      ? waitlistHref
+      : "/signup";
 
   const handleSelectPlan = async (plan: PricingPlanItem) => {
     const isFree = plan.priceCents === 0;
+
+    if (waitlistOn) {
+      router.push(waitlistHref);
+      return;
+    }
 
     if (!user) {
       if (isFree) {
@@ -131,12 +145,12 @@ export default function LandingPage({
       <AmbientBackground variant="subtle" showNoise={false} />
 
       {/* 1. Floating Liquid-Glass Navbar */}
-      <HeaderSection user={user} workspace={workspace} demoHref={demoHref} />
+      <HeaderSection user={user} workspace={workspace} demoHref={demoHref} waitlistHref={waitlistOn ? waitlistHref : undefined} />
 
       {/* Main Content Container */}
       <main className="mx-auto w-full max-w-[78rem] px-4 sm:px-6 lg:px-8 relative z-10 space-y-24 sm:space-y-32 pb-24 sm:pb-32">
         {/* 2. Asymmetric Hero + Full-Bleed Smoked-Glass Screening Room Stage */}
-        <HeroSection demoHref={demoHref} startHref={startHref} />
+        <HeroSection demoHref={demoHref} startHref={startHref} waitlistMode={waitlistOn} />
 
         {/* 3. Production Disciplines Strip */}
         {/* <TestimonialSection /> */}
@@ -159,6 +173,7 @@ export default function LandingPage({
           plans={pricingPlans}
           onSelectPlan={handleSelectPlan}
           loadingPlanSlug={loadingPlanSlug}
+          waitlistMode={waitlistOn}
         />
 
         {/* 8. Creator Partner Banner + Solid Application Modal */}
@@ -168,7 +183,7 @@ export default function LandingPage({
         <FaqSection brandingPlanNames={brandingPlanNames} />
 
         {/* 10. Smoked-Glass Closing CTA */}
-        <CtaSection startHref={startHref} demoHref={demoHref} />
+        <CtaSection startHref={startHref} demoHref={demoHref} waitlistMode={waitlistOn} />
       </main>
 
       {/* 11. Studio Footer */}

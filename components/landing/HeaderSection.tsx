@@ -12,6 +12,8 @@ interface HeaderSectionProps {
   workspace?: UserNavMenuProps["workspace"] | null;
   /** The demo room (/demo) while it's on: adds a Demo link to the menu. */
   demoHref?: string;
+  /** Set in waitlist mode: replaces "Log in" and "Start for free" with one "Join the waitlist" button. */
+  waitlistHref?: string;
 }
 
 const NAV_ITEMS = [
@@ -26,6 +28,7 @@ export function HeaderSection({
   user,
   workspace,
   demoHref,
+  waitlistHref,
 }: HeaderSectionProps) {
   const [scrolled, setScrolled] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -131,6 +134,16 @@ export function HeaderSection({
           <div className="hidden md:flex items-center gap-3">
             {user ? (
               <UserNavMenu user={user} workspace={workspace} />
+            ) : waitlistHref ? (
+              <Button
+                asChild
+                className="btn-glass-layer rounded-full bg-primary text-primary-foreground hover:bg-primary/90 px-5 py-2 h-9 text-[13px] font-semibold tracking-tight shadow-lg shadow-primary/25 transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98]"
+              >
+                <Link href={waitlistHref}>
+                  Join the waitlist
+                  <ArrowRight className="ml-1.5 size-3.5" />
+                </Link>
+              </Button>
             ) : (
               <>
                 <Link
@@ -210,7 +223,17 @@ export function HeaderSection({
             </Link>
 
             <div className="mt-3 pt-3 border-t border-white/[0.08] flex flex-col gap-2">
-              {!user ? (
+              {!user && waitlistHref ? (
+                <Button
+                  asChild
+                  className="w-full rounded-full bg-white text-[#0B0D12] hover:bg-slate-200 py-3 h-auto text-sm font-semibold"
+                >
+                  <Link href={waitlistHref} onClick={() => setIsMobileMenuOpen(false)}>
+                    Join the waitlist
+                    <ArrowRight className="ml-1.5 size-4" />
+                  </Link>
+                </Button>
+              ) : !user ? (
                 <>
                   <Link
                     href="/login"

@@ -12,9 +12,11 @@ interface CtaSectionProps {
   startHref: string;
   /** Optional demo room link when enabled. */
   demoHref?: string;
+  /** Waitlist mode: the button says "Join the waitlist" and no sign-up is promised. */
+  waitlistMode?: boolean;
 }
 
-export function CtaSection({ startHref, demoHref }: CtaSectionProps) {
+export function CtaSection({ startHref, demoHref, waitlistMode }: CtaSectionProps) {
   return (
     <ScrollReveal>
       <div className="relative overflow-hidden rounded-[26px]">
@@ -38,7 +40,9 @@ export function CtaSection({ startHref, demoHref }: CtaSectionProps) {
             </TypographyH2>
 
             <TypographyLead className="mx-auto max-w-lg text-sm sm:text-base text-slate-300/80 leading-relaxed">
-              Create your workspace in under a minute. No credit card required, no ads, and zero client logins.
+              {waitlistMode
+                ? "CineSpace is opening soon. Join the waitlist and we'll let you in as spots open up."
+                : "Create your workspace in under a minute. No credit card required, no ads, and zero client logins."}
             </TypographyLead>
 
             <div className="flex flex-wrap items-center justify-center gap-3.5 pt-2">
@@ -48,7 +52,7 @@ export function CtaSection({ startHref, demoHref }: CtaSectionProps) {
                   className="btn-glass-layer rounded-full bg-primary text-primary-foreground hover:bg-primary/90 px-7 py-3.5 h-auto text-sm font-semibold tracking-tight shadow-xl shadow-primary/30"
                 >
                   <Link href={startHref}>
-                    Start for free
+                    {waitlistMode ? "Join the waitlist" : "Start for free"}
                     <ArrowRight className="ml-2 size-4" />
                   </Link>
                 </Button>

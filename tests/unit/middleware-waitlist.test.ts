@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { WAITLIST_BYPASS_COOKIE_NAME, bypassCookieValue, handleWaitlistMiddleware, secretsMatch } from "@/lib/middleware/waitlist";
+import { WAITLIST_BYPASS_COOKIE_NAME, bypassCookieValue, handleWaitlistMiddleware, isBypassCookieValid, secretsMatch } from "@/lib/middleware/waitlist";
 import { WAITLIST_MODE_CACHE_MS, forgetWaitlistMode, getWaitlistMode } from "@/lib/middleware/waitlist-mode";
 
 const originalEnv = process.env;
@@ -71,30 +71,21 @@ describe("handleWaitlistMiddleware", () => {
       requestId: "req-1",
     });
 
-  it("sends the landing page to the waitlist while the mode is on, keeping the referral", async () => {
+  it("keeps the landing page visible while the mode is on, referral included", async () => {
     process.env.WAITLIST_OVERRIDE = "on";
-    const res = await go("/?ref=ABCD1234");
-    expect(res?.headers.get("location")).toBe("https://app.test/waitlist?ref=ABCD1234");
-    expect(res?.headers.get("x-request-id")).toBe("req-1");
-    process.env.WAITLIST_OVERRIDE = "off";
     expect(await go("/")).toBeNull();
+    expect(await go("/?ref=ABCD1234")).toBeNull();
+    expect(await go("/", "sb-abc-auth-token.0=x")).toBeNull();
   });
 
   it.each([
     "/waitlist", "/waitlist/unsubscribe", "/demo", "/signup", "/login", "/mfa", "/forgot-password", "/reset-password",
     "/accept-terms", "/welcome/u.secret", "/invite/token", "/deliver/token", "/r/Xk7pQ2mA9d", "/p/studio", "/admin",
     "/studio/deliveries", "/new-workspace", "/contact", "/blog", "/privacy", "/terms", "/api/auth/callback",
-  ])("keeps %s open, without asking whether the mode is on", async (path) => {
+  ])("lets %s through, without asking whether the mode is on", async (path) => {
     process.env.WAITLIST_ONLY = "true";
     expect(await go(path)).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it("keeps the landing page for signed-in visitors: /login sends them there", async () => {
-    process.env.WAITLIST_OVERRIDE = "on";
-    expect(await go("/", "sb-abc-auth-token.0=x")).toBeNull();
-    expect(await go("/", "sb-abc-auth-token=")).not.toBeNull();
-    expect(await go("/", "other=x")).not.toBeNull();
   });
 
   it("unlocks the preview with the secret, and the cookie doesn't hold the secret", async () => {
@@ -105,23 +96,24 @@ describe("handleWaitlistMiddleware", () => {
     expect(res?.headers.get("set-cookie")).not.toContain("team_secret");
     const value = await bypassCookieValue("team_secret");
     expect(res?.headers.get("set-cookie")).toContain(`${WAITLIST_BYPASS_COOKIE_NAME}=${value}`);
-    expect(await go("/", `${WAITLIST_BYPASS_COOKIE_NAME}=${value}`)).toBeNull();
-    expect(await go("/", `${WAITLIST_BYPASS_COOKIE_NAME}=team_secret`)).not.toBeNull();
-    expect((await go("/?preview=wrong"))?.headers.get("location")).toContain("/waitlist");
+    expect(await isBypassCookieValid(value)).toBe(true);
+    expect(await isBypassCookieValid("team_secret")).toBe(false);
+    expect(await isBypassCookieValid(undefined)).toBe(false);
+    // A wrong secret unlocks nothing and sets no cookie.
+    expect(await go("/?preview=wrong")).toBeNull();
   });
 
   it("clears the preview, and an unset secret unlocks nothing", async () => {
     process.env.WAITLIST_OVERRIDE = "on";
     expect((await go("/waitlist?preview=clear"))?.headers.get("set-cookie")).toContain(`${WAITLIST_BYPASS_COOKIE_NAME}=;`);
-    expect((await go("/?preview="))?.headers.get("location")).toContain("/waitlist");
+    expect(await go("/?preview=")).toBeNull();
   });
 
   it("no longer accepts ?bypass=, only ?preview=", async () => {
     process.env.WAITLIST_OVERRIDE = "on";
     process.env.WAITLIST_BYPASS_SECRET = "team_secret";
     const res = await go("/?bypass=team_secret");
-    expect(res?.headers.get("location")).toContain("/waitlist");
-    expect(res?.headers.get("set-cookie")).toBeNull();
+    expect(res).toBeNull();
   });
 });
 
