@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useRef, useState } from "react";
-import { Star, Film, Share2, ArrowRight, Loader2, Gift } from "lucide-react";
+import { Star, Film, Share2, ArrowRight, Loader2, Gift, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -24,17 +24,22 @@ const PERKS = [
   {
     icon: Film,
     title: "12 months of 70mm",
-    desc: "Free access to our top studio tier for your own client deliveries and tutorials.",
+    desc: "Get the 70mm plan free for 12 months. Build your own client galleries, add your own branding, and use it across your workflow and tutorials.",
   },
   {
     icon: Share2,
     title: "Referral commission",
-    desc: "Earn a commission for every filmmaker who subscribes through your link.",
+    desc: "Feature CineSpace in your videos, editing tutorials, or behind-the-scenes — and earn a commission for every creator you bring in.",
   },
   {
     icon: Gift,
     title: "Audience promo code",
-    desc: "Give your followers a free month on any CineSpace plan.",
+    desc: "Give your followers an exclusive discount — a free month of any plan with your own promo code.",
+  },
+  {
+    icon: RotateCcw,
+    title: "Renews free",
+    desc: "Keep inspiring your community and driving sign-ups. If the review near the end of your 12 months goes well, your 70mm plan renews free.",
   },
 ];
 
@@ -102,16 +107,16 @@ export function PartnershipSection() {
             <div className="lg:col-span-5 space-y-4 text-left">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/35 bg-primary/12 px-3 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-primary">
                 <Star className="size-3 fill-current" />
-                Partner Program
+                The CineSpace partnership
               </span>
               <TypographyH2
                 color="white"
                 className="text-2xl sm:text-4xl font-extrabold tracking-[-0.03em] leading-[1.08]"
               >
-                Share your delivery workflow with your audience.
+                Partner with us.
               </TypographyH2>
               <TypographyP color="muted" className="text-sm text-slate-300/80 leading-relaxed">
-                For filmmaking educators and creators on YouTube, Instagram, and TikTok. Get 70mm free for 12 months and earn commissions on referrals.
+                Help your audience deliver like a studio. Partner with CineSpace to give your community a premium client-delivery workflow — and earn for your influence.
               </TypographyP>
               <div className="pt-1">
                 <Button
@@ -125,7 +130,7 @@ export function PartnershipSection() {
               </div>
             </div>
 
-            <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-3.5 text-left">
+            <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-left">
               {PERKS.map((perk) => {
                 const Icon = perk.icon;
                 return (
@@ -169,7 +174,7 @@ export function PartnershipSection() {
                 Application Received
               </h4>
               <p className="text-sm text-slate-200">
-                Thank you for applying. Our team will review your channels and get back to you within 24–48 hours.
+                Thank you for applying to the CineSpace Partner Program. Our team will review your application and reach out within 24–48 hours.
               </p>
             </div>
           ) : (

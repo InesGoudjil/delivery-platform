@@ -292,17 +292,17 @@ export function FeaturesSection({
             <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
               <div className="max-w-2xl space-y-3 text-left">
                 <TypographyKicker className="font-mono text-[11px] tracking-[0.2em] block">
-                  01 / Client Review &amp; Sign-Off
+                  01 / Feedback &amp; approval
                 </TypographyKicker>
                 <TypographyH2
                   color="white"
                   className="text-3xl sm:text-5xl font-extrabold tracking-[-0.03em] leading-[1.06]"
                 >
-                  Frame-accurate notes,{" "}
-                  <span className="text-slate-400">zero guesswork.</span>
+                  Feedback{" "}
+                  <span className="text-slate-400">without the chaos.</span>
                 </TypographyH2>
                 <TypographyLead className="text-base text-slate-300/80 leading-relaxed">
-                  Every cut, every note, and final approval in one place—see how clients switch versions, comment with timecodes, and sign off in a single tap.
+                  Clients watch each cut, leave notes, and compare versions — and every approval is timestamped and locks that version.
                 </TypographyLead>
               </div>
 
@@ -311,7 +311,7 @@ export function FeaturesSection({
                   href={demoHref}
                   className="inline-flex items-center gap-2 text-sm font-semibold text-white hover:text-primary transition-colors shrink-0"
                 >
-                  Open live demo room
+                  Open the live demo
                   <ArrowRight className="size-4" />
                 </Link>
               )}
@@ -410,7 +410,7 @@ export function FeaturesSection({
                 <Button
                   type="button"
                   onClick={() =>
-                    toast.info("In a live delivery room, this downloads the full 4.8 GB ProRes master.")
+                    toast.info("On a live delivery link, this downloads the full 4.8 GB ProRes master.")
                   }
                   className="flex-1 sm:flex-none relative overflow-hidden inline-flex items-center justify-center gap-2 font-bold text-xs sm:text-sm tracking-wider uppercase rounded-xl sm:rounded-2xl px-5 sm:px-6 py-3 text-white transition-all duration-200 cursor-pointer shadow-lg hover:scale-[1.02] active:scale-[0.98] border border-[rgba(var(--acc2-rgb,255,138,69),0.55)] bg-gradient-to-b from-[rgba(var(--acc2-rgb,255,138,69),0.55)] via-[rgba(var(--acc-rgb,245,85,29),0.48)] to-[rgba(var(--acc-dk-rgb,175,50,15),0.6)] backdrop-blur-md shadow-[inset_0_1px_1px_rgba(255,255,255,0.4),0_8px_20px_-6px_rgba(var(--acc-rgb,245,85,29),0.55)] min-h-[44px] h-auto"
                 >
@@ -468,14 +468,17 @@ export function FeaturesSection({
           <ScrollReveal className="space-y-10">
             <div className="max-w-2xl space-y-3 text-left">
               <TypographyKicker className="font-mono text-[11px] tracking-[0.2em] block">
-                02 / Real Studio Workflows
+                02 / Everything you send clients
               </TypographyKicker>
               <TypographyH2
                 color="white"
                 className="text-3xl sm:text-5xl font-extrabold tracking-[-0.03em] leading-[1.06]"
               >
-                Built for how shoots actually ship.
+                Built for studio workflows.
               </TypographyH2>
+              <TypographyLead className="text-base text-slate-300/80 leading-relaxed">
+                From private client reviews to branded delivery links and high-speed delivery — every tool you need in one place.
+              </TypographyLead>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -484,17 +487,13 @@ export function FeaturesSection({
                 <div className="space-y-2 text-left max-w-xl">
                   <TypographyKicker className="font-mono text-[11px] tracking-[0.16em] inline-flex items-center gap-1.5">
                     <Send className="size-3.5" />
-                    WhatsApp Short Links &amp; Per-Link Rules
+                    Deliver on WhatsApp
                   </TypographyKicker>
                   <TypographyH3 color="white" className="text-2xl font-bold tracking-tight">
-                    One delivery room. Separate links for client, agency, and colorist.
+                    Meet clients where they already are.
                   </TypographyH3>
                   <TypographyP color="muted" className="text-sm text-slate-300/80 leading-relaxed">
-                    Create short <span className="font-mono text-slate-200">/r/</span> links per recipient with independent rules for comments, approvals, downloads, passcodes, and expiry
-                    {passwordPlanNames.length > 0
-                      ? ` (${joinPlanNames(passwordPlanNames)})`
-                      : ""}
-                    . Get WhatsApp &amp; email alerts the moment a master is pulled.
+                    Send a private link over WhatsApp — they open it in one tap, no account, no app. You&apos;re notified the moment they comment or approve.
                   </TypographyP>
                 </div>
 
@@ -572,18 +571,18 @@ export function FeaturesSection({
                 </div>
               </div>
 
-              {/* Tile 2 (5 cols): White-Label Screening Room */}
+              {/* Tile 2 (5 cols): White-label branded delivery link */}
               <div className="lg:col-span-5 liquid-glass rounded-[24px] p-6 sm:p-8 flex flex-col justify-between gap-6">
                 <div className="space-y-2 text-left">
                   <TypographyKicker className="font-mono text-[11px] tracking-[0.16em] inline-flex items-center gap-1.5">
                     <Palette className="size-3.5" />
-                    White-Label Studio Branding
+                    The client experience
                   </TypographyKicker>
                   <TypographyH3 color="white" className="text-2xl font-bold tracking-tight">
-                    Your logo on the screening room. Not ours.
+                    A delivery link with your name on it.
                   </TypographyH3>
                   <TypographyP color="muted" className="text-sm text-slate-300/80 leading-relaxed">
-                    Add your studio mark and accent color. CineSpace branding comes off client rooms and portfolios
+                    Clients get a clean, branded page — every version, comments in one place, and a single tap to approve. No clutter, no confusion. Your logo, your colours: clients see your studio, not ours
                     {brandingPlanNames.length > 0
                       ? ` on ${joinPlanNames(brandingPlanNames)}`
                       : ""}
@@ -613,7 +612,7 @@ export function FeaturesSection({
                       </span>
                     </div>
                     <div className="flex items-center justify-between font-mono text-[10px] text-slate-400">
-                      <span>EN / AR CLIENT ROOM</span>
+                      <span>EN / AR DELIVERY LINK</span>
                       <span>NO CINESPACE BADGE</span>
                     </div>
                   </div>
@@ -650,10 +649,10 @@ export function FeaturesSection({
                     Public Portfolio · /p/your-studio
                   </TypographyKicker>
                   <TypographyH3 color="white" className="text-2xl font-bold tracking-tight">
-                    A reel page that books your next shoot.
+                    A portfolio that sells.
                   </TypographyH3>
                   <TypographyP color="muted" className="text-sm text-slate-300/80 leading-relaxed">
-                    Publish an ambient-looping cinema hero, masonry or 16:9 film and still grids, production credits, and a direct WhatsApp booking button.
+                    Your best work, always ready to share. A clean, branded page you can send to any lead in a tap — no PDFs, no WeTransfer links, no clutter.
                   </TypographyP>
                 </div>
 
@@ -708,7 +707,7 @@ export function FeaturesSection({
                     Keep editors shipping and unreleased cuts locked.
                   </TypographyH3>
                   <TypographyP color="muted" className="text-sm text-slate-300/80 leading-relaxed">
-                    Invite editors, colorists, and producers with clear workspace roles, while protecting client rooms with watermarks, passcodes, and instant link revocation.
+                    Invite editors, colorists, and producers with clear workspace roles, while protecting client delivery links with watermarks, passcodes, and instant link revocation.
                   </TypographyP>
                 </div>
 
@@ -723,7 +722,7 @@ export function FeaturesSection({
                     {
                       icon: Lock,
                       title: "Passcodes & expiring links",
-                      desc: "Lock agency rooms behind a passcode and revoke or expire any link in one click.",
+                      desc: `Lock any delivery behind a password — only the people you choose can open it. Revoke or expire any link in one click.${passwordPlanNames.length > 0 ? ` On ${joinPlanNames(passwordPlanNames)}.` : ""}`,
                       tag: "16mm+",
                     },
                     {

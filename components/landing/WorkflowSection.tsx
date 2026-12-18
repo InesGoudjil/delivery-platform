@@ -12,24 +12,24 @@ import {
 
 const STEPS = [
   {
-    code: "01 / INGEST",
-    title: "Upload cuts, stills, or masters",
+    code: "01 / UPLOAD",
+    title: "Upload your assets",
     description:
-      "Drop in MP4 or ProRes exports. CineSpace transcodes adaptive HLS streams for instant playback while keeping your original master intact.",
+      "Drop in a film. We handle the hosting, transcoding, and smooth playback.",
     img: "/images/posts/shot-upload.webp",
   },
   {
-    code: "02 / SCREEN",
-    title: "Send a private /r/ link on WhatsApp",
+    code: "02 / SHARE",
+    title: "Share a private link",
     description:
-      "Clients tap once and start watching—no account, no app. Timecoded notes, version swaps, and approvals stay attached to the cut.",
+      "Send it on WhatsApp. Your client opens it instantly — no login, no app.",
     img: "/images/posts/shot-link.webp",
   },
   {
-    code: "03 / DELIVER",
-    title: "Lock sign-off, hand off & archive",
+    code: "03 / APPROVE",
+    title: "Edit & get approvals",
     description:
-      "Once approved, clients download the final package and you move the completed project into The Silo to keep active workspace storage free.",
+      "Clients comment and approve the final cut, and you deliver the finished files.",
     img: "/images/posts/shot-approve.webp",
   },
 ];
@@ -41,13 +41,13 @@ export function WorkflowSection() {
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 text-left">
           <div className="max-w-xl space-y-2.5">
             <TypographyKicker className="font-mono text-[11px] tracking-[0.2em] block">
-              03 / Delivery Pipeline
+              03 / How it works
             </TypographyKicker>
             <TypographyH2
               color="white"
               className="text-3xl sm:text-4xl font-extrabold tracking-[-0.03em] leading-[1.08]"
             >
-              Export to signed-off master in three steps.
+              From footage to sign-off in three steps.
             </TypographyH2>
           </div>
           <p className="text-sm text-slate-400 max-w-sm">

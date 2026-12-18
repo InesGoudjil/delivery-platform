@@ -36,12 +36,13 @@ export function CtaSection({ startHref, demoHref, waitlistMode }: CtaSectionProp
               color="white"
               className="text-3xl sm:text-5xl font-extrabold tracking-[-0.035em] leading-[1.05]"
             >
-              Send your next cut in a real screening room.
+              Start delivering{" "}
+              <span className="text-slate-400">like a studio.</span>
             </TypographyH2>
 
             <TypographyLead className="mx-auto max-w-lg text-sm sm:text-base text-slate-300/80 leading-relaxed">
               {waitlistMode
-                ? "CineSpace is opening soon. Join the waitlist and we'll let you in as spots open up."
+                ? "CineSpace opens on 1 January 2027. Join the waitlist and we'll let you in as spots open up."
                 : "Create your workspace in under a minute. No credit card required, no ads, and zero client logins."}
             </TypographyLead>
 
@@ -52,7 +53,7 @@ export function CtaSection({ startHref, demoHref, waitlistMode }: CtaSectionProp
                   className="btn-glass-layer rounded-full bg-primary text-primary-foreground hover:bg-primary/90 px-7 py-3.5 h-auto text-sm font-semibold tracking-tight shadow-xl shadow-primary/30"
                 >
                   <Link href={startHref}>
-                    {waitlistMode ? "Join the waitlist" : "Start for free"}
+                    {waitlistMode ? "Join the waitlist" : "Get started"}
                     <ArrowRight className="ml-2 size-4" />
                   </Link>
                 </Button>

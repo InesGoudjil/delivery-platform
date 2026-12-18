@@ -15,33 +15,33 @@ import { TypographyH2, TypographyKicker, TypographyP } from "@/components/ui/typ
 const faqs = (brandingPlanNames: string[]) => [
   {
     q: "How does delivery work?",
-    a: "Upload your MP4 or ProRes export (plus stills if the shoot includes them). CineSpace transcodes an adaptive HLS stream for instant playback and generates a private screening room link you can send straight over WhatsApp or email.",
+    a: "Upload your video export (MP4 or ProRes). CineSpace generates a private, branded delivery link. You can send it directly to your client via WhatsApp or email for instant playback and timecoded feedback.",
   },
   {
-    q: "Do my clients need an account or app to review?",
-    a: "No. Clients open your /r/ short link in one tap and can watch, drop timecoded notes, compare versions, and lock approval without creating an account or installing anything.",
+    q: "Do my clients need an account to review?",
+    a: "No. Clients open a private, secure link and can immediately watch, comment with timecodes, and approve — nothing to install, register, or sign up for.",
   },
   {
     q: "Can I protect cuts with watermarks, passcodes, and link expiry?",
-    a: "Yes. On 16mm and above, you can enable watermarked previews, lock rooms behind a passcode, set custom expiration dates, revoke any link immediately, and get notified when a client opens or downloads a master.",
+    a: "Yes. On 16mm and above, you can enable watermarked previews, lock delivery links behind a passcode, set custom expiration dates, revoke any link immediately, and get notified when a client opens or downloads a master.",
   },
   {
-    q: "Can I use my own studio branding and remove CineSpace?",
+    q: "Can I use my own studio branding?",
     a: `Yes${
       brandingPlanNames.length > 0 ? `, on ${joinPlanNames(brandingPlanNames)}` : ""
-    }. Add your logo and brand accent color so clients see your studio across every screening room and portfolio—with CineSpace branding removed.`,
+    }. Add your logo, studio name and brand colors, and CineSpace branding comes off your client review pages and portfolio.`,
   },
   {
     q: "What is The Silo and how do restores work?",
-    a: "The Silo is cold archive storage ($89/TB/year) for finished, client-approved rooms. Moving completed shoots to The Silo frees up your active workspace storage without deleting anything. Restores return online in 12–48 hours, free up to 50% of your Silo storage per year.",
+    a: "The Silo is cold archive storage ($89/TB/year) for finished, client-approved deliveries. Moving completed shoots to The Silo frees up your active workspace storage without deleting anything. Restores return online in 12–48 hours, free up to 50% of your Silo storage per year.",
   },
   {
     q: "Can my post-production team share one workspace?",
     a: "Yes. Studio plans include multiple crew seats with Owner, Admin, Editor, and Viewer roles so editors and colorists can upload new versions, mark client notes as fixed, and track sign-offs together.",
   },
   {
-    q: "Can I upgrade, downgrade, or cancel anytime?",
-    a: "Yes. There are no contracts. Start free on Super 8 and change or cancel your plan anytime from your workspace subscription page.",
+    q: "Can I cancel anytime?",
+    a: "Yes. There are no long-term contracts. You can upgrade, downgrade, or cancel at any time from your subscription page.",
   },
 ];
 
@@ -58,16 +58,16 @@ export function FaqSection({ brandingPlanNames }: FaqSectionProps) {
           {/* Left Sticky Heading */}
           <div className="lg:col-span-4 space-y-4 text-left lg:sticky lg:top-28">
             <TypographyKicker className="font-mono text-[11px] tracking-[0.2em] block">
-              05 / FAQ
+              05 / Common questions
             </TypographyKicker>
             <TypographyH2
               color="white"
               className="text-3xl sm:text-4xl font-extrabold tracking-[-0.03em] leading-[1.08]"
             >
-              Common questions.
+              Frequently asked.
             </TypographyH2>
             <TypographyP color="muted" className="text-sm text-slate-400 leading-relaxed">
-              Clear answers on screening rooms, ProRes masters, watermarks, team seats, and The Silo.
+              Everything you need to know about CineSpace delivery links and storage.
             </TypographyP>
             <p className="text-xs text-slate-500 pt-1">
               Need something specific?{" "}

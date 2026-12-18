@@ -12,7 +12,7 @@ export function FooterSection() {
           <div className="lg:col-span-5 space-y-4">
             <BrandLogo href="/" size="lg" />
             <p className="text-sm text-slate-400 max-w-sm leading-relaxed">
-              Screening rooms, frame-accurate client review, public portfolios, and cold archive storage built for filmmakers.
+              The home for filmmakers who take delivery seriously. CineSpace turns your portfolio, client review, and final handoff into one branded link — no scattered folders, no WeTransfer clutter.
             </p>
           </div>
 
@@ -109,7 +109,7 @@ export function FooterSection() {
         </div>
 
         <div className="flex flex-col sm:flex-row items-center justify-between border-t border-white/[0.08] pt-8 text-xs text-slate-500 gap-4">
-          <p>© {new Date().getFullYear()} CineSpace. Built for filmmakers.</p>
+          <p>© {new Date().getFullYear()} CineSpace. Made for filmmakers.</p>
           <p className="font-mono text-[11px] text-slate-600">
             24FPS REVIEW · PRORES MASTERS · ZERO CLIENT LOGINS
           </p>

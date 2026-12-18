@@ -17,11 +17,11 @@ interface HeaderSectionProps {
 }
 
 const NAV_ITEMS = [
-  { id: "review", label: "Review", href: "/#review" },
+  { id: "review", label: "Features", href: "/#review" },
   { id: "workflows", label: "Workflows", href: "/#workflows" },
   { id: "silo", label: "The Silo", href: "/#silo" },
   { id: "pricing", label: "Pricing", href: "/#pricing" },
-  { id: "partnership", label: "Partners", href: "/#partnership" },
+  { id: "partnership", label: "Partnership", href: "/#partnership" },
 ];
 
 export function HeaderSection({
