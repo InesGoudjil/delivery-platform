@@ -20,8 +20,9 @@ interface HeroSectionProps {
   waitlistMode?: boolean;
 }
 
-/** Public launch day, shown in the hero pill while the site is in waitlist mode. */
+/** Public launch day. Until then the hero pill announces it to every visitor (signed in or not). */
 const LAUNCH_DATE_LABEL = "1 January 2027";
+const LAUNCH_AT = Date.UTC(2027, 0, 1);
 
 const REEL_ID = "bcb96cb5bbb50ee8093256f33146f473";
 const REEL_POSTER = `https://videodelivery.net/${REEL_ID}/thumbnails/thumbnail.jpg?time=1s&height=720`;
@@ -65,8 +66,8 @@ export function HeroSection({ demoHref, startHref, waitlistMode }: HeroSectionPr
                 color="default"
                 className="text-[11px] tracking-widest text-slate-200"
               >
-                {/* Waitlist mode announces the launch date; after launch, the old landing's partner line. */}
-                {waitlistMode ? `Launching ${LAUNCH_DATE_LABEL}` : "Partner program — applications open"}
+                {/* Before launch day: the launch date. After it: the old landing's partner line. */}
+                {Date.now() < LAUNCH_AT ? `Launching ${LAUNCH_DATE_LABEL}` : "Partner program — applications open"}
               </TypographyKicker>
             </div>
           </FadeIn>
@@ -74,10 +75,13 @@ export function HeroSection({ demoHref, startHref, waitlistMode }: HeroSectionPr
           <FadeIn delay={0.1} distance={16}>
             <TypographyH1
               color="white"
-              className="text-4xl sm:text-6xl lg:text-[4.25rem] font-extrabold tracking-[-0.035em] leading-[1.02]"
+              className="text-5xl sm:text-7xl lg:text-[5.5rem] font-extrabold tracking-[-0.04em] leading-[0.98]"
             >
-              Deliver films{" "}
-              <span className="text-slate-400">like a studio.</span>
+              Deliver films
+              <br />
+              <span className="bg-gradient-to-r from-[#ff8a45] via-primary to-[#ffb38a] bg-clip-text text-transparent">
+                like a studio.
+              </span>
             </TypographyH1>
           </FadeIn>
         </div>

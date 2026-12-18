@@ -191,9 +191,20 @@ describe("landing copy rules", () => {
     expect(html).toContain("delivery link");
   });
 
-  it("announces the launch date only in waitlist mode", () => {
-    expect(renderToStaticMarkup(<HeroSection startHref="/waitlist" waitlistMode />)).toContain("Launching 1 January 2027");
-    expect(renderToStaticMarkup(<CtaSection startHref="/waitlist" waitlistMode />)).toContain("1 January 2027");
-    expect(renderToStaticMarkup(<HeroSection startHref="/signup" />)).not.toContain("2027");
+  it("announces the launch date to every visitor until launch day, then shows the partner line", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-31T23:00:00Z"));
+      expect(renderToStaticMarkup(<HeroSection startHref="/waitlist" waitlistMode />)).toContain("Launching 1 January 2027");
+      expect(renderToStaticMarkup(<HeroSection startHref="/signup" />)).toContain("Launching 1 January 2027");
+      expect(renderToStaticMarkup(<CtaSection startHref="/waitlist" waitlistMode />)).toContain("1 January 2027");
+
+      vi.setSystemTime(new Date("2027-01-01T00:00:00Z"));
+      const after = renderToStaticMarkup(<HeroSection startHref="/signup" />);
+      expect(after).not.toContain("Launching");
+      expect(after).toContain("Partner program");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
