@@ -75,9 +75,6 @@ export function WaitlistScreen({ initialReferralCode = "", count, joinsOpen }: W
             <span className="wl-badge">
               <Lock size={12} /> Private beta
             </span>
-            <Link href="/login" className="wl-signin">
-              Sign in
-            </Link>
           </div>
         </motion.header>
 

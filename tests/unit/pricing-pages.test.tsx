@@ -2,7 +2,7 @@ import React from "react";
 import { describe, it, expect } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PricingSection, resolvePricingPlans, type PricingPlanItem } from "@/components/landing/PricingSection";
-import { SEED_PLANS } from "@/core/entities/plan";
+import { SEED_PLANS, groupPlanTiers } from "@/core/entities/plan";
 import { SiloSection } from "@/components/landing/SiloSection";
 import { PlanComparisonGrid, type PlanItem } from "@/app/(workspace)/[workspaceSlug]/subscription/_components/plan-comparison-grid";
 
@@ -133,5 +133,17 @@ describe("subscription page plans", () => {
     const paying = renderGrid({ currentPlanSlug: "pro", chosenPlanSlug: "pro-yearly" });
     expect(paying).toContain("Switch to yearly billing");
     expect(paying).not.toContain("Contact us");
+  });
+});
+
+describe("landing page pricing in waitlist mode", () => {
+  it("keeps the prices and puts \"Join the waitlist\" on every plan button", () => {
+    const plans = resolvePricingPlans(monthlyPlans);
+    const html = renderToStaticMarkup(<PricingSection plans={plans} waitlistMode />);
+    expect(html).toContain("$29");
+    expect(html.match(/Join the waitlist/g)!.length).toBe(groupPlanTiers(plans).length);
+    expect(html).not.toContain("Start for free");
+    expect(html).not.toContain("Choose Pro");
+    expect(renderToStaticMarkup(<PricingSection plans={plans} />)).not.toContain("Join the waitlist");
   });
 });

@@ -97,12 +97,15 @@ interface PricingSectionProps {
   plans: PricingPlanItem[];
   onSelectPlan?: (plan: PricingPlanItem) => void | Promise<void>;
   loadingPlanSlug?: string | null;
+  /** Waitlist mode: prices stay, every button says "Join the waitlist". */
+  waitlistMode?: boolean;
 }
 
 export function PricingSection({
   plans,
   onSelectPlan,
   loadingPlanSlug,
+  waitlistMode,
 }: PricingSectionProps) {
   const tiers = groupPlanTiers(plans);
   const sellsYearly = tiers.some((tier) => tier.yearly);
@@ -305,6 +308,8 @@ export function PricingSection({
                         <Loader2 className="size-3.5 animate-spin" />
                         Processing...
                       </span>
+                    ) : waitlistMode ? (
+                      "Join the waitlist"
                     ) : isFree ? (
                       "Start for free"
                     ) : (

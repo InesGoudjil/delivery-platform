@@ -1,7 +1,10 @@
+import { cookies } from "next/headers";
 import LandingPage from "@/components/landing/LandingPage";
 import { getServerAdminServices, getServerServices } from "@/core/server";
 import { isDemoRoomLive, loadDemoRoom } from "@/lib/client-room/demo-room";
 import { isPlanListed } from "@/core/entities/plan";
+import { getWaitlistMode } from "@/lib/middleware/waitlist-mode";
+import { WAITLIST_BYPASS_COOKIE_NAME, isBypassCookieValid } from "@/lib/middleware/waitlist";
 import { createScopedLogger } from "@/lib/logger";
 
 const log = createScopedLogger({ page: "Home" });
@@ -15,13 +18,14 @@ export default async function Home(props: {
   try {
     // The session, the demo link and the plans don't depend on each other: read at once.
     const services = await getServerServices();
-    const [{ user, workspace }, demoHref, availablePlans] = await Promise.all([
+    const [{ user, workspace }, demoHref, availablePlans, waitlistMode] = await Promise.all([
       services.auth.getCurrentSessionData(),
       demoRoomHref(),
       services.subscription.listAvailablePlans().catch((err: unknown): any[] => {
         log.warn({ err }, "Could not fetch plans from DB");
         return [];
       }),
+      isWaitlistModeForVisitor(),
     ]);
 
     const displayPlans = (availablePlans || [])
@@ -47,10 +51,27 @@ export default async function Home(props: {
         referralCode={referralCode}
         plans={displayPlans}
         demoHref={demoHref}
+        waitlistMode={waitlistMode}
       />
     );
   } catch {
-    return <LandingPage user={null} workspace={null} referralCode={referralCode} plans={[]} />;
+    return <LandingPage user={null} workspace={null} referralCode={referralCode} plans={[]} waitlistMode={await isWaitlistModeForVisitor()} />;
+  }
+}
+
+/**
+ * True while waitlist mode is on and this visitor isn't the team (preview cookie): the landing
+ * page then sends every sign-up button to /waitlist. Fails closed: if the mode can't be read, the
+ * waitlist wins.
+ */
+async function isWaitlistModeForVisitor(): Promise<boolean> {
+  try {
+    const [mode, jar] = await Promise.all([getWaitlistMode(), cookies()]);
+    if (!mode.on) return false;
+    return !(await isBypassCookieValid(jar.get(WAITLIST_BYPASS_COOKIE_NAME)?.value));
+  } catch (err) {
+    log.warn({ err }, "Could not read waitlist mode");
+    return true;
   }
 }
 

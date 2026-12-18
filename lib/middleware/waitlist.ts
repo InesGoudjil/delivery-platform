@@ -1,5 +1,4 @@
 import { type NextRequest, NextResponse } from "next/server";
-import { getWaitlistMode } from "./waitlist-mode";
 
 export const WAITLIST_BYPASS_COOKIE_NAME = "waitlist_bypass";
 export const WAITLIST_BYPASS_COOKIE_MAX_AGE = 60 * 60 * 24 * 30; // 30 days
@@ -24,34 +23,26 @@ export async function secretsMatch(a: string, b: string): Promise<boolean> {
   return diff === 0;
 }
 
-export async function isWaitlistBypassed(request: NextRequest): Promise<boolean> {
+/** True when `cookie` is the team's bypass cookie value (the hash of WAITLIST_BYPASS_SECRET). */
+export async function isBypassCookieValid(cookie: string | undefined | null): Promise<boolean> {
   const secret = process.env.WAITLIST_BYPASS_SECRET;
-  const cookie = request.cookies.get(WAITLIST_BYPASS_COOKIE_NAME)?.value;
   return Boolean(secret && cookie && (await secretsMatch(cookie, await bypassCookieValue(secret))));
 }
 
-/**
- * Pages waitlist mode closes: the landing page only. Client rooms, portfolios, sign-in, invites and
- * the admin panel always work. /signup checks for an invite itself (core/security/signup-gate.ts).
- */
-export function isClosedByWaitlist(pathname: string): boolean {
-  return pathname === "/";
-}
-
-/** A signed-in visitor keeps the landing page: /login sends them there, and it isn't secret. */
-function looksSignedIn(request: NextRequest): boolean {
-  return request.cookies.getAll().some(({ name, value }) => /^sb-.+-auth-token(\.\d+)?$/.test(name) && value !== "");
+export async function isWaitlistBypassed(request: NextRequest): Promise<boolean> {
+  return isBypassCookieValid(request.cookies.get(WAITLIST_BYPASS_COOKIE_NAME)?.value);
 }
 
 /**
- * Waitlist mode in the middleware: sends visitors of the landing page to /waitlist, and handles the
- * team's preview link (?preview=SECRET, ?preview=clear). Returns null when the request goes on.
+ * Waitlist mode in the middleware: handles the team's preview link (?preview=SECRET, ?preview=clear).
+ * The landing page itself stays open in waitlist mode (it swaps its buttons for the waitlist, see
+ * app/page.tsx). Returns null when the request goes on.
  */
 export async function handleWaitlistMiddleware(
   request: NextRequest,
   options?: { requestId?: string }
 ): Promise<NextResponse | null> {
-  const { pathname, searchParams } = request.nextUrl;
+  const { searchParams } = request.nextUrl;
   const secret = process.env.WAITLIST_BYPASS_SECRET;
   const preview = searchParams.get("preview");
 
@@ -79,11 +70,5 @@ export async function handleWaitlistMiddleware(
     return response;
   }
 
-  if (!isClosedByWaitlist(pathname) || looksSignedIn(request)) return null;
-  if (!(await getWaitlistMode()).on || (await isWaitlistBypassed(request))) return null;
-
-  // The query stays: ?ref= is a referral.
-  const url = request.nextUrl.clone();
-  url.pathname = "/waitlist";
-  return redirectTo(url);
+  return null;
 }

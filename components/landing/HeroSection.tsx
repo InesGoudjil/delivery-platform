@@ -16,6 +16,8 @@ interface HeroSectionProps {
   demoHref?: string;
   /** Signup for visitors, their workspace for signed-in users. */
   startHref: string;
+  /** Waitlist mode: the button says "Join the waitlist" (startHref already points there). */
+  waitlistMode?: boolean;
 }
 
 const REEL_ID = "bcb96cb5bbb50ee8093256f33146f473";
@@ -44,7 +46,7 @@ function useDeferredReel(): boolean {
   return start;
 }
 
-export function HeroSection({ demoHref, startHref }: HeroSectionProps) {
+export function HeroSection({ demoHref, startHref, waitlistMode }: HeroSectionProps) {
   const startReel = useDeferredReel();
   const [reelReady, setReelReady] = useState(false);
 
@@ -91,7 +93,7 @@ export function HeroSection({ demoHref, startHref }: HeroSectionProps) {
                   className="btn-glass-layer rounded-full bg-primary text-primary-foreground hover:bg-primary/90 px-6 py-3 h-auto text-sm font-semibold tracking-tight shadow-xl shadow-primary/25"
                 >
                   <Link href={startHref}>
-                    Start for free
+                    {waitlistMode ? "Join the waitlist" : "Start for free"}
                     <ArrowRight className="ml-2 size-4" />
                   </Link>
                 </Button>
