@@ -140,17 +140,17 @@ export function PricingSection({
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
           <div className="max-w-2xl space-y-3 text-left">
             <TypographyKicker className="font-mono text-[11px] tracking-[0.2em] block">
-              04 / Pricing
+              04 / Simple pricing
             </TypographyKicker>
             <TypographyH2
               color="white"
               className="text-3xl sm:text-5xl font-extrabold tracking-[-0.03em] leading-[1.06]"
             >
-              Priced by film gauge.{" "}
-              <span className="text-slate-400">Free to start.</span>
+              Prices that suit{" "}
+              <span className="text-slate-400">every filmmaker.</span>
             </TypographyH2>
             <TypographyLead className="text-sm sm:text-base text-slate-400">
-              USD pricing · hosting, adaptive HLS transcoding, and private client links included on every plan.
+              Priced in USD · free to start · cancel anytime.
             </TypographyLead>
           </div>
 

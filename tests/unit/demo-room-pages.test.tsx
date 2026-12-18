@@ -16,6 +16,8 @@ import { HeroSection } from "@/components/landing/HeroSection";
 import { HeaderSection } from "@/components/landing/HeaderSection";
 import { CtaSection } from "@/components/landing/CtaSection";
 import { FeaturesSection } from "@/components/landing/FeaturesSection";
+import { FaqSection } from "@/components/landing/FaqSection";
+import { FooterSection } from "@/components/landing/FooterSection";
 import { I18nProvider } from "@/i18n";
 
 /**
@@ -131,7 +133,7 @@ describe("the landing page", () => {
   it("links to the demo room from the hero, the menu and the client experience block while it's on", () => {
     expect(renderToStaticMarkup(<HeroSection startHref="/signup" demoHref="/demo" />)).toContain("See a demo delivery");
     expect(header("/demo")).toContain('href="/demo"');
-    expect(renderToStaticMarkup(<FeaturesSection demoHref="/demo" />)).toContain("Open live demo room");
+    expect(renderToStaticMarkup(<FeaturesSection demoHref="/demo" />)).toContain("Open the live demo");
   });
 
   it("has no demo links while it's off", () => {
@@ -171,5 +173,27 @@ describe("the landing page in waitlist mode", () => {
     expect(html).not.toContain("Join the waitlist");
     expect(renderToStaticMarkup(<HeroSection startHref="/signup" />)).toContain("Start for free");
     expect(renderToStaticMarkup(<CtaSection startHref="/signup" />)).toContain('href="/signup"');
+  });
+});
+
+describe("landing copy rules", () => {
+  // Pedro, 17 Dec 2026: "don't say screening room anywhere, always delivery link".
+  it("never says screening room", () => {
+    const html = [
+      header("/demo"),
+      renderToStaticMarkup(<HeroSection startHref="/signup" demoHref="/demo" />),
+      renderToStaticMarkup(<FeaturesSection demoHref="/demo" />),
+      renderToStaticMarkup(<FaqSection brandingPlanNames={[]} />),
+      renderToStaticMarkup(<CtaSection startHref="/signup" />),
+      renderToStaticMarkup(<FooterSection />),
+    ].join(" ");
+    expect(html).not.toMatch(/screening/i);
+    expect(html).toContain("delivery link");
+  });
+
+  it("announces the launch date only in waitlist mode", () => {
+    expect(renderToStaticMarkup(<HeroSection startHref="/waitlist" waitlistMode />)).toContain("Launching 1 January 2027");
+    expect(renderToStaticMarkup(<CtaSection startHref="/waitlist" waitlistMode />)).toContain("1 January 2027");
+    expect(renderToStaticMarkup(<HeroSection startHref="/signup" />)).not.toContain("2027");
   });
 });

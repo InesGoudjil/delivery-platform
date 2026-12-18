@@ -92,7 +92,7 @@ export function WaitlistScreen({ initialReferralCode = "", count, joinsOpen }: W
                 <h1 className="wl-h1">
                   Deliver films
                   <br />
-                  like a studio.
+                  <span className="wl-h1-accent">like a studio.</span>
                 </h1>
               </FadeIn>
               <FadeIn delay={0.24} distance={20}>
@@ -168,20 +168,43 @@ export function WaitlistScreen({ initialReferralCode = "", count, joinsOpen }: W
             </p>
           </div>
 
-          <div className="max-w-[920px] mx-auto w-full px-2 sm:px-0">
+          <div className="wl-video-wrap">
             <motion.div
-              className="relative w-full aspect-video rounded-2xl overflow-hidden shadow-2xl border border-white/15 bg-black/80"
+              className="wl-video"
               whileHover={{ scale: 1.01 }}
               transition={{ duration: 0.3 }}
             >
               <iframe
                 src="https://iframe.videodelivery.net/bcb96cb5bbb50ee8093256f33146f473?preload=true&poster=https%3A%2F%2Fvideodelivery.net%2Fbcb96cb5bbb50ee8093256f33146f473%2Fthumbnails%2Fthumbnail.jpg%3Ftime%3D1s%26height%3D720"
-                className="w-full h-full border-none absolute inset-0"
                 allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture;"
                 allowFullScreen
                 title="CineSpace Preview Video"
               />
             </motion.div>
+          </div>
+        </ScrollReveal>
+
+        {/* ===== Full tutorial (Cloudflare Stream, ~10 min) ===== */}
+        <ScrollReveal className="wl-sec">
+          <div className="wl-sec-head">
+            <div className="wl-eyebrow">Full tutorial</div>
+            <h2 className="wl-h2">Take the full tour.</h2>
+            <p className="wl-sec-sub">
+              A 10-minute walkthrough of the platform and its features, step by step.
+            </p>
+          </div>
+
+          <div className="wl-video-wrap">
+            <div className="wl-video">
+              {/* preload=metadata + lazy: the 10-minute video only loads once someone scrolls to it */}
+              <iframe
+                src="https://iframe.videodelivery.net/f81c44374dbce2a7417d23d38534906c?preload=metadata&poster=https%3A%2F%2Fvideodelivery.net%2Ff81c44374dbce2a7417d23d38534906c%2Fthumbnails%2Fthumbnail.jpg%3Ftime%3D5s%26height%3D720"
+                loading="lazy"
+                allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture;"
+                allowFullScreen
+                title="CineSpace full tutorial"
+              />
+            </div>
           </div>
         </ScrollReveal>
 

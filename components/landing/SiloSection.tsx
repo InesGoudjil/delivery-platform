@@ -49,7 +49,7 @@ export function SiloSection({ planNames }: SiloSectionProps) {
               <div className="flex flex-wrap items-center gap-2.5">
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/35 bg-primary/12 px-3 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-primary">
                   <Lock className="size-3" />
-                  The Silo · Cold Archive
+                  Secure archive
                 </span>
                 {!SILO_ON_SALE && (
                   <span className="rounded-full border border-white/[0.12] bg-white/[0.04] px-3 py-1 font-mono text-[11px] uppercase tracking-wider text-slate-400">
@@ -63,10 +63,10 @@ export function SiloSection({ planNames }: SiloSectionProps) {
                   color="white"
                   className="text-3xl sm:text-5xl font-extrabold tracking-[-0.03em] leading-[1.06]"
                 >
-                  Archive finished shoots without deleting a frame.
+                  The Silo
                 </TypographyH2>
                 <TypographyLead className="text-base text-slate-300/80 leading-relaxed">
-                  Once a client signs off, move the delivery room into The Silo. Active workspace storage opens back up for your next edit, and any archived project restores in 12–48 hours when the client comes back for a re-cut.
+                  Delivered a project? Move it to The Silo: secure cold storage that frees up your active space and brings your work back in 12–48 hours when a client returns.
                 </TypographyLead>
               </div>
 
@@ -83,18 +83,18 @@ export function SiloSection({ planNames }: SiloSectionProps) {
                 {[
                   {
                     icon: Archive,
-                    title: "Free active space",
-                    desc: "Keep workspace storage open for live edits.",
+                    title: "Free up your space",
+                    desc: "Archive finished, client-approved work so your active storage stays clear for new projects.",
                   },
                   {
                     icon: ShieldCheck,
-                    title: "Never expires",
-                    desc: "Long-term storage for approved masters.",
+                    title: "Safe for the long haul",
+                    desc: "Your deliverables sit in secure long-term storage. Nothing lost, nothing expiring.",
                   },
                   {
                     icon: Clock,
-                    title: "12–48h restore",
-                    desc: "Free restores up to 50% of Silo / year.",
+                    title: "Restore anytime",
+                    desc: "Need it back? Pull a project out of The Silo in 12–48 hours, free within fair use.",
                   },
                 ].map((item) => {
                   const Icon = item.icon;
