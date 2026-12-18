@@ -8,7 +8,7 @@ import { HeaderSection } from "@/components/landing/HeaderSection";
 import { HeroSection } from "@/components/landing/HeroSection";
 import { TestimonialSection } from "@/components/landing/TestimonialSection";
 import { FeaturesSection } from "@/components/landing/FeaturesSection";
-import { WorkflowSection } from "@/components/landing/WorkflowSection";
+import { ShowcaseSection } from "@/components/landing/ShowcaseSection";
 import { SiloSection } from "@/components/landing/SiloSection";
 import {
   PricingSection,
@@ -163,7 +163,7 @@ export default function LandingPage({
         />
 
         {/* 5. 3-Step Delivery Pipeline */}
-        <WorkflowSection />
+        <ShowcaseSection />
 
         {/* 6. The Silo Cold Archive */}
         <SiloSection planNames={planNamesWith("silo_archive")} />
