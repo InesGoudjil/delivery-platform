@@ -149,7 +149,7 @@ export default function LandingPage({
 
       {/* Main Content Container */}
       <main className="mx-auto w-full max-w-[78rem] px-4 sm:px-6 lg:px-8 relative z-10 space-y-24 sm:space-y-32 pb-24 sm:pb-32">
-        {/* 2. Asymmetric Hero + Full-Bleed Smoked-Glass Screening Room Stage */}
+        {/* 2. Asymmetric Hero + Full-Bleed Smoked-Glass Reel Stage */}
         <HeroSection demoHref={demoHref} startHref={startHref} waitlistMode={waitlistOn} />
 
         {/* 3. Production Disciplines Strip */}

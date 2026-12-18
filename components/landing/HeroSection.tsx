@@ -20,6 +20,9 @@ interface HeroSectionProps {
   waitlistMode?: boolean;
 }
 
+/** Public launch day, shown in the hero pill while the site is in waitlist mode. */
+const LAUNCH_DATE_LABEL = "1 January 2027";
+
 const REEL_ID = "bcb96cb5bbb50ee8093256f33146f473";
 const REEL_POSTER = `https://videodelivery.net/${REEL_ID}/thumbnails/thumbnail.jpg?time=1s&height=720`;
 const REEL_PLAYER = `https://iframe.videodelivery.net/${REEL_ID}?autoplay=true&loop=true&muted=true&controls=false&preload=true&poster=${encodeURIComponent(REEL_POSTER)}`;
@@ -62,7 +65,8 @@ export function HeroSection({ demoHref, startHref, waitlistMode }: HeroSectionPr
                 color="default"
                 className="text-[11px] tracking-widest text-slate-200"
               >
-                Screening Room · Portfolio · Cold Archive
+                {/* Waitlist mode announces the launch date; after launch, the old landing's partner line. */}
+                {waitlistMode ? `Launching ${LAUNCH_DATE_LABEL}` : "Partner program — applications open"}
               </TypographyKicker>
             </div>
           </FadeIn>
@@ -72,8 +76,8 @@ export function HeroSection({ demoHref, startHref, waitlistMode }: HeroSectionPr
               color="white"
               className="text-4xl sm:text-6xl lg:text-[4.25rem] font-extrabold tracking-[-0.035em] leading-[1.02]"
             >
-              Deliver cuts in a room built for film,{" "}
-              <span className="text-slate-400">not file folders.</span>
+              Deliver films{" "}
+              <span className="text-slate-400">like a studio.</span>
             </TypographyH1>
           </FadeIn>
         </div>
@@ -81,7 +85,7 @@ export function HeroSection({ demoHref, startHref, waitlistMode }: HeroSectionPr
         <div className="lg:col-span-4 space-y-5 text-left lg:pb-1">
           <FadeIn delay={0.16} distance={14}>
             <TypographyLead className="text-[15px] sm:text-base text-slate-300/85 leading-relaxed">
-              Send one private WhatsApp link. Clients watch in 4K, leave frame-accurate notes, lock the final cut, and pull the master—without creating an account.
+              Your portfolio, client feedback, and delivery — in one place, built for elite filmmakers, videographers, and production agencies.
             </TypographyLead>
           </FadeIn>
 
@@ -125,7 +129,7 @@ export function HeroSection({ demoHref, startHref, waitlistMode }: HeroSectionPr
             {/* eslint-disable-next-line @next/next/no-img-element -- Cloudflare Stream poster sized remotely */}
             <img
               src={REEL_POSTER}
-              alt="CineSpace screening room preview reel"
+              alt="CineSpace delivery link preview reel"
               fetchPriority="high"
               decoding="async"
               className="absolute inset-0 h-full w-full object-cover"
@@ -146,6 +150,12 @@ export function HeroSection({ demoHref, startHref, waitlistMode }: HeroSectionPr
           </div>
         </div>
       </motion.div>
+
+      <FadeIn delay={0.3} distance={8}>
+        <p className="mt-6 text-center text-sm sm:text-[15px] text-slate-400">
+          Stop sending &ldquo;Boring links&rdquo; and send something worthy of your work
+        </p>
+      </FadeIn>
 
       {/* Quiet Production Fact Bar */}
       <div className="mt-8 grid grid-cols-2 lg:grid-cols-4 gap-3 text-left">
