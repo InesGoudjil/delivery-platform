@@ -1,123 +1,115 @@
 import React from "react";
+import { Skeleton, SkeletonLine } from "@/components/ui/skeleton";
+import { SKELETON_TEXT } from "../_components/skeleton-text";
+import { Card } from "@/components/ui/card";
 
 export default function SettingsLoading() {
   return (
-    <div className="max-w-5xl mx-auto space-y-10 animate-in fade-in duration-200 pb-16">
-      {/* Page Header Skeleton */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pt-2">
+    <div className="w-full space-y-8 animate-in fade-in duration-200 pb-20">
+      {/* 1. Page Header Skeleton */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pt-2 pb-6 border-b border-border">
         <div className="space-y-2">
-          <div className="h-3 w-40 bg-white/10 rounded-md animate-pulse" />
-          <div className="h-8 w-64 bg-white/10 rounded-xl animate-pulse" />
-          <div className="h-4 w-96 max-w-full bg-white/5 rounded-md animate-pulse" />
+          {/* Kicker, save state and Live Preview badges (branding-header.tsx) */}
+          <div className="flex flex-wrap items-center gap-2">
+            <Skeleton className="h-[21px] w-56 rounded-full" />
+            <Skeleton className="h-[21px] w-20 rounded-full" />
+            <Skeleton className="h-[21px] w-24 rounded-full" />
+          </div>
+          <div>
+            <SkeletonLine className={`${SKELETON_TEXT.pageTitleSm4xl} w-full sm:w-[32rem] max-w-full`} />
+            <SkeletonLine className="h-9 w-40 sm:hidden" />
+          </div>
+          <div>
+            <SkeletonLine className="h-5 sm:h-[1.4rem] w-[36rem] max-w-full" />
+            <SkeletonLine className="h-5 w-2/3 sm:hidden" />
+          </div>
         </div>
-        <div className="h-10 w-44 bg-white/10 rounded-full animate-pulse shrink-0" />
+        <Skeleton className="h-9 w-44 rounded-full shrink-0" />
       </div>
 
-      {/* 1. Cover Banner Section Skeleton */}
+      {/* 2. Storefront Identity Section Skeleton */}
       <div className="space-y-4">
-        <div className="space-y-1.5">
-          <div className="h-3 w-28 bg-white/10 rounded-md animate-pulse" />
-          <div className="h-6 w-56 bg-white/10 rounded-lg animate-pulse" />
-          <div className="h-3.5 w-80 max-w-full bg-white/5 rounded-md animate-pulse" />
+        <div>
+          <Skeleton className="h-[21px] w-32 rounded-full mb-1" />
+          <SkeletonLine className={`${SKELETON_TEXT.sectionTitle} w-64 max-w-full`} />
+          <SkeletonLine className="h-4 w-[30rem] max-w-full mt-0.5" />
+          <SkeletonLine className="h-4 w-1/2 sm:hidden" />
         </div>
 
-        <div className="rounded-2xl bg-[#141416]/90 border border-white/[0.08] p-5 md:p-6 space-y-6">
-          {/* Stage Skeleton */}
-          <div className="relative rounded-2xl overflow-hidden aspect-[21/9] sm:aspect-[24/8] bg-white/5 border border-white/10 animate-pulse flex items-end p-4 justify-between">
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-xl bg-white/10 animate-pulse" />
-              <div className="space-y-2">
-                <div className="h-4 w-32 bg-white/10 rounded animate-pulse" />
-                <div className="h-3 w-24 bg-white/5 rounded animate-pulse" />
+        <Card className="rounded-2xl bg-card border border-border p-5 md:p-6 space-y-6 shadow-sm hover:translate-y-0">
+          {/* Dual Upload Cards: Brand Logo & Filmmaker Avatar */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div className="p-4 rounded-xl bg-muted/40 border border-border flex items-center gap-4">
+              <Skeleton className="size-16 sm:size-20 rounded-2xl shrink-0" />
+              <div className="space-y-2 flex-1">
+                <SkeletonLine className="h-4 w-28" />
+                <Skeleton className="h-3 w-44 rounded" />
+                <Skeleton className="h-7 w-28 rounded-full" />
               </div>
             </div>
-            <div className="h-8 w-28 bg-white/10 rounded-full animate-pulse" />
+
+            <div className="p-4 rounded-xl bg-muted/40 border border-border flex items-center gap-4">
+              <Skeleton className="size-16 sm:size-20 rounded-full shrink-0" />
+              <div className="space-y-2 flex-1">
+                <SkeletonLine className="h-4 w-28" />
+                <Skeleton className="h-3 w-44 rounded" />
+                <Skeleton className="h-7 w-28 rounded-full" />
+              </div>
+            </div>
           </div>
 
-          {/* Presets Grid Skeleton */}
-          <div className="space-y-3">
-            <div className="flex justify-between">
-              <div className="h-3 w-36 bg-white/10 rounded animate-pulse" />
-              <div className="h-3 w-28 bg-white/5 rounded animate-pulse" />
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5">
-              {[1, 2, 3, 4, 5, 6].map((i) => (
-                <div
-                  key={i}
-                  className="rounded-xl aspect-[16/9] bg-white/5 border border-white/10 animate-pulse"
-                />
-              ))}
-            </div>
-            <div className="h-16 rounded-xl bg-white/5 border border-dashed border-white/10 animate-pulse" />
-          </div>
-        </div>
-      </div>
-
-      {/* 2. Brand Identity Section Skeleton */}
-      <div className="space-y-4">
-        <div className="space-y-1.5">
-          <div className="h-3 w-28 bg-white/10 rounded-md animate-pulse" />
-          <div className="h-6 w-52 bg-white/10 rounded-lg animate-pulse" />
-          <div className="h-3.5 w-72 max-w-full bg-white/5 rounded-md animate-pulse" />
-        </div>
-
-        <div className="rounded-2xl bg-[#141416]/90 border border-white/[0.08] p-5 md:p-6 space-y-5">
+          {/* Form Fields: Brand Name, Handle, WhatsApp */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <div className="space-y-2">
-              <div className="h-3 w-32 bg-white/10 rounded animate-pulse" />
-              <div className="h-10 w-full bg-white/5 rounded-xl border border-white/[0.08] animate-pulse" />
+              <Skeleton className="h-3 w-28 rounded" />
+              <Skeleton className="h-10 w-full rounded-xl" />
             </div>
             <div className="space-y-2">
-              <div className="h-3 w-32 bg-white/10 rounded animate-pulse" />
-              <div className="h-10 w-full bg-white/5 rounded-xl border border-white/[0.08] animate-pulse" />
+              <Skeleton className="h-3 w-28 rounded" />
+              <Skeleton className="h-10 w-full rounded-xl" />
             </div>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-2">
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <div className="space-y-2">
-              <div className="h-3 w-36 bg-white/10 rounded animate-pulse" />
-              <div className="h-10 w-full bg-white/5 rounded-xl border border-white/[0.08] animate-pulse" />
+              <Skeleton className="h-3 w-36 rounded" />
+              <Skeleton className="h-10 w-full rounded-xl" />
             </div>
             <div className="space-y-2">
-              <div className="h-3 w-36 bg-white/10 rounded animate-pulse" />
+              <Skeleton className="h-3 w-36 rounded" />
               <div className="flex gap-3 pt-1">
                 {[1, 2, 3, 4, 5].map((c) => (
-                  <div key={c} className="size-9 rounded-full bg-white/10 animate-pulse" />
+                  <Skeleton key={c} className="size-9 rounded-full" />
                 ))}
               </div>
             </div>
           </div>
-        </div>
+
+          {/* Stats Counters Grid Skeleton */}
+          <div className="pt-2 border-t border-border space-y-3">
+            <Skeleton className="h-3 w-44 rounded" />
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="p-3.5 rounded-xl bg-muted/40 border border-border space-y-2">
+                  <Skeleton className="h-3 w-24 rounded" />
+                  <Skeleton className="h-8 w-20 rounded-lg" />
+                </div>
+              ))}
+            </div>
+          </div>
+        </Card>
       </div>
 
-      {/* 3. Bio Section Skeleton */}
+      {/* 3. Bio & About Section Skeleton */}
       <div className="space-y-4">
-        <div className="space-y-1.5">
-          <div className="h-3 w-24 bg-white/10 rounded-md animate-pulse" />
-          <div className="h-6 w-48 bg-white/10 rounded-lg animate-pulse" />
+        <div>
+          <Skeleton className="h-[21px] w-28 rounded-full mb-1" />
+          <SkeletonLine className={`${SKELETON_TEXT.sectionTitle} w-56 max-w-full`} />
+          <SkeletonLine className="h-4 w-80 max-w-full mt-0.5" />
         </div>
-        <div className="rounded-2xl bg-[#141416]/90 border border-white/[0.08] p-5 md:p-6 space-y-4">
-          <div className="h-28 w-full bg-white/5 rounded-xl border border-white/[0.08] animate-pulse" />
-          <div className="h-14 w-full bg-white/5 rounded-xl border border-white/[0.06] animate-pulse" />
-        </div>
-      </div>
-
-      {/* 4. Experience Section Skeleton */}
-      <div className="space-y-4">
-        <div className="space-y-1.5">
-          <div className="h-3 w-28 bg-white/10 rounded-md animate-pulse" />
-          <div className="h-6 w-56 bg-white/10 rounded-lg animate-pulse" />
-        </div>
-        <div className="rounded-2xl bg-[#141416]/90 border border-white/[0.08] p-5 md:p-6 space-y-4">
-          <div className="flex justify-between items-center">
-            <div className="h-4 w-32 bg-white/10 rounded animate-pulse" />
-            <div className="h-8 w-32 bg-white/10 rounded-xl animate-pulse" />
-          </div>
-          <div className="space-y-3">
-            {[1, 2].map((i) => (
-              <div key={i} className="h-20 bg-white/5 rounded-xl border border-white/[0.06] animate-pulse" />
-            ))}
-          </div>
-        </div>
+        <Card className="rounded-2xl bg-card border border-border p-5 md:p-6 space-y-4 shadow-sm hover:translate-y-0">
+          <Skeleton className="h-32 w-full rounded-xl" />
+        </Card>
       </div>
     </div>
   );

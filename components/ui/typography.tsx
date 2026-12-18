@@ -2,7 +2,7 @@ import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
-const typographyVariants = cva("transition-colors", {
+const typographyVariants = cva("font-sans transition-colors", {
   variants: {
     variant: {
       h1: "font-heading text-4xl sm:text-6xl md:text-7xl font-extrabold tracking-tight leading-[1.02]",
@@ -17,17 +17,18 @@ const typographyVariants = cva("transition-colors", {
       small: "text-xs sm:text-sm font-medium",
       muted: "text-xs leading-normal",
       kicker: "text-xs font-bold uppercase tracking-wider",
-      code: "relative rounded bg-white/10 px-[0.35rem] py-[0.15rem] font-mono text-xs font-semibold",
+      code: "relative rounded bg-white/10 px-[0.35rem] py-[0.15rem]  text-xs font-semibold",
+      span: "inline",
     },
     color: {
       default: "text-[#f6f3ec]",
       muted: "text-[#9a9a9f]",
       faint: "text-[#5e5e64]",
-      orange: "text-[#f5551d]",
+      orange: "text-primary",
       sage: "text-[#86b98f]",
       white: "text-white",
       gradient:
-        "text-transparent bg-clip-text bg-gradient-to-r from-[#f5551d] via-[#ff8a45] to-[#f6f3ec]",
+        "text-transparent bg-clip-text bg-gradient-to-r from-primary via-primary/80 to-[#f6f3ec]",
     },
   },
   defaultVariants: {
@@ -38,10 +39,32 @@ const typographyVariants = cva("transition-colors", {
 
 type ElementType = React.ElementType;
 
+/** A font-size utility, at any breakpoint: text-xs … text-9xl, or an arbitrary text-[18px] / text-[1.2rem]. */
+const FONT_SIZE_CLASS = /(?:^|\s)(?:[a-z0-9]+:)*text-(?:xs|sm|base|lg|xl|[2-9]xl|\[\d+(?:\.\d+)?(?:px|rem|em)\])(?=\s|$)/;
+const RESPONSIVE_FONT_SIZE_CLASS = /(^|\s)(?:sm|md|lg|xl|2xl):text-(?:xs|sm|base|lg|xl|[2-9]xl)(?=\s|$)/g;
+
+/**
+ * The variant's classes for this element. Several variants grow at sm/md by default (h1: 36 → 60 →
+ * 72px, lead: 16 → 18px, p: 14 → 16px, small: 12 → 14px). When a page gives the element its own
+ * size, that size holds at every width, along with any sm:/md: sizes the page adds: the variant's
+ * sm:/md: sizes are dropped. Before, they survived a page's own size (tailwind-merge only replaces a
+ * class at the same breakpoint): a title meant to be 30px was 72px on desktop, a "text-sm" label
+ * 48px, and a "text-3xl" dashboard number 16px.
+ */
+function variantClassesFor(
+  variant: NonNullable<VariantProps<typeof typographyVariants>["variant"]>,
+  color: VariantProps<typeof typographyVariants>["color"],
+  className: string | undefined
+): string {
+  const classes = typographyVariants({ variant, color });
+  if (!className || !FONT_SIZE_CLASS.test(className)) return classes;
+  return classes.replace(RESPONSIVE_FONT_SIZE_CLASS, "$1").replace(/\s+/g, " ").trim();
+}
+
 export interface TypographyProps<T extends ElementType = "p">
   extends Omit<React.HTMLAttributes<HTMLElement>, "color">,
     VariantProps<typeof typographyVariants> {
-  as?: T;
+  as?: ElementType;
 }
 
 const defaultElementMap: Record<
@@ -61,6 +84,7 @@ const defaultElementMap: Record<
   muted: "p",
   kicker: "span",
   code: "code",
+  span: "span",
 };
 
 export function Typography<T extends ElementType = "p">({
@@ -83,10 +107,7 @@ export function Typography<T extends ElementType = "p">({
 
   return (
     <Component
-      className={cn(
-        typographyVariants({ variant, color: resolvedColor }),
-        className
-      )}
+      className={cn(variantClassesFor(variant ?? "p", resolvedColor, className), className)}
       {...props}
     >
       {children}
@@ -96,35 +117,38 @@ export function Typography<T extends ElementType = "p">({
 
 // Convenience helper components
 export const TypographyH1 = (props: TypographyProps<"h1">) => (
-  <Typography as="h1" variant="h1" {...props} />
+  <Typography as={props.as || "h1"} variant="h1" {...props} />
 );
 export const TypographyH2 = (props: TypographyProps<"h2">) => (
-  <Typography as="h2" variant="h2" {...props} />
+  <Typography as={props.as || "h2"} variant="h2" {...props} />
 );
 export const TypographyH3 = (props: TypographyProps<"h3">) => (
-  <Typography as="h3" variant="h3" {...props} />
+  <Typography as={props.as || "h3"} variant="h3" {...props} />
 );
 export const TypographyH4 = (props: TypographyProps<"h4">) => (
-  <Typography as="h4" variant="h4" {...props} />
+  <Typography as={props.as || "h4"} variant="h4" {...props} />
 );
 export const TypographyH5 = (props: TypographyProps<"h5">) => (
-  <Typography as="h5" variant="h5" {...props} />
+  <Typography as={props.as || "h5"} variant="h5" {...props} />
 );
 export const TypographyH6 = (props: TypographyProps<"h6">) => (
-  <Typography as="h6" variant="h6" {...props} />
+  <Typography as={props.as || "h6"} variant="h6" {...props} />
 );
 export const TypographyLead = (props: TypographyProps<"p">) => (
-  <Typography as="p" variant="lead" {...props} />
+  <Typography as={props.as || "p"} variant="lead" {...props} />
 );
 export const TypographyP = (props: TypographyProps<"p">) => (
-  <Typography as="p" variant="p" {...props} />
+  <Typography as={props.as || "p"} variant="p" {...props} />
 );
 export const TypographyMuted = (props: TypographyProps<"p">) => (
-  <Typography as="p" variant="muted" {...props} />
+  <Typography as={props.as || "p"} variant="muted" {...props} />
 );
 export const TypographySmall = (props: TypographyProps<"p">) => (
-  <Typography as="p" variant="small" {...props} />
+  <Typography as={props.as || "p"} variant="small" {...props} />
 );
 export const TypographyKicker = (props: TypographyProps<"span">) => (
-  <Typography as="span" variant="kicker" {...props} />
+  <Typography as={props.as || "span"} variant="kicker" {...props} />
+);
+export const TypographySpan = (props: TypographyProps<"span">) => (
+  <Typography as={props.as || "span"} variant={props.variant || "span"} {...props} />
 );

@@ -1,18 +1,21 @@
 "use client";
 
+import * as Sentry from "@sentry/nextjs";
 import React, { useEffect } from "react";
 import { AlertTriangle, RefreshCw, Home } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
+import { errorScreenMessage } from "@/lib/error-screen";
 
 export default function RootError({
   error,
-  reset,
+  retry,
 }: {
   error: Error & { digest?: string };
-  reset: () => void;
+  retry: () => void;
 }) {
   useEffect(() => {
+    Sentry.captureException(error);
     console.error("Root application error:", error);
   }, [error]);
 
@@ -24,21 +27,21 @@ export default function RootError({
         </div>
 
         <div className="space-y-2">
-          <span className="text-[11px] font-mono text-[#f5551d] uppercase tracking-widest font-semibold block">
+          <span className="text-[11px] text-primary uppercase tracking-widest font-semibold block">
             System Alert
           </span>
           <h2 className="text-2xl font-bold font-heading text-[#f6f3ec]">
             Something Went Wrong
           </h2>
           <p className="text-xs text-[#8e8e93] leading-relaxed">
-            {error.message || "An unexpected error occurred while rendering this page."}
+            {errorScreenMessage(error, "An unexpected error occurred while rendering this page.")}
           </p>
         </div>
 
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
           <Button
-            onClick={() => reset()}
-            className="w-full sm:w-auto rounded-xl bg-[#f5551d] text-black font-bold text-xs hover:bg-[#ff8a45] cursor-pointer h-10 px-5"
+            onClick={() => retry()}
+            className="w-full sm:w-auto rounded-xl bg-primary text-primary-foreground font-bold text-xs hover:bg-primary/90 cursor-pointer h-10 px-5"
           >
             <RefreshCw className="size-3.5 mr-2" /> Try Again
           </Button>

@@ -1,80 +1,183 @@
 "use client";
 
 import React from "react";
-import { Lock, Film, Clock } from "lucide-react";
+import { SILO_ON_SALE, joinPlanNames } from "@/lib/billing/plan-copy";
+import { Lock, HardDrive, RotateCcw, Clock, ShieldCheck, Archive } from "lucide-react";
+import { ScrollReveal } from "@/components/ui/motion";
+import { TypographyH2, TypographyLead } from "@/components/ui/typography";
 
-export function SiloSection() {
+interface SiloSectionProps {
+  /** The plans that include The Silo, from their features. */
+  planNames: string[];
+}
+
+const VAULT_PROJECTS = [
+  {
+    name: "Dubai_Auto_Launch_2026",
+    size: "184 GB",
+    spec: "ProRes 422 HQ + Stems",
+    state: "archived",
+  },
+  {
+    name: "Atelier_SS26_Campaign",
+    size: "112 GB",
+    spec: "4K Master + Selects",
+    state: "archived",
+  },
+  {
+    name: "Desert_Session_Docu",
+    size: "248 GB",
+    spec: "RAW + Locked Cut",
+    state: "restoring · 14h left",
+  },
+];
+
+export function SiloSection({ planNames }: SiloSectionProps) {
   return (
-    <section id="silo" className="py-20 text-center space-y-12">
-      {/* Top Badge */}
-      <div className="flex justify-center">
-        <div className="inline-flex items-center gap-2 rounded-full border border-[#f5551d]/40 bg-[#f5551d]/10 px-4 py-1.5 text-xs font-semibold uppercase tracking-wider text-[#ff7948]">
-          <Lock className="size-3.5" />
-          <span>SECURE ARCHIVE</span>
-        </div>
-      </div>
+    <section id="silo" className="relative">
+      {/* Controlled tungsten ambient wash behind The Silo */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -right-16 top-1/2 -z-10 h-96 w-96 -translate-y-1/2 rounded-full bg-[radial-gradient(circle,rgba(245,85,29,0.14)_0%,transparent_70%)] blur-3xl"
+      />
 
-      {/* Main Title & Description */}
-      <div className="space-y-4 max-w-3xl mx-auto">
-        <h2 className="text-5xl sm:text-7xl font-black text-[#f5551d] tracking-tight font-display">
-          THE SILO
-        </h2>
-        <p className="text-base sm:text-lg text-[#aeaeb4] leading-relaxed">
-          Delivered a project? Move it to The Silo — secure cold storage that frees up your active space, and pulls back the moment a client returns.
-        </p>
-        <div className="pt-2">
-          <span className="text-3xl sm:text-4xl font-extrabold text-white font-display">
-            1 TB · <span className="text-[#f5551d]">$79/YR</span>
-          </span>
-        </div>
-      </div>
-
-      {/* 3 Feature Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-left">
-        {[
-          {
-            icon: Film,
-            title: "Free up your space",
-            description:
-              "Archive finished, client-approved work so your active storage stays clear for new projects.",
-          },
-          {
-            icon: Lock,
-            title: "Safe for the long haul",
-            description:
-              "Your deliverables sit in secure long-term storage — nothing lost, nothing expiring.",
-          },
-          {
-            icon: Clock,
-            title: "Restore anytime",
-            description:
-              "Need it back? Pull a project out of The Silo in 24-48 hours, ready to re-deliver.",
-          },
-        ].map((card, idx) => {
-          const IconComponent = card.icon;
-          return (
-            <div
-              key={idx}
-              className="card rounded-2xl border border-white/10 bg-[#121217] p-8 shadow-xl space-y-4 hover:border-white/20 transition-all"
-            >
-              <div className="flex size-11 items-center justify-center rounded-xl bg-[#2a1b18] text-[#f5551d] border border-[#f5551d]/20">
-                <IconComponent className="size-5" />
+      <ScrollReveal>
+        <div className="liquid-glass rounded-[26px] p-6 sm:p-10 lg:p-12">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+            {/* Left: Long-form copy on solid high-contrast surface */}
+            <div className="lg:col-span-6 space-y-6 text-left">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/35 bg-primary/12 px-3 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-primary">
+                  <Lock className="size-3" />
+                  The Silo · Cold Archive
+                </span>
+                {!SILO_ON_SALE && (
+                  <span className="rounded-full border border-white/[0.12] bg-white/[0.04] px-3 py-1 font-mono text-[11px] uppercase tracking-wider text-slate-400">
+                    Coming soon
+                  </span>
+                )}
               </div>
-              <h3 className="text-lg font-bold text-white font-display">
-                {card.title}
-              </h3>
-              <p className="text-sm text-[#aeaeb4] leading-relaxed">
-                {card.description}
+
+              <div className="space-y-3">
+                <TypographyH2
+                  color="white"
+                  className="text-3xl sm:text-5xl font-extrabold tracking-[-0.03em] leading-[1.06]"
+                >
+                  Archive finished shoots without deleting a frame.
+                </TypographyH2>
+                <TypographyLead className="text-base text-slate-300/80 leading-relaxed">
+                  Once a client signs off, move the delivery room into The Silo. Active workspace storage opens back up for your next edit, and any archived project restores in 12–48 hours when the client comes back for a re-cut.
+                </TypographyLead>
+              </div>
+
+              <div className="flex items-baseline gap-2">
+                <span className="text-3xl sm:text-4xl font-bold text-white font-display tracking-tight">
+                  $89
+                </span>
+                <span className="font-mono text-xs text-slate-400 uppercase">
+                  / TB / Year
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                {[
+                  {
+                    icon: Archive,
+                    title: "Free active space",
+                    desc: "Keep workspace storage open for live edits.",
+                  },
+                  {
+                    icon: ShieldCheck,
+                    title: "Never expires",
+                    desc: "Long-term storage for approved masters.",
+                  },
+                  {
+                    icon: Clock,
+                    title: "12–48h restore",
+                    desc: "Free restores up to 50% of Silo / year.",
+                  },
+                ].map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <div
+                      key={item.title}
+                      className="rounded-xl border border-white/[0.08] bg-[#0B0D12]/65 p-3.5 space-y-1.5"
+                    >
+                      <Icon className="size-4 text-primary" />
+                      <p className="text-xs font-semibold text-white">{item.title}</p>
+                      <p className="text-[11px] text-slate-400 leading-relaxed">
+                        {item.desc}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <p className="font-mono text-[11px] text-slate-500 leading-relaxed">
+                {planNames.length > 0 ? `Available on ${joinPlanNames(planNames)} · ` : ""}
+                $89/yr per TB · Free restores up to 50% of your Silo storage per year; $15 per 100 GB beyond fair use.
               </p>
             </div>
-          );
-        })}
-      </div>
 
-      {/* Subtext */}
-      <p className="text-xs italic text-[#71717a]">
-        On Pro & Studio · $79/yr per TB · restore in 24-48h.
-      </p>
+            {/* Right: Smoked-glass vault telemetry card */}
+            <div className="lg:col-span-6">
+              <div className="glass-card rounded-2xl p-5 sm:p-6 space-y-5 text-left">
+                <div className="flex items-center justify-between border-b border-white/[0.1] pb-4">
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex size-8 items-center justify-center rounded-lg bg-primary/15 border border-primary/30 text-primary">
+                      <HardDrive className="size-4" />
+                    </div>
+                    <div>
+                      <p className="text-xs font-semibold text-white">Studio Vault · 1.0 TB</p>
+                      <p className="font-mono text-[10px] text-slate-400">
+                        544 GB archived · 480 GB available
+                      </p>
+                    </div>
+                  </div>
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#86b98f]/15 border border-[#86b98f]/30 px-2.5 py-0.5 font-mono text-[10px] text-[#86b98f]">
+                    <span className="size-1.5 rounded-full bg-[#86b98f]" />
+                    LOCKED
+                  </span>
+                </div>
+
+                {/* Meter */}
+                <div className="space-y-2">
+                  <div className="h-2 w-full rounded-full bg-white/[0.08] overflow-hidden">
+                    <div className="h-full w-[53%] rounded-full bg-primary" />
+                  </div>
+                  <div className="flex justify-between font-mono text-[10px] text-slate-400">
+                    <span>ACTIVE WORKSPACE: 82 GB FREE</span>
+                    <span>SILO: 53% USED</span>
+                  </div>
+                </div>
+
+                {/* Vaulted rooms */}
+                <div className="space-y-2.5">
+                  {VAULT_PROJECTS.map((project) => (
+                    <div
+                      key={project.name}
+                      className="flex items-center justify-between gap-3 rounded-xl bg-[#0B0D12]/80 border border-white/[0.08] px-3.5 py-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-mono text-xs font-medium text-white">
+                          {project.name}
+                        </p>
+                        <p className="font-mono text-[10px] text-slate-400 mt-0.5">
+                          {project.size} · {project.spec}
+                        </p>
+                      </div>
+                      <span className="shrink-0 inline-flex items-center gap-1.5 rounded-md border border-white/[0.1] bg-white/[0.04] px-2.5 py-1 font-mono text-[10px] text-slate-200">
+                        <RotateCcw className="size-3 text-primary" />
+                        {project.state}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </ScrollReveal>
     </section>
   );
 }

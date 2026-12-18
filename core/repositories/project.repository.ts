@@ -2,6 +2,7 @@ import { SupabaseClient } from "@supabase/supabase-js";
 import { Database } from "@/types/database.types";
 import { Project, CreateProjectDTO, UpdateProjectDTO } from "@/core/entities/project";
 import { IProjectRepository } from "./i-project-repository";
+import { inChunks } from "./in-chunks";
 
 export class SupabaseProjectRepository implements IProjectRepository {
   constructor(private readonly supabase: SupabaseClient<Database>) {}
@@ -115,12 +116,15 @@ export class SupabaseProjectRepository implements IProjectRepository {
   }
 
   async delete(id: string): Promise<void> {
-    const { error } = await (this.supabase as any)
+    const { data, error } = await (this.supabase as any)
       .from("projects")
       .delete()
-      .eq("id", id);
+      .eq("id", id)
+      .select("id");
 
     if (error) throw new Error(`Error deleting showcase project: ${error.message}`);
+    // Row-level security refuses silently (0 rows): don't report success.
+    if (!data || data.length === 0) throw new Error("Showcase project not found, or you can't delete it.");
   }
 
   async attachAsset(projectId: string, assetId: string, displayOrder = 0): Promise<void> {
@@ -136,13 +140,15 @@ export class SupabaseProjectRepository implements IProjectRepository {
   }
 
   async detachAsset(projectId: string, assetId: string): Promise<void> {
-    const { error } = await (this.supabase as any)
+    const { data, error } = await (this.supabase as any)
       .from("project_assets")
       .delete()
       .eq("project_id", projectId)
-      .eq("asset_id", assetId);
+      .eq("asset_id", assetId)
+      .select("project_id");
 
     if (error) throw new Error(`Failed to detach asset from project: ${error.message}`);
+    if (!data || data.length === 0) throw new Error("That file isn't attached to this project, or you can't change it.");
   }
 
   async getProjectAssetIds(projectId: string): Promise<string[]> {
@@ -156,18 +162,54 @@ export class SupabaseProjectRepository implements IProjectRepository {
     return (data || []).map((r: any) => r.asset_id);
   }
 
+  async getProjectAssetIdsByProjectIds(projectIds: string[]): Promise<Map<string, string[]>> {
+    const rows = await inChunks(projectIds, async (chunk) => {
+      const { data, error } = await (this.supabase as any)
+        .from("project_assets")
+        .select("project_id, asset_id")
+        .in("project_id", chunk)
+        .order("display_order", { ascending: true });
+
+      if (error) throw new Error(`Failed to fetch project assets: ${error.message}`);
+      return (data || []) as Array<{ project_id: string; asset_id: string }>;
+    });
+    const byProject = new Map<string, string[]>(projectIds.map((id) => [id, []]));
+    for (const row of rows) byProject.get(row.project_id)?.push(row.asset_id);
+    return byProject;
+  }
+
   async reorderProjects(portfolioId: string, projectIdsInOrder: string[]): Promise<void> {
-    const updates = projectIdsInOrder.map((id, index) => ({
-      id,
-      portfolio_id: portfolioId,
-      display_order: index,
-      updated_at: new Date().toISOString(),
-    }));
+    if (projectIdsInOrder.length === 0) return;
 
-    const { error } = await (this.supabase as any)
-      .from("projects")
-      .upsert(updates);
+    const { error: rpcError } = await (this.supabase as any).rpc("reorder_portfolio_projects", {
+      p_portfolio_id: portfolioId,
+      p_project_ids: projectIdsInOrder,
+    });
 
-    if (error) throw new Error(`Failed to reorder projects: ${error.message}`);
+    if (!rpcError) return;
+
+    const missingRpc =
+      rpcError.code === "PGRST202" ||
+      rpcError.code === "42883" ||
+      /reorder_portfolio_projects/i.test(rpcError.message ?? "");
+
+    if (!missingRpc) {
+      throw new Error(`Failed to reorder projects: ${rpcError.message}`);
+    }
+
+    // Fallback when migration 20261218120000 hasn't been applied yet: update scoped rows directly.
+    const now = new Date().toISOString();
+    const results = await Promise.all(
+      projectIdsInOrder.map((id, index) =>
+        (this.supabase as any)
+          .from("projects")
+          .update({ display_order: index, updated_at: now })
+          .eq("id", id)
+          .eq("portfolio_id", portfolioId)
+      )
+    );
+
+    const firstError = results.find((r) => r.error)?.error;
+    if (firstError) throw new Error(`Failed to reorder projects: ${firstError.message}`);
   }
 }

@@ -2,43 +2,75 @@
 
 import React from "react";
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Play } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { motion, ScrollReveal } from "@/components/ui/motion";
+import { TypographyH2, TypographyKicker, TypographyLead } from "@/components/ui/typography";
 
 interface CtaSectionProps {
-  onStartTrial: () => void;
+  /** Signup for visitors, their workspace for signed-in users. */
+  startHref: string;
+  /** Optional demo room link when enabled. */
+  demoHref?: string;
+  /** Waitlist mode: the button says "Join the waitlist" and no sign-up is promised. */
+  waitlistMode?: boolean;
 }
 
-export function CtaSection({ onStartTrial }: CtaSectionProps) {
+export function CtaSection({ startHref, demoHref, waitlistMode }: CtaSectionProps) {
   return (
-    <section className="py-16">
-      <div className="relative overflow-hidden rounded-[32px] bg-gradient-to-r from-[#ce3a09] via-[#df4510] to-[#7f1307] p-12 sm:p-20 text-center shadow-2xl border border-white/10">
-        {/* Ambient Dark Image & Glow Overlay */}
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-amber-500/20 via-black/40 to-black/80 pointer-events-none" />
+    <ScrollReveal>
+      <div className="relative overflow-hidden rounded-[26px]">
+        {/* Controlled screening-room light leak behind smoked glass */}
         <div
-          className="absolute inset-0 opacity-25 bg-cover bg-center mix-blend-overlay pointer-events-none"
-          style={{
-            backgroundImage:
-              "url('https://images.unsplash.com/photo-1574717024653-61fd2cf4d44d?auto=format&fit=crop&w=1200&q=80')",
-          }}
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-24 left-1/2 -z-10 h-72 w-[40rem] -translate-x-1/2 rounded-full bg-[radial-gradient(ellipse_at_center,rgba(245,85,29,0.22)_0%,rgba(148,163,184,0.08)_48%,transparent_75%)] blur-3xl"
         />
 
-        {/* Content */}
-        <div className="relative z-10 max-w-3xl mx-auto space-y-8">
-          <h2 className="text-4xl sm:text-6xl font-extrabold text-white tracking-tight leading-tight uppercase font-display">
-            START DELIVERING <br />
-            LIKE A STUDIO.
-          </h2>
+        <div className="liquid-glass rounded-[26px] px-6 py-16 sm:px-14 sm:py-22 text-center">
+          <div className="max-w-2xl mx-auto space-y-6">
+            <TypographyKicker className="font-mono text-[11px] tracking-[0.2em] block">
+              Super 8 is free forever
+            </TypographyKicker>
 
-          <div>
-            <Link
-              href="/signup"
-              className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#f5551d] to-[#e0430e] px-8 py-4 text-sm sm:text-base font-bold uppercase tracking-wider text-white shadow-2xl shadow-[#f5551d]/50 hover:scale-105 transition-all active:scale-95"
+            <TypographyH2
+              color="white"
+              className="text-3xl sm:text-5xl font-extrabold tracking-[-0.035em] leading-[1.05]"
             >
-              GET STARTED <ArrowRight className="size-4 sm:size-5" />
-            </Link>
+              Send your next cut in a real screening room.
+            </TypographyH2>
+
+            <TypographyLead className="mx-auto max-w-lg text-sm sm:text-base text-slate-300/80 leading-relaxed">
+              {waitlistMode
+                ? "CineSpace is opening soon. Join the waitlist and we'll let you in as spots open up."
+                : "Create your workspace in under a minute. No credit card required, no ads, and zero client logins."}
+            </TypographyLead>
+
+            <div className="flex flex-wrap items-center justify-center gap-3.5 pt-2">
+              <motion.div whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}>
+                <Button
+                  asChild
+                  className="btn-glass-layer rounded-full bg-primary text-primary-foreground hover:bg-primary/90 px-7 py-3.5 h-auto text-sm font-semibold tracking-tight shadow-xl shadow-primary/30"
+                >
+                  <Link href={startHref}>
+                    {waitlistMode ? "Join the waitlist" : "Start for free"}
+                    <ArrowRight className="ml-2 size-4" />
+                  </Link>
+                </Button>
+              </motion.div>
+
+              {demoHref && (
+                <Link
+                  href={demoHref}
+                  className="inline-flex items-center gap-2 rounded-full px-5 py-3.5 text-sm font-medium text-slate-200 hover:text-white transition-colors"
+                >
+                  <Play className="size-3.5 fill-current text-primary" />
+                  See a demo delivery
+                </Link>
+              )}
+            </div>
           </div>
         </div>
       </div>
-    </section>
+    </ScrollReveal>
   );
 }

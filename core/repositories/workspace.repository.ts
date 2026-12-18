@@ -1,3 +1,4 @@
+import { planLimitMessage } from '@/lib/plan-limits';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { Database } from '@/types/database.types';
 import { Workspace, WorkspaceFeatures, WorkspaceFeatureConfig, AccountType, Language } from '@/core/entities/workspace';
@@ -46,6 +47,9 @@ export class SupabaseWorkspaceRepository implements IWorkspaceRepository {
       defaultLanguage: row.default_language,
       accountType: row.account_type || 'individual',
       storageUsedBytes: Number(row.storage_used_bytes || 0),
+      // A deleted workspace is closed like a suspended one, wherever the server still reads it.
+      suspendedAt: row.suspended_at ?? row.deletion_requested_at ?? null,
+      deletedAt: row.deletion_requested_at ?? null,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -62,15 +66,17 @@ export class SupabaseWorkspaceRepository implements IWorkspaceRepository {
     return data ? this.mapRowToEntity(data) : null;
   }
 
+  /** The user's own workspace: the oldest one. An owner can have several. */
   async findByOwnerId(ownerId: string): Promise<Workspace | null> {
     const { data, error } = await (this.supabase as any)
       .from('workspaces')
       .select('*')
       .eq('owner_id', ownerId)
-      .maybeSingle();
+      .order('created_at', { ascending: true });
 
     if (error) throw new Error(`Error fetching workspace by owner: ${error.message}`);
-    return data ? this.mapRowToEntity(data) : null;
+    const row = (data || []).find((r: any) => !r.deletion_requested_at);
+    return row ? this.mapRowToEntity(row) : null;
   }
 
   async findBySlug(slug: string): Promise<Workspace | null> {
@@ -119,14 +125,14 @@ export class SupabaseWorkspaceRepository implements IWorkspaceRepository {
         slug: dto.slug,
         logo_url: dto.logoUrl,
         custom_domain: dto.customDomain,
-        accent_color: dto.accentColor || '#000000',
+        accent_color: dto.accentColor || '#f5551d',
         default_language: dto.defaultLanguage ?? 'ar',
         account_type: dto.accountType ?? 'individual',
       })
       .select()
       .single();
 
-    if (error) throw new Error(`Failed to create workspace: ${error.message}`);
+    if (error) throw new Error(planLimitMessage(error) ?? `Failed to create workspace: ${error.message}`);
     return this.mapRowToEntity(data);
   }
 
@@ -139,7 +145,7 @@ export class SupabaseWorkspaceRepository implements IWorkspaceRepository {
     if (data.accentColor !== undefined) payload.accent_color = data.accentColor;
     if (data.defaultLanguage !== undefined) payload.default_language = data.defaultLanguage;
     if (data.accountType !== undefined) payload.account_type = data.accountType;
-    if (data.storageUsedBytes !== undefined) payload.storage_used_bytes = data.storageUsedBytes;
+    // storage_used_bytes is maintained by database triggers only (20261111120200).
 
     const { data: updated, error } = await (this.supabase as any)
       .from('workspaces')
@@ -153,13 +159,17 @@ export class SupabaseWorkspaceRepository implements IWorkspaceRepository {
   }
 
   async delete(id: string): Promise<void> {
-    const { error } = await (this.supabase as any)
+    const { data, error } = await (this.supabase as any)
       .from('workspaces')
       .delete()
-      .eq('id', id);
+      .eq('id', id)
+      .select('id');
 
     if (error) throw new Error(`Failed to delete workspace: ${error.message}`);
+    // Row-level security refuses silently (0 rows): don't report success.
+    if (!data || data.length === 0) throw new Error("Workspace not found, or only its owner can delete it.");
   }
+
 
   async listAllWorkspaces(): Promise<Workspace[]> {
     const { data, error } = await (this.supabase as any)
@@ -179,7 +189,7 @@ export class SupabaseWorkspaceRepository implements IWorkspaceRepository {
       .order('created_at', { ascending: true });
 
     if (error) throw new Error(`Error listing workspaces by owner: ${error.message}`);
-    return (data || []).map((row: any) => this.mapRowToEntity(row));
+    return (data || []).filter((row: any) => !row.deletion_requested_at).map((row: any) => this.mapRowToEntity(row));
   }
 
   async listByIds(ids: string[]): Promise<Workspace[]> {

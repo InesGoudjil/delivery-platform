@@ -1,237 +1,319 @@
 "use client";
 
-import React, { useState } from "react";
-import { Star, Film, Share2, ArrowRight } from "lucide-react";
+import React, { useRef, useState } from "react";
+import { Star, Film, Share2, ArrowRight, Loader2, Gift } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
+import { ScrollReveal } from "@/components/ui/motion";
+import { TypographyH2, TypographyH3, TypographyP } from "@/components/ui/typography";
+import { toast } from "sonner";
+import { submitPartnershipAction } from "@/app/actions/inquiries";
+import {
+  TurnstileWidget,
+  isCaptchaEnabled,
+  type TurnstileHandle,
+} from "@/components/security/turnstile-widget";
 
-interface PartnershipSectionProps {
-  onShowToast?: (msg: string) => void;
-}
+const PERKS = [
+  {
+    icon: Film,
+    title: "12 months of 70mm",
+    desc: "Free access to our top studio tier for your own client deliveries and tutorials.",
+  },
+  {
+    icon: Share2,
+    title: "Referral commission",
+    desc: "Earn a commission for every filmmaker who subscribes through your link.",
+  },
+  {
+    icon: Gift,
+    title: "Audience promo code",
+    desc: "Give your followers a free month on any CineSpace plan.",
+  },
+];
 
-export function PartnershipSection({ onShowToast }: PartnershipSectionProps) {
+export function PartnershipSection() {
+  const [open, setOpen] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const captchaRef = useRef<TurnstileHandle>(null);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
+  const [platform, setPlatform] = useState("");
+  const [socialHandle, setSocialHandle] = useState("");
+  const [portfolioUrl, setPortfolioUrl] = useState("");
+  const [otherLinks, setOtherLinks] = useState("");
+  const [whyPartner, setWhyPartner] = useState("");
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmitted(true);
-    if (onShowToast) {
-      onShowToast("Partnership application submitted successfully!");
+
+    const [{ safeValidate }, { submitPartnershipSchema }] = await Promise.all([
+      import("@/lib/validations/common"),
+      import("@/lib/validations/inquiries"),
+    ]);
+    const validated = safeValidate(submitPartnershipSchema, {
+      fullName,
+      email,
+      platform,
+      socialHandle,
+      portfolioUrl,
+      otherLinks: otherLinks || undefined,
+      whyPartner: whyPartner || undefined,
+    });
+
+    if (!validated.success) {
+      toast.error(validated.error);
+      return;
+    }
+
+    try {
+      setIsSubmitting(true);
+      const res = await submitPartnershipAction(validated.data, captchaToken);
+      captchaRef.current?.reset();
+
+      if (!res.success) {
+        toast.error(res.error || "Failed to submit application.");
+        return;
+      }
+
+      setSubmitted(true);
+      toast.success("Partnership application submitted successfully!");
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Something went wrong.";
+      toast.error(message);
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   return (
-    <section id="partnership" className="py-20 text-center space-y-16">
-      {/* Top Badge */}
-      <div className="flex justify-center">
-        <div className="inline-flex items-center gap-2 rounded-full border border-[#f5551d]/40 bg-[#f5551d]/10 px-4 py-1.5 text-xs font-semibold uppercase tracking-wider text-[#ff7948]">
-          <Star className="size-3.5 fill-current" />
-          <span>THE CINESPACE PARTNERSHIP</span>
-        </div>
-      </div>
-
-      {/* Title & Description */}
-      <div className="space-y-4 max-w-3xl mx-auto">
-        <h2 className="text-4xl sm:text-6xl font-black text-white tracking-tight font-display">
-          PARTNER WITH US
-        </h2>
-        <p className="text-base sm:text-lg text-[#aeaeb4] leading-relaxed">
-          Help your audience deliver like a studio. Partner with CineSpace to give your community a premium client-delivery workflow — and earn for your influence.
-        </p>
-      </div>
-
-      {/* 4 Cards Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 text-left">
-        {[
-          {
-            icon: Film,
-            title: "CREATOR ACCESS",
-            description: (
-              <>
-                Get the <strong>Pro plan (500 GB)</strong> free for 12 months. Build your own client galleries, add your own branding, and use it across your workflow and tutorials.
-              </>
-            ),
-          },
-          {
-            icon: Share2,
-            title: "SHARE THE WORKFLOW",
-            description: (
-              <>
-                Feature CineSpace in your videos, editing tutorials, or behind-the-scenes — and earn a <strong>commission</strong> for every creator you bring in.
-              </>
-            ),
-          },
-          {
-            icon: ArrowRight,
-            title: "GROW TOGETHER",
-            description: (
-              <>
-                Keep inspiring your community and driving sign-ups, and your Studio plan <strong>auto-renews free</strong>, indefinitely.
-              </>
-            ),
-          },
-          {
-            icon: Star,
-            title: "THE COMMUNITY GIFT",
-            description: (
-              <>
-                Give your followers an exclusive discount — a <strong>free month of any plan</strong> with your own promo code.
-              </>
-            ),
-          },
-        ].map((item, idx) => {
-          const IconComponent = item.icon;
-          return (
-            <div
-              key={idx}
-              className="card rounded-2xl border border-white/10 bg-[#121217] p-6 shadow-xl space-y-4 hover:border-white/20 transition-all"
-            >
-              <div className="flex size-11 items-center justify-center rounded-xl bg-[#2a1b18] text-[#f5551d] border border-[#f5551d]/20">
-                <IconComponent className="size-5" />
+    <section id="partnership">
+      <ScrollReveal>
+        <div className="liquid-glass rounded-[24px] p-6 sm:p-10">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+            <div className="lg:col-span-5 space-y-4 text-left">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/35 bg-primary/12 px-3 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-primary">
+                <Star className="size-3 fill-current" />
+                Partner Program
+              </span>
+              <TypographyH2
+                color="white"
+                className="text-2xl sm:text-4xl font-extrabold tracking-[-0.03em] leading-[1.08]"
+              >
+                Share your delivery workflow with your audience.
+              </TypographyH2>
+              <TypographyP color="muted" className="text-sm text-slate-300/80 leading-relaxed">
+                For filmmaking educators and creators on YouTube, Instagram, and TikTok. Get 70mm free for 12 months and earn commissions on referrals.
+              </TypographyP>
+              <div className="pt-1">
+                <Button
+                  type="button"
+                  onClick={() => setOpen(true)}
+                  className="rounded-full bg-white text-[#0B0D12] hover:bg-slate-200 px-6 py-3 h-auto text-xs font-semibold tracking-tight cursor-pointer"
+                >
+                  Apply as a partner
+                  <ArrowRight className="ml-2 size-3.5" />
+                </Button>
               </div>
-              <h3 className="text-sm font-bold text-white tracking-wider font-display uppercase">
-                {item.title}
-              </h3>
-              <p className="text-xs text-[#aeaeb4] leading-relaxed">
-                {item.description}
+            </div>
+
+            <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-3.5 text-left">
+              {PERKS.map((perk) => {
+                const Icon = perk.icon;
+                return (
+                  <div
+                    key={perk.title}
+                    className="rounded-xl border border-white/[0.08] bg-[#0B0D12]/65 p-4 space-y-2.5"
+                  >
+                    <div className="flex size-8 items-center justify-center rounded-lg bg-primary/12 border border-primary/25 text-primary">
+                      <Icon className="size-4" />
+                    </div>
+                    <TypographyH3 color="white" className="text-sm font-semibold">
+                      {perk.title}
+                    </TypographyH3>
+                    <p className="text-xs text-slate-400 leading-relaxed">{perk.desc}</p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </ScrollReveal>
+
+      {/* Solid high-contrast application modal for crisp form readability */}
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent
+          size="2xl"
+          className="bg-[#11141C] border border-white/[0.12] text-white p-6 sm:p-8 max-h-[90dvh] overflow-y-auto"
+        >
+          <DialogHeader className="text-left">
+            <DialogTitle className="text-xl font-bold text-white font-display">
+              Partner Program Application
+            </DialogTitle>
+            <DialogDescription className="text-slate-400 text-xs sm:text-sm">
+              12 months of free 70mm access, referral commissions, and a free-month promo code for your audience.
+            </DialogDescription>
+          </DialogHeader>
+
+          {submitted ? (
+            <div className="rounded-xl bg-[#86b98f]/12 border border-[#86b98f]/35 p-6 text-center space-y-2 my-4">
+              <h4 className="text-base font-bold text-[#86b98f]">
+                Application Received
+              </h4>
+              <p className="text-sm text-slate-200">
+                Thank you for applying. Our team will review your channels and get back to you within 24–48 hours.
               </p>
             </div>
-          );
-        })}
-      </div>
+          ) : (
+            <form onSubmit={handleSubmit} className="space-y-4 text-xs text-slate-300 mt-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="block font-mono uppercase tracking-wider text-slate-300 text-[11px]">
+                    Full Name *
+                  </label>
+                  <input
+                    required
+                    type="text"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="Your name"
+                    className="w-full rounded-xl border border-white/[0.12] bg-[#0B0D12] px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-primary focus:outline-none transition-colors"
+                  />
+                </div>
 
-      {/* Application Form Box */}
-      <div className="card max-w-2xl mx-auto rounded-[28px] border border-white/10 bg-[#121217] p-8 sm:p-12 shadow-2xl text-left space-y-6">
-        <h3 className="text-xl sm:text-2xl font-extrabold text-white tracking-wide uppercase font-display">
-          APPLICATION FORM
-        </h3>
-
-        {submitted ? (
-          <div className="rounded-xl bg-[#86b98f]/10 border border-[#86b98f]/30 p-6 text-center space-y-2">
-            <h4 className="text-lg font-bold text-[#86b98f]">Application Received!</h4>
-            <p className="text-sm text-zinc-300">
-              Thank you for applying to the CineSpace Partner Program. Our team will review your application and reach out within 24-48 hours.
-            </p>
-          </div>
-        ) : (
-          <form onSubmit={handleSubmit} className="space-y-5 text-xs text-[#aeaeb4]">
-            {/* Full Name */}
-            <div className="space-y-2">
-              <label className="block font-bold uppercase tracking-wider text-white text-[11px]">
-                FULL NAME *
-              </label>
-              <input
-                required
-                type="text"
-                placeholder="Your name"
-                className="w-full rounded-xl border border-white/10 bg-[#1a1a22] px-4 py-3 text-sm text-white placeholder-zinc-500 focus:border-[#f5551d] focus:outline-none transition-colors"
-              />
-            </div>
-
-            {/* Email Address */}
-            <div className="space-y-2">
-              <label className="block font-bold uppercase tracking-wider text-white text-[11px]">
-                EMAIL ADDRESS *
-              </label>
-              <input
-                required
-                type="email"
-                placeholder="you@email.com"
-                className="w-full rounded-xl border border-white/10 bg-[#1a1a22] px-4 py-3 text-sm text-white placeholder-zinc-500 focus:border-[#f5551d] focus:outline-none transition-colors"
-              />
-            </div>
-
-            {/* Platform & Social Handle Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <label className="block font-bold uppercase tracking-wider text-white text-[11px]">
-                  PRIMARY PLATFORM *
-                </label>
-                <select
-                  required
-                  className="w-full rounded-xl border border-white/10 bg-[#1a1a22] px-4 py-3 text-sm text-white focus:border-[#f5551d] focus:outline-none transition-colors"
-                >
-                  <option value="">Select platform</option>
-                  <option value="youtube">YouTube</option>
-                  <option value="instagram">Instagram</option>
-                  <option value="tiktok">TikTok</option>
-                  <option value="other">Other</option>
-                </select>
+                <div className="space-y-1.5">
+                  <label className="block font-mono uppercase tracking-wider text-slate-300 text-[11px]">
+                    Email Address *
+                  </label>
+                  <input
+                    required
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@email.com"
+                    className="w-full rounded-xl border border-white/[0.12] bg-[#0B0D12] px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-primary focus:outline-none transition-colors"
+                  />
+                </div>
               </div>
 
-              <div className="space-y-2">
-                <label className="block font-bold uppercase tracking-wider text-white text-[11px]">
-                  SOCIAL HANDLE *
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="block font-mono uppercase tracking-wider text-slate-300 text-[11px]">
+                    Primary Platform *
+                  </label>
+                  <select
+                    required
+                    value={platform}
+                    onChange={(e) => setPlatform(e.target.value)}
+                    className="w-full rounded-xl border border-white/[0.12] bg-[#0B0D12] px-3.5 py-2.5 text-sm text-white focus:border-primary focus:outline-none transition-colors"
+                  >
+                    <option value="">Select platform</option>
+                    <option value="youtube">YouTube</option>
+                    <option value="instagram">Instagram</option>
+                    <option value="tiktok">TikTok</option>
+                    <option value="other">Other</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block font-mono uppercase tracking-wider text-slate-300 text-[11px]">
+                    Social Handle *
+                  </label>
+                  <input
+                    required
+                    type="text"
+                    value={socialHandle}
+                    onChange={(e) => setSocialHandle(e.target.value)}
+                    placeholder="@yourhandle"
+                    className="w-full rounded-xl border border-white/[0.12] bg-[#0B0D12] px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-primary focus:outline-none transition-colors"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="block font-mono uppercase tracking-wider text-slate-300 text-[11px]">
+                    Portfolio / Work Examples *
+                  </label>
+                  <input
+                    required
+                    type="text"
+                    value={portfolioUrl}
+                    onChange={(e) => setPortfolioUrl(e.target.value)}
+                    placeholder="https://..."
+                    className="w-full rounded-xl border border-white/[0.12] bg-[#0B0D12] px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-primary focus:outline-none transition-colors"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block font-mono uppercase tracking-wider text-slate-300 text-[11px]">
+                    Other Relevant Links
+                  </label>
+                  <input
+                    type="text"
+                    value={otherLinks}
+                    onChange={(e) => setOtherLinks(e.target.value)}
+                    placeholder="Optional"
+                    className="w-full rounded-xl border border-white/[0.12] bg-[#0B0D12] px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-primary focus:outline-none transition-colors"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block font-mono uppercase tracking-wider text-slate-300 text-[11px]">
+                  Why do you want to partner with us?
                 </label>
-                <input
-                  required
-                  type="text"
-                  placeholder="@yourhandle"
-                  className="w-full rounded-xl border border-white/10 bg-[#1a1a22] px-4 py-3 text-sm text-white placeholder-zinc-500 focus:border-[#f5551d] focus:outline-none transition-colors"
+                <textarea
+                  rows={3}
+                  value={whyPartner}
+                  onChange={(e) => setWhyPartner(e.target.value)}
+                  placeholder="Tell us about your audience..."
+                  className="w-full rounded-xl border border-white/[0.12] bg-[#0B0D12] px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-primary focus:outline-none transition-colors resize-none"
                 />
               </div>
-            </div>
 
-            {/* Portfolio / Work Examples */}
-            <div className="space-y-2">
-              <label className="block font-bold uppercase tracking-wider text-white text-[11px]">
-                PORTFOLIO / WORK EXAMPLES *
-              </label>
-              <input
-                required
-                type="text"
-                placeholder="Link to your work"
-                className="w-full rounded-xl border border-white/10 bg-[#1a1a22] px-4 py-3 text-sm text-white placeholder-zinc-500 focus:border-[#f5551d] focus:outline-none transition-colors"
-              />
-            </div>
+              <div className="flex items-start gap-2.5 pt-1">
+                <input
+                  required
+                  type="checkbox"
+                  id="partner-agree"
+                  className="mt-0.5 size-4 accent-primary rounded border-white/10"
+                />
+                <label
+                  htmlFor="partner-agree"
+                  className="text-[11px] leading-relaxed text-slate-400"
+                >
+                  I understand the partnership includes 12 months of 70mm access, with a review near the end of the term based on content engagement and referrals.
+                </label>
+              </div>
 
-            {/* Other Links */}
-            <div className="space-y-2">
-              <label className="block font-bold uppercase tracking-wider text-white text-[11px]">
-                OTHER RELEVANT LINKS
-              </label>
-              <input
-                type="text"
-                placeholder="Anything else"
-                className="w-full rounded-xl border border-white/10 bg-[#1a1a22] px-4 py-3 text-sm text-white placeholder-zinc-500 focus:border-[#f5551d] focus:outline-none transition-colors"
-              />
-            </div>
-
-            {/* Why Partner */}
-            <div className="space-y-2">
-              <label className="block font-bold uppercase tracking-wider text-white text-[11px]">
-                WHY DO YOU WANT TO PARTNER WITH US?
-              </label>
-              <textarea
-                rows={3}
-                placeholder="Tell us about your audience..."
-                className="w-full rounded-xl border border-white/10 bg-[#1a1a22] px-4 py-3 text-sm text-white placeholder-zinc-500 focus:border-[#f5551d] focus:outline-none transition-colors resize-none"
-              />
-            </div>
-
-            {/* Checkbox Agreement */}
-            <div className="flex items-start gap-3 pt-1">
-              <input
-                required
-                type="checkbox"
-                id="partner-agree"
-                className="mt-0.5 size-4 accent-[#f5551d] rounded border-white/10"
-              />
-              <label htmlFor="partner-agree" className="text-[11px] leading-relaxed text-[#aeaeb4]">
-                I understand the partnership includes 12 months of Studio access, with a review near the end of the term based on content engagement and referrals.
-              </label>
-            </div>
-
-            {/* Submit Button */}
-            <div className="pt-2">
-              <button
-                type="submit"
-                className="w-full rounded-full bg-gradient-to-r from-[#ce3a09] to-[#df4510] py-4 text-sm font-bold uppercase tracking-wider text-white shadow-xl shadow-[#f5551d]/30 hover:scale-[1.01] active:scale-[0.99] transition-all cursor-pointer"
-              >
-                SUBMIT APPLICATION
-              </button>
-            </div>
-          </form>
-        )}
-      </div>
+              <div className="pt-2 space-y-3">
+                <TurnstileWidget
+                  ref={captchaRef}
+                  action="partnership"
+                  onToken={setCaptchaToken}
+                />
+                <Button
+                  type="submit"
+                  disabled={isSubmitting || (isCaptchaEnabled() && !captchaToken)}
+                  className="w-full rounded-full bg-white text-[#0B0D12] hover:bg-slate-200 py-3.5 text-xs font-semibold tracking-tight cursor-pointer h-auto flex items-center justify-center gap-2 disabled:opacity-50"
+                >
+                  {isSubmitting ? <Loader2 className="size-4 animate-spin" /> : null}
+                  {isSubmitting ? "Submitting application..." : "Submit application"}
+                </Button>
+              </div>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }

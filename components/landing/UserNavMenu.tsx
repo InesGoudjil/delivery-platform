@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useTransition } from "react";
+import React, { useEffect, useState, useTransition } from "react";
+import { lastWorkspaceSlug } from "@/lib/workspaces/home-workspace";
 import Link from "next/link";
 import {
   LayoutDashboard,
@@ -29,6 +30,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Badge } from "@/components/ui/badge";
 import { signOutAction } from "@/app/actions/auth";
+import { InstallPwaMenuItem } from "@/components/pwa/install-pwa-button";
 
 export interface UserNavMenuProps {
   user: {
@@ -64,7 +66,10 @@ export function UserNavMenu({ user, workspace }: UserNavMenuProps) {
     .substring(0, 2)
     .toUpperCase() || "CR";
 
-  const workspaceSlug = workspace?.slug || "dashboard";
+  // The last workspace opened here (an invited editor's own one is empty), once in the browser.
+  const [lastSlug, setLastSlug] = useState<string | null>(null);
+  useEffect(() => setLastSlug(lastWorkspaceSlug(document.cookie)), []);
+  const workspaceSlug = lastSlug || workspace?.slug || "dashboard";
   const workspaceDashboardUrl = `/${workspaceSlug}`;
   const deliveriesUrl = `/${workspaceSlug}/deliveries`;
   const portfolioUrl = `/${workspaceSlug}/portfolio`;
@@ -86,7 +91,7 @@ export function UserNavMenu({ user, workspace }: UserNavMenuProps) {
                 alt={fullName}
               />
             )}
-            <AvatarFallback className="bg-gradient-to-br from-[#f5551d] to-[#ff8a45] text-black font-bold text-xs">
+            <AvatarFallback className="bg-gradient-to-br from-primary to-primary/70 text-primary-foreground font-bold text-xs">
               {initials}
             </AvatarFallback>
             <AvatarBadge className="bg-[#86b98f] ring-2 ring-[#0a0a0b]" />
@@ -96,7 +101,7 @@ export function UserNavMenu({ user, workspace }: UserNavMenuProps) {
             <span className="text-xs font-bold text-[#f6f3ec] group-hover:text-white transition-colors leading-tight">
               {workspace?.brandName || fullName}
             </span>
-            <span className="text-[10px] text-[#9a9a9f] font-mono leading-tight truncate max-w-[120px]">
+            <span className="text-[10px] text-[#9a9a9f]  leading-tight truncate max-w-[120px]">
               {user.email}
             </span>
           </div>
@@ -117,7 +122,7 @@ export function UserNavMenu({ user, workspace }: UserNavMenuProps) {
             </span>
             <Badge
               variant="orange"
-              className="text-[10px] py-0 px-1.5 font-semibold font-mono uppercase"
+              className="text-[10px] py-0 px-1.5 font-semibold  uppercase"
             >
               PRO
             </Badge>
@@ -126,7 +131,7 @@ export function UserNavMenu({ user, workspace }: UserNavMenuProps) {
           {workspace && (
             <div className="mt-1.5 pt-1.5 border-t border-white/10 flex items-center justify-between text-[11px]">
               <span className="text-[#5e5e64]">Workspace:</span>
-              <span className="font-semibold text-[#f5551d] font-mono">
+              <span className="font-semibold text-primary ">
                 {workspace.brandName}
               </span>
             </div>
@@ -142,7 +147,7 @@ export function UserNavMenu({ user, workspace }: UserNavMenuProps) {
               href={workspaceDashboardUrl}
               className="flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium text-[#f6f3ec] hover:bg-white/10 hover:text-white cursor-pointer transition-colors"
             >
-              <LayoutDashboard className="size-4 text-[#f5551d]" />
+              <LayoutDashboard className="size-4 text-primary" />
               <span>Workspace Dashboard</span>
             </Link>
           </DropdownMenuItem>
@@ -162,7 +167,7 @@ export function UserNavMenu({ user, workspace }: UserNavMenuProps) {
               href={portfolioUrl}
               className="flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium text-[#f6f3ec] hover:bg-white/10 hover:text-white cursor-pointer transition-colors"
             >
-              <Globe className="size-4 text-[#ff8a45]" />
+              <Globe className="size-4 text-primary" />
               <span>Public Video Portfolio</span>
             </Link>
           </DropdownMenuItem>
@@ -176,6 +181,13 @@ export function UserNavMenu({ user, workspace }: UserNavMenuProps) {
               <span>Branding & Settings</span>
             </Link>
           </DropdownMenuItem>
+        </DropdownMenuGroup>
+
+        <DropdownMenuSeparator className="bg-white/10 my-1" />
+
+        {/* PWA Install */}
+        <DropdownMenuGroup className="space-y-0.5">
+          <InstallPwaMenuItem className="flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium text-[#f6f3ec] hover:bg-white/10 hover:text-white cursor-pointer transition-colors" />
         </DropdownMenuGroup>
 
         <DropdownMenuSeparator className="bg-white/10 my-1" />

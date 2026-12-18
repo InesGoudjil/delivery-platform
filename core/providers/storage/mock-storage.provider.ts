@@ -68,7 +68,28 @@ export class MockStorageProvider implements IStorageProvider {
     this.mockAssets.delete(providerUid);
   }
 
+  async getSecureDownloadUrl(
+    providerUid: string,
+    filename: string
+  ): Promise<string> {
+    return `/api/media/${providerUid}?download=true&filename=${encodeURIComponent(filename)}`;
+  }
+
+  async copyFromUrl(
+    sourceUrl: string,
+    metadata?: {
+      name?: string;
+      creator?: string;
+      allowedOrigins?: string[];
+      meta?: Record<string, string>;
+    }
+  ): Promise<{ uid: string; status?: string }> {
+    const uid = `mock_stream_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+    return { uid, status: "ready" };
+  }
+
+  /** Nothing can sign a webhook for the mock provider, so none is ever accepted. */
   verifyWebhookSignature(): boolean {
-    return true;
+    return false;
   }
 }

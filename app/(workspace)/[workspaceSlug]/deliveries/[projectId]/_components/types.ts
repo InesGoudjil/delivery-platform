@@ -2,6 +2,7 @@ export interface AssetVersionItem {
   id: string;
   versionNumber: number;
   rawFileUrl: string;
+  downloadUrl?: string | null;
   hlsManifestUrl?: string | null;
   thumbnailUrl?: string | null;
   durationSeconds?: number | null;
@@ -11,13 +12,29 @@ export interface AssetVersionItem {
   createdAt: string;
 }
 
-export interface FeedbackItem {
+export interface FeedbackReplyItem {
+  /** Written by the client, and new to this member when the page loaded. */
+  isNew?: boolean;
   id: string;
+  feedbackId: string;
+  authorName: string;
+  commentText: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface FeedbackItem {
+  /** Written by the client, and new to this member when the page loaded. */
+  isNew?: boolean;
+  id: string;
+  assetVersionId?: string;
   authorName: string;
   commentText: string;
   timestampSeconds?: number | null;
   createdAt: string;
+  updatedAt?: string;
   isResolved?: boolean;
+  replies?: FeedbackReplyItem[];
 }
 
 export interface GalleryItem {
@@ -33,8 +50,12 @@ export interface GalleryItem {
   src: string;
   status: "approved" | "review";
   rawUrl?: string;
+  downloadUrl?: string;
+  fileSizeBytes?: number;
   hlsUrl?: string | null;
   videoUrl?: string;
+  feedback?: FeedbackItem[];
+  createdAt?: string;
 }
 
 export interface AppearanceSettings {
@@ -70,9 +91,17 @@ export interface DeliveryDetailClientProps {
     description?: string | null;
     status: string;
     shareToken: string;
+    /** The primary link's short code, when short links are on: what sharing sends. */
+    shortCode?: string | null;
     isDownloadAllowed: boolean;
+    isCommentAllowed?: boolean;
+    notifyOnDownload?: boolean;
     passcodeProtected: boolean;
     clientName: string;
+    clientEmail?: string | null;
+    clientPhone?: string | null;
+    expiresAt?: string | null;
+    appearance?: AppearanceSettings | null;
     createdAt: string;
     updatedAt: string;
   };
@@ -84,6 +113,20 @@ export interface DeliveryDetailClientProps {
     isApproved?: boolean;
     versions: AssetVersionItem[];
     activeVersion?: AssetVersionItem | null;
+    feedback?: FeedbackItem[];
+    createdAt?: string;
   }>;
+  initialTotalAssetsCount?: number;
+  initialApprovedCount?: number;
+  initialHasMore?: boolean;
   initialFeedback: FeedbackItem[];
+  /** Opened with ?notes=open: the note to show, or null when none is open any more. */
+  openNote?: { assetId: string; noteId: string } | null;
+  features?: Record<string, any>;
+  /** CineSpace's WhatsApp sender is set up, so review links can go out on WhatsApp. */
+  whatsappAvailable?: boolean;
+  /** The viewer is an admin or owner, so they may change the client link's settings. */
+  canManageLinks?: boolean;
+  /** The share_links migration is applied: the delivery can have several links (Links dialog). */
+  linksEnabled?: boolean;
 }

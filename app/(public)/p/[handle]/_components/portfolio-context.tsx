@@ -2,11 +2,13 @@
 
 import React, { createContext, useContext, useState, ReactNode } from "react";
 import { PortfolioAsset, PortfolioProject, FilmmakerProfile, PublicFeaturedItem } from "@/lib/portfolio-data";
+import { PortfolioAppearance } from "@/core/entities/portfolio";
 
 interface PortfolioContextType {
   profile: FilmmakerProfile;
   projects: PortfolioProject[];
   assets: PortfolioAsset[];
+  appearance?: PortfolioAppearance;
   primaryFeatured: PublicFeaturedItem | null;
   activeStill: PortfolioAsset | null;
   setActiveStill: (still: PortfolioAsset | null) => void;
@@ -27,6 +29,7 @@ interface PortfolioProviderProps {
   profile: FilmmakerProfile;
   projects: PortfolioProject[];
   assets: PortfolioAsset[];
+  appearance?: PortfolioAppearance;
   primaryFeatured?: PublicFeaturedItem | null;
 }
 
@@ -35,6 +38,7 @@ export function PortfolioProvider({
   profile,
   projects,
   assets,
+  appearance,
   primaryFeatured = null,
 }: PortfolioProviderProps) {
   const [activeStill, setActiveStill] = useState<PortfolioAsset | null>(null);
@@ -47,8 +51,14 @@ export function PortfolioProvider({
       customText ||
         `Hi ${profile.name}! I saw your portfolio on CineSpace (@${profile.handle}) and would like to discuss booking a project.`
     );
-    const cleanNumber = profile.whatsappNumber.replace(/[^0-9+]/g, "");
-    window.open(`https://wa.me/${cleanNumber}?text=${msg}`, "_blank");
+    // wa.me takes digits only. With no number set, WhatsApp would only offer a contact picker,
+    // so the inquiry form opens instead.
+    const cleanNumber = (profile.whatsappNumber || "").replace(/\D/g, "");
+    if (!cleanNumber) {
+      setIsContactOpen(true);
+      return;
+    }
+    window.open(`https://wa.me/${cleanNumber}?text=${msg}`, "_blank", "noopener,noreferrer");
   };
 
   const openPrimaryFeatured = () => {
@@ -87,6 +97,7 @@ export function PortfolioProvider({
         profile,
         projects,
         assets,
+        appearance,
         primaryFeatured,
         activeStill,
         setActiveStill,

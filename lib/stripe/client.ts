@@ -1,5 +1,8 @@
 import Stripe from 'stripe';
 import { env } from '@/lib/env';
+import { createScopedLogger } from '@/lib/logger';
+
+const log = createScopedLogger({ module: 'stripe/client' });
 
 /**
  * Returns an initialized Stripe client instance or null if secret key is missing.
@@ -32,7 +35,7 @@ export async function createStripeProductAndPrice(
   const stripe = getStripeClient();
 
   if (!stripe) {
-    console.warn('[Stripe] Secret key unconfigured or placeholder. Generating fallback mock Stripe IDs.');
+    log.warn('Secret key unconfigured or placeholder. Generating fallback mock Stripe IDs.');
     const mockId = `price_mock_${Date.now()}`;
     return { stripeProductId: `prod_mock_${Date.now()}`, stripePriceId: mockId };
   }
@@ -59,8 +62,65 @@ export async function createStripeProductAndPrice(
       stripePriceId: price.id,
     };
   } catch (err: any) {
-    console.error('[Stripe] Failed to create product/price:', err);
+    log.error({ err, name }, 'Failed to create product/price in Stripe');
     throw new Error(`Stripe Error: ${err.message}`);
+  }
+}
+
+/**
+ * A new price for a plan whose price changed. Stripe prices can't be edited, so this adds a price
+ * to the old price's product and deactivates the old price. Subscribers on the old price keep
+ * paying it (Stripe still bills archived prices); new checkouts use the new one.
+ */
+export async function replaceStripePrice(
+  oldStripePriceId: string,
+  priceCents: number,
+  currency: string = 'USD',
+  billingInterval: 'month' | 'year' = 'month'
+): Promise<string> {
+  const stripe = getStripeClient();
+  if (!stripe || oldStripePriceId.startsWith('price_mock_')) {
+    log.warn('Secret key unconfigured or mock price. Generating a fallback mock Stripe price ID.');
+    return `price_mock_${Date.now()}`;
+  }
+
+  try {
+    const oldPrice = await stripe.prices.retrieve(oldStripePriceId);
+    const productId = typeof oldPrice.product === 'string' ? oldPrice.product : oldPrice.product.id;
+
+    const price = await stripe.prices.create({
+      product: productId,
+      unit_amount: Math.max(0, priceCents),
+      currency: currency.toLowerCase(),
+      recurring: { interval: billingInterval },
+    });
+    await stripe.prices.update(oldStripePriceId, { active: false });
+    return price.id;
+  } catch (err: any) {
+    log.error({ err, oldStripePriceId }, 'Failed to replace price in Stripe');
+    throw new Error(`Stripe Error: ${err.message}`);
+  }
+}
+
+/**
+ * Names a price's Stripe product, which checkout and invoices show. Never throws: a plan is saved
+ * before this runs. False when Stripe couldn't be updated; saving the plan again retries.
+ */
+export async function renameStripeProduct(stripePriceId: string, name: string): Promise<boolean> {
+  const stripe = getStripeClient();
+  if (!stripe || stripePriceId.startsWith('price_mock_')) return true;
+
+  try {
+    const price = await stripe.prices.retrieve(stripePriceId, { expand: ['product'] });
+    const product = price.product;
+    if (typeof product === 'string' || !('name' in product)) return false;
+    if (product.name !== name) {
+      await stripe.products.update(product.id, { name, description: `CineSpace ${name} Subscription Tier` });
+    }
+    return true;
+  } catch (err: any) {
+    log.warn({ err, stripePriceId, name }, 'Failed to rename product in Stripe');
+    return false;
   }
 }
 
@@ -84,6 +144,6 @@ export async function archiveStripeProductAndPrice(stripePriceId?: string | null
       await stripe.products.update(price.product, { active: false });
     }
   } catch (err: any) {
-    console.warn('[Stripe] Failed to archive product/price:', err.message);
+    log.warn({ err, stripePriceId }, 'Failed to archive product/price in Stripe');
   }
 }

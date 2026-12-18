@@ -7,6 +7,8 @@ export interface WorkspaceMember {
   userId: string;
   role: WorkspaceRole;
   joinedAt: string;
+  /** The plan has no seat for them: they can look, not change. */
+  readOnlyAt?: string | null;
 }
 
 export interface WorkspaceInvitation {
@@ -20,6 +22,11 @@ export interface WorkspaceInvitation {
   expiresAt: string;
   createdAt: string;
   updatedAt: string;
+}
+
+/** An invitation just created or sent again, and whether its email went out. */
+export interface SentInvitation extends WorkspaceInvitation {
+  emailSent: boolean;
 }
 
 export interface EnrichedWorkspaceMember extends WorkspaceMember {

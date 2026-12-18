@@ -4,6 +4,9 @@ import { Asset, AssetVersion } from "@/core/entities/asset";
 import { IPortfolioRepository, CreatePortfolioDTO } from "@/core/repositories/portfolio.repository";
 import { IProjectRepository } from "@/core/repositories/i-project-repository";
 import { IAssetRepository, IAssetVersionRepository } from "@/core/repositories/i-asset-repository";
+import { createScopedLogger } from "@/lib/logger";
+
+const log = createScopedLogger({ service: "PortfolioService" });
 
 export interface PublicPortfolioItem {
   id: string;
@@ -51,18 +54,18 @@ export class PortfolioService {
         socialLinks: {},
       });
     } catch (err: any) {
-      console.warn("Portfolio getOrCreate notice:", err.message);
+      log.warn({ err, workspaceId, slug }, "Portfolio getOrCreate fallback notice");
       return {
         id: `port_${workspaceId}`,
         workspaceId,
         slug,
         title,
-        bio: "Filmmaker & creative director based in the Gulf.",
+        bio: null,
         coverAssetUrl: null,
         socialLinks: {},
         isPublished: true,
         whatsappNumber: null,
-        stats: { projects: "80+", years: "6", location: "UAE" },
+        stats: { projects: "0", years: "—", location: "—" },
         layoutTemplate: "grid",
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
@@ -78,9 +81,8 @@ export class PortfolioService {
     const showcaseProjects = await this.projectRepo.listByPortfolioId(portfolio.id);
     const publishedProjects = showcaseProjects.filter((p) => p.isPublished);
 
-    // 2. Fetch standalone films and stills for this workspace
-    const workspaceAssets = await this.assetRepo.listByWorkspaceId(portfolio.workspaceId);
-    const standaloneAssets = workspaceAssets.filter((a) => !a.isArchived && a.deliveryId === null);
+    // 2. Standalone films and stills: only files explicitly marked as portfolio pieces
+    const standaloneAssets = await this.assetRepo.listPortfolioAssets(portfolio.workspaceId);
 
     const films = standaloneAssets.filter((a) => a.category === "film");
     const stills = standaloneAssets.filter((a) => a.category === "still" || a.type === "photo_gallery");

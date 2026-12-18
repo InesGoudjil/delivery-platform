@@ -1,301 +1,448 @@
 "use client";
 
 import React, { useState } from "react";
-import { Check, Minus } from "lucide-react";
+import { Check, Info, Minus, Loader2, Vault, ChevronDown } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  motion,
+  AnimatePresence,
+  ScrollReveal,
+  CINEMATIC_EASE,
+} from "@/components/ui/motion";
+import {
+  SEED_PLANS,
+  groupPlanTiers,
+  planForInterval,
+  yearlySavingsLabel,
+  yearlySavingsPercent,
+  type BillingInterval,
+} from "@/core/entities/plan";
+import { formatUsd, monthlyPriceCents as monthlyCents } from "@/lib/billing/price";
+import {
+  POPULAR_TIER,
+  planBullets,
+  planMatrix,
+  planTagline,
+  type HintIcon,
+} from "@/lib/billing/plan-copy";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
+  TypographyH2,
+  TypographyH3,
+  TypographyKicker,
+  TypographyLead,
+} from "@/components/ui/typography";
 
-interface PricingSectionProps {
-  onSelectPlan?: (planName: string) => void;
+export interface PricingPlanItem {
+  id?: string;
+  name: string;
+  slug: string;
+  priceCents: number;
+  currency?: string;
+  billingInterval?: string;
+  stripePriceId?: string | null;
+  features?: Record<string, any>;
 }
 
-export function PricingSection({ onSelectPlan }: PricingSectionProps) {
-  const [billing, setBilling] = useState<"yearly" | "monthly">("yearly");
+/** The plans to show: the live ones, or the seed plans when the database returned none. */
+export function resolvePricingPlans(plans?: PricingPlanItem[]): PricingPlanItem[] {
+  const source =
+    plans && plans.length > 0
+      ? plans
+      : Object.values(SEED_PLANS).filter((p) => p.slug !== "enterprise");
 
-  const handleSelect = (plan: string) => {
-    if (onSelectPlan) {
-      onSelectPlan(plan);
-    }
-  };
+  return source.map((p: any) => ({
+    id: p.id || p.slug,
+    name: p.name || p.slug.toUpperCase(),
+    slug: p.slug,
+    priceCents: p.priceCents ?? (p.price_cents || 0),
+    currency: p.currency || "USD",
+    billingInterval: p.billingInterval || "month",
+    stripePriceId: p.stripePriceId || p.stripe_price_id,
+    features: p.features || {},
+  }));
+}
 
-  const PLANS = [
-    {
-      name: "STARTER",
-      price: "FREE",
-      priceSub: "",
-      popular: false,
-      buttonText: "CHOOSE STARTER",
-      buttonStyle: "bg-white text-black hover:bg-zinc-200",
-      features: [
-        "Full portfolio page",
-        "2 GB video storage",
-        "1 client delivery link",
-        "Review, comments & approvals",
-      ],
-    },
-    {
-      name: "BASIC",
-      price: billing === "yearly" ? "$9" : "$12",
-      period: "/MO",
-      priceSub: billing === "yearly" ? "billed yearly · save 25%" : "billed monthly",
-      popular: false,
-      buttonText: "CHOOSE BASIC",
-      buttonStyle: "bg-white text-black hover:bg-zinc-200",
-      features: [
-        "Full portfolio page",
-        "100 GB video storage",
-        "20 client delivery links",
-        "Review, comments & approvals",
-        "WhatsApp delivery",
-        "English only",
-      ],
-    },
-    {
-      name: "PRO",
-      price: billing === "yearly" ? "$22" : "$29",
-      period: "/MO",
-      priceSub: billing === "yearly" ? "billed yearly · save 25%" : "billed monthly",
-      popular: true,
-      buttonText: "CHOOSE PRO",
-      buttonStyle: "bg-gradient-to-r from-[#ce3a09] to-[#df4510] text-white shadow-xl shadow-[#f5551d]/40 hover:scale-[1.02]",
-      features: [
-        "Everything in Basic, plus:",
-        "500 GB video storage",
-        "Unlimited client delivery links",
-        "Password-protected links",
-        "Watermark media",
-        "Arabic + English",
-        "Your logo & colours",
-        "File download notifications",
-        "Priority support",
-        "Access to THE SILO",
-      ],
-    },
-    {
-      name: "STUDIO",
-      price: billing === "yearly" ? "$52" : "$69",
-      period: "/MO",
-      priceSub: billing === "yearly" ? "billed yearly · save 25%" : "billed monthly",
-      popular: false,
-      buttonText: "CHOOSE STUDIO",
-      buttonStyle: "bg-white text-black hover:bg-zinc-200",
-      features: [
-        "Everything in Pro, plus:",
-        "2 TB video storage",
-        "5 team seats",
-        "White-label (remove CineSpace)",
-      ],
-    },
-  ];
+function Hint({
+  label,
+  text,
+  icon = "info",
+}: {
+  label: string;
+  text: string;
+  icon?: HintIcon;
+}) {
+  const Icon = icon === "vault" ? Vault : Info;
+  return (
+    <TooltipProvider>
+      <Tooltip>
+        <TooltipTrigger
+          aria-label={`${label}: ${text}`}
+          className="ml-1.5 inline-flex align-middle text-slate-500 hover:text-white transition-colors"
+        >
+          <Icon className="size-3.5" />
+        </TooltipTrigger>
+        <TooltipContent>{text}</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+}
 
-  const MATRIX_ROWS = [
-    { name: "Price", starter: "Free", basic: billing === "yearly" ? "$9/mo" : "$12/mo", pro: billing === "yearly" ? "$22/mo" : "$29/mo", studio: billing === "yearly" ? "$52/mo" : "$69/mo" },
-    { name: "Video storage", starter: "2 GB", basic: "100 GB", pro: "500 GB", studio: "2 TB" },
-    { name: "Client delivery links", starter: "1", basic: "20", pro: "Unlimited", studio: "Unlimited" },
-    { name: "Portfolio page", starter: "Full", basic: "Full", pro: "Full", studio: "Full" },
-    { name: "Review, comments & approvals", starter: true, basic: true, pro: true, studio: true },
-    { name: "WhatsApp delivery", starter: false, basic: true, pro: true, studio: true },
-    { name: "Languages", starter: "English", basic: "English", pro: "Arabic + English", studio: "Arabic + English" },
-    { name: "Password-protected links", starter: false, basic: false, pro: true, studio: true },
-    { name: "Watermark media", starter: false, basic: false, pro: true, studio: true },
-    { name: "Your logo & colours", starter: false, basic: false, pro: true, studio: true },
-    { name: "Download notifications", starter: false, basic: false, pro: true, studio: true },
-    { name: "Priority support", starter: false, basic: false, pro: true, studio: true },
-    { name: "The Silo (cold archive)", starter: false, basic: false, pro: true, studio: true },
-    { name: "Team seats", starter: "—", basic: "—", pro: "—", studio: "5" },
-    { name: "White-label", starter: false, basic: false, pro: false, studio: true },
+interface PricingSectionProps {
+  plans: PricingPlanItem[];
+  onSelectPlan?: (plan: PricingPlanItem) => void | Promise<void>;
+  loadingPlanSlug?: string | null;
+  /** Waitlist mode: prices stay, every button says "Join the waitlist". */
+  waitlistMode?: boolean;
+}
+
+export function PricingSection({
+  plans,
+  onSelectPlan,
+  loadingPlanSlug,
+  waitlistMode,
+}: PricingSectionProps) {
+  const tiers = groupPlanTiers(plans);
+  const sellsYearly = tiers.some((tier) => tier.yearly);
+  const savingsLabel = yearlySavingsLabel(tiers);
+  const [billing, setBilling] = useState<BillingInterval>("month");
+  const [showMatrix, setShowMatrix] = useState(false);
+  const interval: BillingInterval = sellsYearly ? billing : "month";
+
+  const matrixRows = [
+    {
+      name: "Price",
+      hint: undefined,
+      hintIcon: undefined as HintIcon | undefined,
+      values: tiers.map((tier) => {
+        const plan = planForInterval(tier, interval);
+        return plan.priceCents === 0 ? "Free" : `${formatUsd(monthlyCents(plan))}/mo`;
+      }) as (string | boolean)[],
+    },
+    ...planMatrix(tiers),
   ];
 
   return (
-    <section id="pricing" className="py-20 space-y-24 text-center">
-      {/* 1. Testimonial Quote Banner */}
-      <div className="max-w-4xl mx-auto space-y-4">
-        <h2 className="text-2xl sm:text-4xl font-extrabold text-white leading-tight uppercase font-display">
-          "CINESPACE REPLACED THREE TOOLS. MY CLIENTS APPROVE FASTER, AND EVERY PAGE LOOKS LIKE IT CAME FROM A REAL STUDIO."
-        </h2>
-        <p className="text-sm text-[#aeaeb4] font-medium">— A filmmaker in Dubai</p>
-      </div>
+    <section id="pricing" className="relative space-y-10">
+      {/* Subtle warm light wash behind the highlighted 35mm smoked-glass card */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute top-32 left-1/2 -z-10 h-96 w-[44rem] -translate-x-1/2 rounded-full bg-[radial-gradient(ellipse_at_center,rgba(245,85,29,0.12)_0%,transparent_70%)] blur-3xl"
+      />
 
-      {/* 2. Pricing Header */}
-      <div className="space-y-4 max-w-2xl mx-auto">
-        <span className="text-xs font-semibold uppercase tracking-widest text-[#f5551d]">
-          PRICES THAT SUIT EVERY FILMMAKER
-        </span>
-        <h2 className="text-4xl sm:text-6xl font-black text-white tracking-tight font-display">
-          PAY AS YOU GO
-        </h2>
-        <p className="text-sm sm:text-base text-[#aeaeb4]">
-          Priced in USD · free to start · cancel anytime.
-        </p>
-
-        {/* Toggle */}
-        <div className="pt-4 flex justify-center">
-          <div className="inline-flex items-center rounded-full bg-[#121217] border border-white/10 p-1">
-            <button
-              onClick={() => setBilling("monthly")}
-              className={`rounded-full px-6 py-2 text-xs font-bold transition-all cursor-pointer ${
-                billing === "monthly"
-                  ? "bg-white/10 text-white"
-                  : "text-[#aeaeb4] hover:text-white"
-              }`}
+      <ScrollReveal className="space-y-10">
+        {/* Header + Billing Toggle */}
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+          <div className="max-w-2xl space-y-3 text-left">
+            <TypographyKicker className="font-mono text-[11px] tracking-[0.2em] block">
+              04 / Pricing
+            </TypographyKicker>
+            <TypographyH2
+              color="white"
+              className="text-3xl sm:text-5xl font-extrabold tracking-[-0.03em] leading-[1.06]"
             >
-              Monthly
-            </button>
-            <button
-              onClick={() => setBilling("yearly")}
-              className={`rounded-full px-6 py-2 text-xs font-bold transition-all cursor-pointer ${
-                billing === "yearly"
-                  ? "bg-[#f5551d] text-white shadow-lg shadow-[#f5551d]/30"
-                  : "text-[#aeaeb4] hover:text-white"
-              }`}
-            >
-              Yearly <span className="text-[10px] opacity-90 font-mono">Save 25%</span>
-            </button>
+              Priced by film gauge.{" "}
+              <span className="text-slate-400">Free to start.</span>
+            </TypographyH2>
+            <TypographyLead className="text-sm sm:text-base text-slate-400">
+              USD pricing · hosting, adaptive HLS transcoding, and private client links included on every plan.
+            </TypographyLead>
           </div>
-        </div>
-      </div>
 
-      {/* 3. 4-Tier Cards Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 text-left">
-        {PLANS.map((plan, idx) => (
-          <div
-            key={idx}
-            className={`card relative rounded-[28px] border p-8 flex flex-col justify-between transition-all duration-300 ${
-              plan.popular
-                ? "border-[#f5551d] bg-gradient-to-b from-[#2a130c] to-[#121217] shadow-2xl scale-[1.02]"
-                : "border-white/10 bg-[#121217] shadow-xl hover:border-white/20"
-            }`}
-          >
-            {plan.popular && (
-              <span className="absolute -top-3.5 left-1/2 -translate-x-1/2 rounded-full bg-[#f5551d] px-4 py-1 text-[10px] font-extrabold uppercase tracking-widest text-white shadow-md">
-                MOST POPULAR
-              </span>
-            )}
-
-            <div className="space-y-6">
-              <span className="text-sm font-bold text-white tracking-widest font-display block">
-                {plan.name}
-              </span>
-
-              <div>
-                <div className="flex items-baseline gap-1">
-                  <span className="text-4xl font-black text-white font-display">
-                    {plan.price}
-                  </span>
-                  {plan.period && (
-                    <span className="text-xs text-[#aeaeb4] font-medium">{plan.period}</span>
+          {sellsYearly && (
+            <div className="shrink-0">
+              <div className="glass-pill relative inline-flex items-center rounded-full p-1">
+                <button
+                  type="button"
+                  onClick={() => setBilling("month")}
+                  aria-pressed={interval === "month"}
+                  className={`relative z-10 rounded-full px-5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                    interval === "month"
+                      ? "text-white"
+                      : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  Monthly
+                  {interval === "month" && (
+                    <motion.span
+                      layoutId="billingIndicator"
+                      className="absolute inset-0 rounded-full bg-white/[0.12] -z-10"
+                      transition={{ type: "spring", stiffness: 450, damping: 32 }}
+                    />
                   )}
-                </div>
-                {plan.priceSub && (
-                  <span className="text-[11px] text-[#f5551d] block mt-1">
-                    {plan.priceSub}
-                  </span>
-                )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBilling("year")}
+                  aria-pressed={interval === "year"}
+                  className={`relative z-10 rounded-full px-5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                    interval === "year"
+                      ? "text-[#0B0D12]"
+                      : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  Yearly
+                  {savingsLabel && (
+                    <span
+                      className={`ml-1.5 font-mono text-[10px] ${
+                        interval === "year" ? "text-[#0B0D12]/80" : "text-primary"
+                      }`}
+                    >
+                      {savingsLabel}
+                    </span>
+                  )}
+                  {interval === "year" && (
+                    <motion.span
+                      layoutId="billingIndicator"
+                      className="absolute inset-0 rounded-full bg-white -z-10"
+                      transition={{ type: "spring", stiffness: 450, damping: 32 }}
+                    />
+                  )}
+                </button>
               </div>
-
-              <ul className="space-y-3 text-xs text-[#aeaeb4] pt-2">
-                {plan.features.map((feat, fIdx) => (
-                  <li key={fIdx} className="flex items-start gap-2">
-                    <Check className="size-3.5 text-[#f5551d] shrink-0 mt-0.5" />
-                    <span>{feat}</span>
-                  </li>
-                ))}
-              </ul>
             </div>
-
-            <div className="pt-8">
-              <button
-                onClick={() => handleSelect(plan.name)}
-                className={`w-full rounded-full py-3.5 text-xs font-extrabold tracking-wider uppercase transition-all cursor-pointer ${plan.buttonStyle}`}
-              >
-                {plan.buttonText}
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* 4. Compare Packages Table Matrix */}
-      <div className="pt-12 space-y-8">
-        <h3 className="text-3xl sm:text-5xl font-black text-white tracking-tight uppercase font-display">
-          COMPARE OUR PACKAGES
-        </h3>
-
-        <div className="overflow-x-auto rounded-[24px] border border-white/10 bg-[#121217]">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-white/10 text-white font-bold">
-                <th className="p-4 sm:p-6 w-1/3"></th>
-                <th className="p-4 sm:p-6">Starter</th>
-                <th className="p-4 sm:p-6">Basic</th>
-                <th className="p-4 sm:p-6 bg-[#2a130c]/80 text-[#f5551d]">Pro</th>
-                <th className="p-4 sm:p-6">Studio</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-white/5 text-[#aeaeb4]">
-              {MATRIX_ROWS.map((row, idx) => (
-                <tr key={idx} className="hover:bg-white/[0.02]">
-                  <td className="p-4 sm:p-6 font-medium text-white">{row.name}</td>
-
-                  {/* Starter */}
-                  <td className="p-4 sm:p-6">
-                    {typeof row.starter === "boolean" ? (
-                      row.starter ? (
-                        <Check className="size-4 text-white" />
-                      ) : (
-                        <Minus className="size-4 text-zinc-600" />
-                      )
-                    ) : (
-                      row.starter
-                    )}
-                  </td>
-
-                  {/* Basic */}
-                  <td className="p-4 sm:p-6">
-                    {typeof row.basic === "boolean" ? (
-                      row.basic ? (
-                        <Check className="size-4 text-white" />
-                      ) : (
-                        <Minus className="size-4 text-zinc-600" />
-                      )
-                    ) : (
-                      row.basic
-                    )}
-                  </td>
-
-                  {/* Pro Column Highlighted */}
-                  <td className="p-4 sm:p-6 bg-[#2a130c]/40 font-bold text-white">
-                    {typeof row.pro === "boolean" ? (
-                      row.pro ? (
-                        <Check className="size-4 text-[#f5551d]" />
-                      ) : (
-                        <Minus className="size-4 text-zinc-600" />
-                      )
-                    ) : (
-                      row.pro
-                    )}
-                  </td>
-
-                  {/* Studio */}
-                  <td className="p-4 sm:p-6">
-                    {typeof row.studio === "boolean" ? (
-                      row.studio ? (
-                        <Check className="size-4 text-white" />
-                      ) : (
-                        <Minus className="size-4 text-zinc-600" />
-                      )
-                    ) : (
-                      row.studio
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          )}
         </div>
 
-        <p className="text-xs italic text-[#71717a]">
-          Every plan includes hosting, transcoding, and secure client links.
-        </p>
-      </div>
+        {/* Plan Cards: Solid for standard tiers, Smoked Glass Accent for Recommended 35mm */}
+        <div
+          className={`grid grid-cols-1 sm:grid-cols-2 ${
+            tiers.length === 3 ? "lg:grid-cols-3" : "lg:grid-cols-4"
+          } gap-5 text-left`}
+        >
+          {tiers.map((tier, index) => {
+            const plan = planForInterval(tier, interval);
+            const isFree = plan.priceCents === 0;
+            const isYearly = plan.billingInterval === "year";
+            const isPopular = tier.tier === POPULAR_TIER;
+            const isLoadingThisPlan = loadingPlanSlug === plan.slug;
+            const bullets = planBullets(tier, tiers[index - 1]);
+            const tagline = planTagline(tier.tier);
+            const saving = isYearly
+              ? yearlySavingsPercent(tier.monthly.priceCents, plan.priceCents)
+              : 0;
+            const billingNote = isFree
+              ? "Free forever · no card required"
+              : isYearly
+              ? `${formatUsd(plan.priceCents)} billed yearly${saving > 0 ? ` · save ${saving}%` : ""}`
+              : "billed monthly · cancel anytime";
+
+            return (
+              <div
+                key={tier.tier}
+                className={`relative h-full rounded-[22px] p-6 sm:p-7 flex flex-col justify-between transition-transform duration-200 hover:-translate-y-1 ${
+                  isPopular
+                    ? "liquid-glass border-primary/50 ring-1 ring-primary/35 shadow-[0_0_50px_rgba(245,85,29,0.16)]"
+                    : "glass-card glass-card-interactive"
+                }`}
+              >
+                <div className="space-y-6">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <TypographyH3
+                        color="white"
+                        className="text-xl sm:text-2xl font-extrabold tracking-tight"
+                      >
+                        {plan.name}
+                      </TypographyH3>
+                      {isPopular && (
+                        <span className="rounded-full bg-primary/20 border border-primary/45 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-primary shrink-0">
+                          RECOMMENDED
+                        </span>
+                      )}
+                    </div>
+                    {tagline && <p className="text-xs text-slate-400">{tagline}</p>}
+                  </div>
+
+                  <div className="pb-5 border-b border-white/[0.08]">
+                    <div className="flex items-baseline gap-1">
+                      <span className="text-4xl font-bold text-white tracking-tight font-display">
+                        {isFree ? "$0" : formatUsd(monthlyCents(plan))}
+                      </span>
+                      {!isFree && (
+                        <span className="font-mono text-xs text-slate-400">/mo</span>
+                      )}
+                    </div>
+                    <p className="mt-1.5 font-mono text-[11px] text-slate-400">
+                      {billingNote}
+                    </p>
+                  </div>
+
+                  <ul className="space-y-3 text-[13px] text-slate-200">
+                    {bullets.map((feat, fIdx) => (
+                      <li key={fIdx} className="flex items-start gap-2.5">
+                        <Check className="size-3.5 text-primary shrink-0 mt-1" />
+                        <span className="leading-snug">
+                          {feat.text}
+                          {feat.hint && (
+                            <Hint
+                              label={feat.text}
+                              text={feat.hint}
+                              icon={feat.hintIcon}
+                            />
+                          )}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="pt-8">
+                  <Button
+                    type="button"
+                    disabled={Boolean(loadingPlanSlug)}
+                    onClick={() => onSelectPlan?.(plan)}
+                    className={`w-full rounded-full py-3 h-auto text-xs font-semibold tracking-tight cursor-pointer transition-colors ${
+                      isPopular
+                        ? "btn-glass-layer bg-primary text-primary-foreground hover:bg-primary/90 shadow-lg shadow-primary/30"
+                        : "bg-white/[0.08] text-white border border-white/[0.12] hover:bg-white hover:text-[#0B0D12]"
+                    }`}
+                  >
+                    {isLoadingThisPlan ? (
+                      <span className="flex items-center justify-center gap-2">
+                        <Loader2 className="size-3.5 animate-spin" />
+                        Processing...
+                      </span>
+                    ) : waitlistMode ? (
+                      "Join the waitlist"
+                    ) : isFree ? (
+                      "Start for free"
+                    ) : (
+                      `Choose ${plan.name}`
+                    )}
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Collapsible Solid High-Contrast Feature Matrix */}
+        <div className="pt-2 text-center">
+          <button
+            type="button"
+            onClick={() => setShowMatrix((prev) => !prev)}
+            aria-expanded={showMatrix}
+            className="glass-pill inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-semibold text-slate-200 hover:border-white/[0.24] hover:text-white transition-colors cursor-pointer"
+          >
+            <span>
+              {showMatrix
+                ? "Hide full feature comparison"
+                : `Compare all ${matrixRows.length} features across plans`}
+            </span>
+            <ChevronDown
+              className={`size-4 transition-transform duration-200 ${
+                showMatrix ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+
+          <AnimatePresence initial={false}>
+            {showMatrix && (
+              <motion.div
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: "auto" }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={{ duration: 0.3, ease: CINEMATIC_EASE }}
+                className="overflow-hidden"
+              >
+                <div className="mt-8">
+                  <p className="mb-3 text-xs text-slate-400 md:hidden">
+                    Swipe sideways to see every plan.
+                  </p>
+                  <div
+                    role="region"
+                    aria-label="Plan comparison"
+                    tabIndex={0}
+                    className="liquid-glass rounded-[22px] overflow-x-auto"
+                  >
+                    <table className="w-full min-w-[40rem] text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-white/[0.1] text-white font-semibold">
+                          <th
+                            scope="col"
+                            className="sticky left-0 z-10 w-36 bg-[#0e0c11]/85 backdrop-blur-md p-4 sm:w-1/3 sm:p-5"
+                          >
+                            <span className="font-mono text-[11px] uppercase tracking-wider text-slate-400">
+                              Feature
+                            </span>
+                          </th>
+                          {tiers.map((tier) => (
+                            <th
+                              key={tier.tier}
+                              scope="col"
+                              className={`p-4 sm:p-5 font-heading text-sm font-bold tracking-tight ${
+                                tier.tier === POPULAR_TIER
+                                  ? "bg-primary/[0.14] text-white"
+                                  : "text-slate-200"
+                              }`}
+                            >
+                              {tier.monthly.name}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/[0.07] text-slate-300">
+                        {matrixRows.map((row) => (
+                          <tr key={row.name} className="hover:bg-white/[0.03] transition-colors">
+                            <th
+                              scope="row"
+                              className="sticky left-0 z-10 w-36 bg-[#0e0c11]/85 backdrop-blur-md p-4 font-medium text-white shadow-[1px_0_0_rgba(255,255,255,0.08)] sm:w-1/3 sm:p-5 sm:shadow-none"
+                            >
+                              {row.name}
+                              {row.hint && (
+                                <Hint
+                                  label={row.name}
+                                  text={row.hint}
+                                  icon={row.hintIcon}
+                                />
+                              )}
+                            </th>
+                            {row.values.map((value, i) => {
+                              const popular = tiers[i].tier === POPULAR_TIER;
+                              return (
+                                <td
+                                  key={tiers[i].tier}
+                                  className={`p-4 sm:p-5 ${
+                                    popular
+                                      ? "bg-primary/[0.06] font-semibold text-white"
+                                      : ""
+                                  }`}
+                                >
+                                  {typeof value === "string" ? (
+                                    value
+                                  ) : value ? (
+                                    <Check
+                                      aria-label="Included"
+                                      className={`size-4 ${
+                                        popular ? "text-primary" : "text-white"
+                                      }`}
+                                    />
+                                  ) : (
+                                    <Minus
+                                      aria-label="Not included"
+                                      className="size-4 text-slate-600"
+                                    />
+                                  )}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      </ScrollReveal>
     </section>
   );
 }

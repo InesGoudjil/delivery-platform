@@ -2,7 +2,6 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   Users,
   UserPlus,
@@ -19,9 +18,19 @@ import {
   ArrowUpRight,
   Loader2,
   XCircle,
+  RefreshCw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { UniversalDialog, UniversalDialogAction } from "@/components/ui/universal-dialog";
 import { toast } from "sonner";
+import {
+  TypographyH1,
+  TypographyH2,
+  TypographyLead,
+  TypographyMuted,
+  TypographyKicker,
+  TypographySpan,
+} from "@/components/ui/typography";
 import {
   Avatar,
   AvatarFallback,
@@ -34,196 +43,310 @@ import {
   updateWorkspaceMemberRoleAction,
   removeWorkspaceMemberAction,
   revokeWorkspaceInvitationAction,
-  acceptWorkspaceInvitationAction,
+  resendWorkspaceInvitationAction,
+  WorkspaceSeatStats,
 } from "@/app/actions/members";
 import { WorkspaceRole, WorkspaceInvitation, EnrichedWorkspaceMember } from "@/core/entities/workspace-member";
+import type { AssignableWorkspaceRole } from "@/lib/validations/members";
+import { DeleteConfirmDialog } from "@/components/workspaces/delete-confirm-dialog";
+import { copyToClipboard } from "@/lib/clipboard";
+import {
+  useWorkspaceMembers,
+  applyAddInvitation,
+  applyUpdateMemberRole,
+  applyRemoveMember,
+  applyRevokeInvitation,
+} from "@/lib/swr";
+import { resolveMediaUrl } from "@/lib/media";
 
 interface MembersClientProps {
   workspace: {
     id: string;
     brandName: string;
     slug: string;
-    accountType: "individual" | "studio";
     ownerId: string;
   };
   currentUser: {
     id: string;
     email?: string | null;
   };
+  /** Owner or admin: invites, changes roles, removes members and sees pending invitations. */
   canManage: boolean;
-  isOwner: boolean;
-  seatStats: {
-    maxSeats: number;
-    activeCount: number;
-    pendingCount: number;
-    usedSeats: number;
-    remainingSeats: number;
-    canInvite: boolean;
-  };
+  /** "owner" for the workspace owner and co-owners: they also manage other owners. */
+  currentUserRole: WorkspaceRole;
+  seatStats: WorkspaceSeatStats;
   members: EnrichedWorkspaceMember[];
+  /** Empty unless canManage: they carry the join tokens. */
   pendingInvitations: WorkspaceInvitation[];
 }
+
+const EMAIL_NOT_SENT =
+  "The invitation is ready, but its email couldn't be sent. Copy its link under Pending Invitations and share it yourself.";
 
 export function MembersClient({
   workspace,
   currentUser,
   canManage,
-  isOwner,
-  seatStats,
-  members,
-  pendingInvitations,
+  currentUserRole,
+  seatStats: initialSeatStats,
+  members: initialMembers,
+  pendingInvitations: initialPendingInvitations,
 }: MembersClientProps) {
-  const router = useRouter();
+  const {
+    members,
+    pendingInvitations,
+    seatStats,
+    data: membersData,
+    mutate,
+  } = useWorkspaceMembers(workspace.slug, {
+    seatStats: initialSeatStats,
+    members: initialMembers,
+    pendingInvitations: initialPendingInvitations,
+  });
 
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<"admin" | "editor" | "viewer">("editor");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
+  /** Who the confirmation dialog is about: someone else to remove, or themselves leaving. */
+  const [removal, setRemoval] = useState<EnrichedWorkspaceMember | null>(null);
+  const isLeaving = removal?.userId === currentUser.id;
   const [loadingActionId, setLoadingActionId] = useState<string | null>(null);
 
   const handleSendInvite = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inviteEmail.trim()) return;
+    const trimmedEmail = inviteEmail.trim();
+    if (!trimmedEmail) return;
 
     setIsSubmitting(true);
-    const res = await inviteWorkspaceMemberAction(workspace.slug, inviteEmail.trim(), inviteRole);
+    try {
+      const res = await inviteWorkspaceMemberAction(workspace.slug, trimmedEmail, inviteRole);
 
-    if (!res.success) {
-      toast.error(res.error || "Failed to send invitation.");
+      if (!res.success) {
+        toast.error(res.error || "Failed to send invitation.");
+        return;
+      }
+
+      if (res.data?.emailSent) {
+        toast.success(`Invitation sent to ${trimmedEmail}`);
+      } else {
+        toast.warning(EMAIL_NOT_SENT);
+      }
+      setInviteEmail("");
+      setShowInviteModal(false);
+
+      const invitation = res.data;
+      if (invitation) {
+        await mutate(
+          (current) => (current ? applyAddInvitation(current, invitation) : current),
+          { revalidate: true }
+        );
+      } else {
+        await mutate();
+      }
+    } catch (err: any) {
+      toast.error(err.message || "Failed to send invitation.");
+    } finally {
       setIsSubmitting(false);
-      return;
     }
-
-    toast.success(`Invitation sent to ${inviteEmail.trim()}`);
-    setInviteEmail("");
-    setShowInviteModal(false);
-    setIsSubmitting(false);
-    router.refresh();
   };
 
-  const handleRoleChange = async (memberUserId: string, newRole: WorkspaceRole) => {
+  const handleRoleChange = async (memberUserId: string, newRole: AssignableWorkspaceRole) => {
     setLoadingActionId(`role_${memberUserId}`);
-    const res = await updateWorkspaceMemberRoleAction(workspace.slug, memberUserId, newRole);
 
-    if (!res.success) {
-      toast.error(res.error || "Failed to update role.");
-    } else {
-      toast.success("Collaborator role updated successfully.");
-      router.refresh();
+    const optimisticNext = membersData
+      ? applyUpdateMemberRole(membersData, memberUserId, newRole)
+      : undefined;
+
+    try {
+      await mutate(
+        async () => {
+          const res = await updateWorkspaceMemberRoleAction(workspace.slug, memberUserId, newRole);
+          if (!res.success) {
+            throw new Error(res.error || "Failed to update role.");
+          }
+          toast.success("Collaborator role updated successfully.");
+          return optimisticNext;
+        },
+        {
+          optimisticData: optimisticNext,
+          rollbackOnError: true,
+          populateCache: true,
+          revalidate: true,
+        }
+      );
+    } catch (err: any) {
+      toast.error(err.message || "Failed to update role.");
+    } finally {
+      setLoadingActionId(null);
     }
-    setLoadingActionId(null);
   };
 
   const handleRemoveMember = async (memberUserId: string, memberName: string) => {
-    if (!confirm(`Are you sure you want to remove ${memberName} from this workspace?`)) {
-      return;
-    }
-
     setLoadingActionId(`remove_${memberUserId}`);
-    const res = await removeWorkspaceMemberAction(workspace.slug, memberUserId);
 
-    if (!res.success) {
-      toast.error(res.error || "Failed to remove member.");
-    } else {
-      toast.success(`Removed ${memberName} from workspace.`);
-      router.refresh();
+    const optimisticNext = membersData
+      ? applyRemoveMember(membersData, memberUserId)
+      : undefined;
+
+    try {
+      await mutate(
+        async () => {
+          const res = await removeWorkspaceMemberAction(workspace.slug, memberUserId);
+          if (!res.success) {
+            throw new Error(res.error || "Failed to remove member.");
+          }
+          toast.success(`Removed ${memberName} from workspace.`);
+          return optimisticNext;
+        },
+        {
+          optimisticData: optimisticNext,
+          rollbackOnError: true,
+          populateCache: true,
+          revalidate: true,
+        }
+      );
+    } catch (err: any) {
+      toast.error(err.message || "Failed to remove member.");
+    } finally {
+      setLoadingActionId(null);
     }
-    setLoadingActionId(null);
+  };
+
+  const handleLeave = async () => {
+    setLoadingActionId("leave");
+    try {
+      const res = await removeWorkspaceMemberAction(workspace.slug, currentUser.id);
+      if (!res.success) {
+        toast.error(res.error || "Failed to leave the workspace.");
+        return;
+      }
+      // A full load: everything cached here belongs to a workspace they can't see any more.
+      window.location.assign(res.data?.redirectTo ?? "/");
+    } catch (err: any) {
+      toast.error(err.message || "Failed to leave the workspace.");
+    } finally {
+      setLoadingActionId(null);
+    }
   };
 
   const handleRevokeInvite = async (invitationId: string, email: string) => {
     setLoadingActionId(`revoke_${invitationId}`);
-    const res = await revokeWorkspaceInvitationAction(workspace.slug, invitationId);
 
-    if (!res.success) {
-      toast.error(res.error || "Failed to revoke invitation.");
-    } else {
-      toast.success(`Revoked invitation for ${email}.`);
-      router.refresh();
+    const optimisticNext = membersData
+      ? applyRevokeInvitation(membersData, invitationId)
+      : undefined;
+
+    try {
+      await mutate(
+        async () => {
+          const res = await revokeWorkspaceInvitationAction(workspace.slug, invitationId);
+          if (!res.success) {
+            throw new Error(res.error || "Failed to revoke invitation.");
+          }
+          toast.success(`Revoked invitation for ${email}.`);
+          return optimisticNext;
+        },
+        {
+          optimisticData: optimisticNext,
+          rollbackOnError: true,
+          populateCache: true,
+          revalidate: true,
+        }
+      );
+    } catch (err: any) {
+      toast.error(err.message || "Failed to revoke invitation.");
+    } finally {
+      setLoadingActionId(null);
     }
-    setLoadingActionId(null);
   };
 
-  const handleSimulateAccept = async (token: string, email: string) => {
-    setLoadingActionId(`accept_${token}`);
-    const res = await acceptWorkspaceInvitationAction(token);
-
-    if (!res.success) {
-      toast.error(res.error || "Failed to simulate invitation acceptance.");
-    } else {
-      toast.success(`Collaborator invitation accepted for ${email}!`);
-      router.refresh();
+  const handleResendInvite = async (invitationId: string, email: string) => {
+    setLoadingActionId(`resend_${invitationId}`);
+    try {
+      const res = await resendWorkspaceInvitationAction(workspace.slug, invitationId);
+      if (!res.success) {
+        toast.error(res.error || "Failed to send the invitation again.");
+      } else if (res.data?.emailSent) {
+        toast.success(`Invitation sent again to ${email}`);
+      } else {
+        toast.warning(EMAIL_NOT_SENT);
+      }
+      await mutate();
+    } catch (err: any) {
+      toast.error(err.message || "Failed to send the invitation again.");
+    } finally {
+      setLoadingActionId(null);
     }
-    setLoadingActionId(null);
   };
 
-  const handleCopyLink = (token: string) => {
+  const handleCopyLink = async (token: string) => {
     const origin = typeof window !== "undefined" ? window.location.origin : "";
     const inviteUrl = `${origin}/invite/${token}`;
-    navigator.clipboard.writeText(inviteUrl);
+    if (!(await copyToClipboard(inviteUrl, "the invitation link"))) return;
     setCopiedToken(token);
     toast.success("Invitation link copied to clipboard!");
     setTimeout(() => setCopiedToken(null), 2500);
   };
 
-  const isPersonalWorkspace = workspace.accountType === "individual" && seatStats.maxSeats <= 1;
+  const isOverLimit = seatStats.activeCount > seatStats.maxSeats;
+  const hasReadOnly = members.some((m) => m.readOnlyAt);
+  const isSolo = seatStats.maxSeats <= 1;
 
   return (
     <div className="max-w-4xl mx-auto space-y-8 animate-in fade-in duration-200">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-border">
         <div>
-          <div className="flex items-center gap-2 text-xs font-mono text-primary uppercase tracking-wider mb-1">
-            <span>{workspace.brandName}</span>
-            <span>•</span>
-            <span>{isPersonalWorkspace ? "Personal Workspace" : "Studio Team Workspace"}</span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-bold font-heading text-foreground">
+          <TypographyKicker className="flex items-center gap-2 text-xs  text-primary uppercase tracking-wider mb-1">
+            <TypographySpan>{workspace.brandName}</TypographySpan>
+          </TypographyKicker>
+          <TypographyH1 className="text-2xl sm:text-3xl font-bold font-heading text-foreground">
             Team Collaborators
-          </h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            {isPersonalWorkspace
-              ? "This is your personal solo workspace (1 seat). Switch to or create a Studio Workspace to invite team members."
+          </TypographyH1>
+          <TypographyLead className="text-sm text-muted-foreground mt-1">
+            {isSolo
+              ? "This workspace's plan has 1 seat. Upgrade it to a plan with team seats to invite people."
               : "Invite assistant editors, colorists, and post producers to manage cuts and client deliveries."}
-          </p>
+          </TypographyLead>
         </div>
 
         <div className="flex items-center gap-3">
           {/* Seat Capacity Badge */}
-          <div className="text-xs font-mono text-muted-foreground bg-muted px-3.5 py-2 rounded-full border border-border flex items-center gap-2">
+          <div className="text-xs  text-muted-foreground bg-muted px-3.5 py-2 rounded-full border border-border flex items-center gap-2">
             <Users className="size-3.5 text-primary" />
-            <span>
+            <TypographySpan>
               <strong className="text-foreground">{seatStats.usedSeats}</strong> of {seatStats.maxSeats} seats used
-            </span>
+            </TypographySpan>
           </div>
 
-          {!isPersonalWorkspace && canManage && (
+          {!isSolo && canManage && (
             <Button
               onClick={() => setShowInviteModal(true)}
               disabled={!seatStats.canInvite}
               className="rounded-full bg-primary text-black font-bold hover:bg-primary/90 shadow-md shadow-primary/20 text-xs cursor-pointer disabled:opacity-50"
             >
               <UserPlus className="size-3.5 mr-1.5" />
-              <span>Invite Collaborator</span>
+              <TypographySpan>Invite Collaborator</TypographySpan>
             </Button>
           )}
         </div>
       </div>
 
-      {/* Notice for Personal Workspaces */}
-      {isPersonalWorkspace && (
+      {/* One seat: how to get more */}
+      {isSolo && currentUserRole === "owner" && (
         <Card className="border border-border bg-gradient-to-r from-card via-card to-primary/5">
           <CardContent className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1">
               <div className="flex items-center gap-2 text-xs font-bold text-foreground">
                 <Sparkles className="size-4 text-primary" />
-                <span>Collaborate with Team Members</span>
+                <TypographySpan>Collaborate with Team Members</TypographySpan>
               </div>
-              <p className="text-xs text-muted-foreground max-w-xl">
-                Personal workspaces are designed for individual creators.
-                If you have a <strong>Studio Plan</strong>, you can create a dedicated <strong>Team Workspace</strong> with up to 5 seats to collaborate seamlessly alongside your personal workspace.
-              </p>
+              <TypographyMuted className="text-xs text-muted-foreground max-w-xl">
+                Team seats come with the plan of this workspace. Upgrade it to invite editors and colorists here.
+                Your deliveries, links and portfolio stay where they are.
+              </TypographyMuted>
             </div>
 
             <Button
@@ -231,9 +354,9 @@ export function MembersClient({
               size="sm"
               className="rounded-full bg-primary text-black font-bold hover:bg-primary/90 text-xs shrink-0 cursor-pointer"
             >
-              <Link href="/new-workspace">
+              <Link href={`/${workspace.slug}/subscription`}>
                 <Building2 className="size-3.5 mr-1.5" />
-                <span>Create Team Workspace</span>
+                <TypographySpan>See plans with team seats</TypographySpan>
               </Link>
             </Button>
           </CardContent>
@@ -241,90 +364,115 @@ export function MembersClient({
       )}
 
       {/* Invite Modal */}
-      {showInviteModal && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-card border border-border p-6 rounded-2xl max-w-md w-full shadow-2xl space-y-5 animate-in fade-in zoom-in-95 duration-150">
-            <div>
-              <div className="flex items-center justify-between">
-                <h3 className="font-heading text-lg font-bold text-card-foreground">
-                  Invite Team Collaborator
-                </h3>
-                <span className="text-[11px] font-mono text-muted-foreground">
-                  {seatStats.remainingSeats} seat{seatStats.remainingSeats > 1 ? "s" : ""} left
-                </span>
-              </div>
-              <p className="text-xs text-muted-foreground mt-1">
-                Collaborators can upload cuts, reply to client notes, and manage deliveries.
-              </p>
-            </div>
-
-            <form onSubmit={handleSendInvite} className="space-y-4">
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-foreground">
-                  Email Address
-                </label>
-                <input
-                  type="email"
-                  required
-                  disabled={isSubmitting}
-                  placeholder="editor@posthouse.film"
-                  value={inviteEmail}
-                  onChange={(e) => setInviteEmail(e.target.value)}
-                  className="w-full bg-muted border border-border rounded-xl px-3.5 py-2 text-xs text-foreground focus:outline-none focus:border-primary disabled:opacity-50"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-foreground">
-                  Permission Role
-                </label>
-                <select
-                  value={inviteRole}
-                  disabled={isSubmitting}
-                  onChange={(e) => setInviteRole(e.target.value as any)}
-                  className="w-full bg-muted border border-border rounded-xl px-3.5 py-2 text-xs text-foreground focus:outline-none focus:border-primary cursor-pointer disabled:opacity-50"
-                >
-                  <option value="editor">Editor (Upload cuts &amp; reply to client comments)</option>
-                  <option value="admin">Admin (Manage team seats &amp; workspace branding)</option>
-                  <option value="viewer">Viewer (Read-only internal review)</option>
-                </select>
-              </div>
-
-              <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-border">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() => setShowInviteModal(false)}
-                  className="rounded-full text-xs cursor-pointer"
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  disabled={isSubmitting || !inviteEmail.trim()}
-                  className="rounded-full text-xs font-bold bg-primary text-black hover:bg-primary/90 cursor-pointer"
-                >
-                  {isSubmitting ? (
-                    <>
-                      <Loader2 className="size-3.5 mr-1.5 animate-spin" />
-                      Sending...
-                    </>
-                  ) : (
-                    "Send Invitation"
-                  )}
-                </Button>
-              </div>
-            </form>
+      <UniversalDialog
+        open={showInviteModal}
+        onOpenChange={setShowInviteModal}
+        size="md"
+        icon={<UserPlus className="size-5" />}
+        title="Invite Team Collaborator"
+        badge={
+          <TypographySpan className="text-[11px]  text-muted-foreground">
+            {seatStats.remainingSeats} seat{seatStats.remainingSeats > 1 ? "s" : ""} left
+          </TypographySpan>
+        }
+        description="Collaborators can upload cuts, reply to client notes, and manage deliveries."
+        footer={
+          <>
+            <UniversalDialogAction intent="secondary" onClick={() => setShowInviteModal(false)}>
+              Cancel
+            </UniversalDialogAction>
+            <UniversalDialogAction
+              intent="primary"
+              onClick={handleSendInvite}
+              disabled={!inviteEmail.trim()}
+              loading={isSubmitting}
+              loadingText="Sending..."
+              icon={<Mail />}
+            >
+              Send Invitation
+            </UniversalDialogAction>
+          </>
+        }
+      >
+        <form onSubmit={handleSendInvite} className="space-y-4">
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-foreground">
+              Email Address
+            </label>
+            <input
+              type="email"
+              required
+              disabled={isSubmitting}
+              placeholder="editor@posthouse.film"
+              value={inviteEmail}
+              onChange={(e) => setInviteEmail(e.target.value)}
+              className="w-full bg-muted border border-border rounded-xl px-3.5 py-2 text-xs text-foreground focus:outline-none focus:border-primary disabled:opacity-50"
+            />
           </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-foreground">
+              Permission Role
+            </label>
+            <select
+              value={inviteRole}
+              disabled={isSubmitting}
+              onChange={(e) => setInviteRole(e.target.value as any)}
+              className="w-full bg-muted border border-border rounded-xl px-3.5 py-2 text-xs text-foreground focus:outline-none focus:border-primary cursor-pointer disabled:opacity-50"
+            >
+              <option value="editor">Editor (Upload cuts &amp; reply to client comments)</option>
+              <option value="admin">Admin (Manage team seats &amp; workspace branding)</option>
+              <option value="viewer">Viewer (Read-only internal review)</option>
+            </select>
+          </div>
+        </form>
+      </UniversalDialog>
+
+      {isOverLimit && (
+        <div role="status" className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-foreground">
+          This workspace has {seatStats.activeCount} members and its plan covers {seatStats.maxSeats}.{" "}
+          {hasReadOnly
+            ? "The newest members are read-only until there are enough seats."
+            : "The newest members become read-only 14 days after the plan stopped covering them."}
+          {currentUserRole === "owner" && (
+            <>
+              {" "}Remove someone, or{" "}
+              <Link href={`/${workspace.slug}/subscription`} className="font-semibold underline">
+                change the plan
+              </Link>
+              .
+            </>
+          )}
         </div>
       )}
+
+      <DeleteConfirmDialog
+        isOpen={removal !== null}
+        onOpenChange={(open) => !open && setRemoval(null)}
+        title={isLeaving ? "Leave this workspace" : "Remove from the team"}
+        itemName={isLeaving ? workspace.brandName : removal?.email ?? removal?.name}
+        description={
+          isLeaving
+            ? "You lose access to its rooms, files and clients at once. You need a new invitation to come back. Your own workspace and what you made here stay."
+            : "They lose access at once, and invitations they sent stop working. What they made here stays."
+        }
+        isPermanent
+        isDeleting={removal !== null && (loadingActionId === "leave" || loadingActionId === `remove_${removal.userId}`)}
+        confirmText={isLeaving ? "Leave workspace" : "Remove"}
+        onConfirm={async () => {
+          if (!removal) return;
+          if (isLeaving) await handleLeave();
+          else await handleRemoveMember(removal.userId, removal.name);
+          setRemoval(null);
+        }}
+      />
 
       {/* Active Members Section */}
       <div className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-bold uppercase tracking-wider text-muted-foreground font-mono">
+          <TypographyH2 className="text-sm font-bold uppercase tracking-wider text-muted-foreground  border-none pb-0">
             Active Members ({members.length})
-          </h2>
+          </TypographyH2>
         </div>
 
         <div className="rounded-2xl bg-card border border-border divide-y divide-border shadow-sm overflow-hidden">
@@ -337,7 +485,11 @@ export function MembersClient({
               .toUpperCase() || "MB";
 
             const isCurrentCaller = mem.userId === currentUser.id;
-            const isWorkspaceOwner = mem.isOwner || mem.role === "owner" || mem.userId === workspace.ownerId;
+            const isPrimaryOwner = mem.userId === workspace.ownerId;
+            const isWorkspaceOwner = mem.isOwner || mem.role === "owner" || isPrimaryOwner;
+            // Admins manage everyone but owners, owners also manage co-owners; the workspace owner is fixed.
+            const canChangeMember =
+              canManage && !isPrimaryOwner && !isCurrentCaller && (!isWorkspaceOwner || currentUserRole === "owner");
             const isActionLoading = loadingActionId === `role_${mem.userId}` || loadingActionId === `remove_${mem.userId}`;
 
             return (
@@ -347,29 +499,40 @@ export function MembersClient({
               >
                 <div className="flex items-center gap-3.5">
                   <Avatar size="sm" className="size-10 ring-1 ring-border">
-                    {mem.avatarUrl && <AvatarImage src={mem.avatarUrl} alt={mem.name} />}
-                    <AvatarFallback className="bg-gradient-to-br from-[#f5551d] to-[#ff8a45] text-black font-bold text-xs">
+                    {mem.avatarUrl && <AvatarImage src={resolveMediaUrl(mem.avatarUrl)} alt={mem.name} />}
+                    <AvatarFallback className="bg-primary text-primary-foreground font-bold text-xs">
                       {initials}
                     </AvatarFallback>
                   </Avatar>
 
                   <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-sm text-card-foreground">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <TypographySpan className="font-bold text-sm text-card-foreground">
                         {mem.name}
-                      </span>
+                      </TypographySpan>
                       {isCurrentCaller && (
-                        <span className="text-[10px] font-mono px-2 py-0.2 rounded-full bg-muted text-muted-foreground border border-border">
+                        <TypographySpan className="text-[10px]  px-2 py-0.2 rounded-full bg-muted text-muted-foreground border border-border">
                           You
-                        </span>
+                        </TypographySpan>
+                      )}
+                      {mem.readOnlyAt && (
+                        <TypographySpan
+                          title="The plan has no seat for this person: they can look but not make changes"
+                          className="text-[10px] font-semibold px-2 py-0.2 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30"
+                        >
+                          Read-only
+                        </TypographySpan>
                       )}
                       {isWorkspaceOwner && (
-                        <span className="text-[10px] font-mono font-semibold px-2 py-0.2 rounded-full bg-primary/15 text-primary border border-primary/30">
+                        <TypographySpan className="text-[10px]  font-semibold px-2 py-0.2 rounded-full bg-primary/15 text-primary border border-primary/30">
                           Workspace Owner
-                        </span>
+                        </TypographySpan>
                       )}
                     </div>
-                    <div className="text-xs text-muted-foreground font-mono">
+                    {mem.email && (
+                      <div className="text-xs text-muted-foreground break-all">{mem.email}</div>
+                    )}
+                    <div className="text-xs text-muted-foreground ">
                       Joined {new Date(mem.joinedAt).toLocaleDateString()}
                     </div>
                   </div>
@@ -377,30 +540,48 @@ export function MembersClient({
 
                 <div className="flex items-center gap-3 self-end sm:self-auto">
                   {/* Role Selector or Badge */}
-                  {canManage && !isWorkspaceOwner ? (
+                  {canChangeMember ? (
                     <select
                       value={mem.role}
                       disabled={isActionLoading}
-                      onChange={(e) => handleRoleChange(mem.userId, e.target.value as WorkspaceRole)}
-                      className="bg-muted border border-border rounded-xl px-2.5 py-1 text-xs font-mono font-medium text-foreground focus:outline-none focus:border-primary cursor-pointer disabled:opacity-50"
+                      onChange={(e) => handleRoleChange(mem.userId, e.target.value as AssignableWorkspaceRole)}
+                      className="bg-muted border border-border rounded-xl px-2.5 py-1 text-xs  font-medium text-foreground focus:outline-none focus:border-primary cursor-pointer disabled:opacity-50"
                     >
+                      {/* A co-owner can be moved to another role, but nobody can be made owner. */}
+                      {mem.role === "owner" && (
+                        <option value="owner" disabled>
+                          Owner
+                        </option>
+                      )}
                       <option value="editor">Editor</option>
                       <option value="admin">Admin</option>
                       <option value="viewer">Viewer</option>
                     </select>
                   ) : (
-                    <span className="px-2.5 py-1 rounded-full text-xs font-mono font-semibold bg-muted text-muted-foreground capitalize border border-border">
+                    <TypographySpan className="px-2.5 py-1 rounded-full text-xs  font-semibold bg-muted text-muted-foreground capitalize border border-border">
                       {mem.role}
-                    </span>
+                    </TypographySpan>
+                  )}
+
+                  {isCurrentCaller && !isPrimaryOwner && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={loadingActionId === "leave"}
+                      onClick={() => setRemoval(mem)}
+                      className="rounded-xl text-xs h-8 px-2.5 cursor-pointer"
+                    >
+                      Leave workspace
+                    </Button>
                   )}
 
                   {/* Remove Member Button */}
-                  {canManage && !isWorkspaceOwner && (
+                  {canChangeMember && (
                     <Button
                       variant="ghost"
                       size="sm"
                       disabled={isActionLoading}
-                      onClick={() => handleRemoveMember(mem.userId, mem.name)}
+                      onClick={() => setRemoval(mem)}
                       className="size-8 p-0 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-xl cursor-pointer"
                       title="Remove collaborator"
                     >
@@ -418,19 +599,19 @@ export function MembersClient({
         </div>
       </div>
 
-      {/* Pending Invitations Section */}
-      {pendingInvitations.length > 0 && (
+      {/* Pending Invitations Section: owners and admins only (the server sends nobody else any) */}
+      {canManage && pendingInvitations.length > 0 && (
         <div className="space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold uppercase tracking-wider text-muted-foreground font-mono">
+            <TypographyH2 className="text-sm font-bold uppercase tracking-wider text-muted-foreground  border-none pb-0">
               Pending Invitations ({pendingInvitations.length})
-            </h2>
+            </TypographyH2>
           </div>
 
           <div className="rounded-2xl bg-card border border-border divide-y divide-border shadow-sm overflow-hidden">
             {pendingInvitations.map((invite) => {
-              const isActionLoading =
-                loadingActionId === `revoke_${invite.id}` || loadingActionId === `accept_${invite.token}`;
+              const isResending = loadingActionId === `resend_${invite.id}`;
+              const isActionLoading = isResending || loadingActionId === `revoke_${invite.id}`;
 
               return (
                 <div
@@ -444,60 +625,60 @@ export function MembersClient({
 
                     <div>
                       <div className="flex items-center gap-2">
-                        <span className="font-semibold text-sm text-card-foreground">
+                        <TypographySpan className="font-semibold text-sm text-card-foreground">
                           {invite.email}
-                        </span>
-                        <span className="flex items-center gap-1 text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                        </TypographySpan>
+                        <TypographySpan className="flex items-center gap-1 text-[10px]  font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30">
                           <Clock className="size-2.5" /> Invited
-                        </span>
+                        </TypographySpan>
                       </div>
-                      <div className="text-xs text-muted-foreground font-mono">
+                      <div className="text-xs text-muted-foreground ">
                         Expires {new Date(invite.expiresAt).toLocaleDateString()}
                       </div>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2.5 self-end sm:self-auto">
-                    <span className="px-2.5 py-1 rounded-full text-xs font-mono font-semibold bg-muted text-muted-foreground capitalize border border-border">
+                  <div className="flex flex-wrap items-center justify-end gap-2.5 self-end sm:self-auto">
+                    <TypographySpan className="px-2.5 py-1 rounded-full text-xs  font-semibold bg-muted text-muted-foreground capitalize border border-border">
                       {invite.role}
-                    </span>
+                    </TypographySpan>
 
-                    {/* Copy Invite Link */}
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => handleCopyLink(invite.token)}
-                      className="rounded-xl text-xs gap-1.5 cursor-pointer h-8 px-2.5"
-                      title="Copy invitation link"
-                    >
-                      {copiedToken === invite.token ? (
-                        <>
-                          <CheckCheck className="size-3.5 text-primary" />
-                          <span className="text-primary font-bold">Copied</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="size-3.5" />
-                          <span>Copy Link</span>
-                        </>
-                      )}
-                    </Button>
+                    {/* Copy Invite Link: the link is the join token, so managers only */}
+                    {canManage && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleCopyLink(invite.token)}
+                        className="rounded-xl text-xs gap-1.5 cursor-pointer h-8 px-2.5"
+                        title="Copy invitation link"
+                      >
+                        {copiedToken === invite.token ? (
+                          <>
+                            <CheckCheck className="size-3.5 text-primary" />
+                            <TypographySpan className="text-primary font-bold">Copied</TypographySpan>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="size-3.5" />
+                            <TypographySpan>Copy Link</TypographySpan>
+                          </>
+                        )}
+                      </Button>
+                    )}
 
-                    {/* Test/Demo Accept Button */}
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={isActionLoading}
-                      onClick={() => handleSimulateAccept(invite.token, invite.email)}
-                      className="rounded-xl text-[11px] font-mono text-primary hover:bg-primary/10 cursor-pointer h-8 px-2"
-                      title="Quickly simulate invite acceptance in test mode"
-                    >
-                      {loadingActionId === `accept_${invite.token}` ? (
-                        <Loader2 className="size-3 animate-spin" />
-                      ) : (
-                        "Accept (Demo)"
-                      )}
-                    </Button>
+                    {canManage && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={isActionLoading}
+                        onClick={() => handleResendInvite(invite.id, invite.email)}
+                        className="rounded-xl text-xs gap-1.5 cursor-pointer h-8 px-2.5"
+                        title="Email the invitation again"
+                      >
+                        {isResending ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
+                        <TypographySpan>Resend</TypographySpan>
+                      </Button>
+                    )}
 
                     {/* Revoke Invite */}
                     {canManage && (

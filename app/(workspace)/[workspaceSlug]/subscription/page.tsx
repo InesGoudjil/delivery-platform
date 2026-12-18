@@ -3,16 +3,21 @@ import { getServerServices, getServerAdminServices } from "@/core/server";
 import { PageContainer } from "@/components/ui/page-container";
 import { SubscriptionHeader } from "./_components/subscription-header";
 import { SubscriptionClient } from "./_components/subscription-client";
+import { isPlanListed } from "@/core/entities/plan";
+import { createScopedLogger } from "@/lib/logger";
+import { isPlanSlug } from "@/lib/billing/plan-intent";
+
+const log = createScopedLogger({ page: "SubscriptionPage" });
 
 export default async function SubscriptionPage({
   params,
   searchParams,
 }: {
   params: Promise<{ workspaceSlug: string }>;
-  searchParams: Promise<{ billing?: string; session_id?: string }>;
+  searchParams: Promise<{ billing?: string; session_id?: string; plan?: string }>;
 }) {
   const { workspaceSlug } = await params;
-  const { billing, session_id } = await searchParams;
+  const { billing, session_id, plan: chosenPlanParam } = await searchParams;
 
   const services = await getServerServices();
   const user = await services.auth.getCurrentUser();
@@ -32,25 +37,26 @@ export default async function SubscriptionPage({
       const adminServices = await getServerAdminServices();
       await adminServices.stripe.syncCheckoutSession(session_id, adminServices.subscription);
     } catch (err: any) {
-      console.warn("[SubscriptionPage] Checkout session sync error:", err.message);
+      log.warn({ err, sessionId: session_id }, "Checkout session sync error");
     }
   }
 
   // 2. Determine member / owner permission to manage billing
   const isOwner = workspace.ownerId === user.id;
   const member = await services.member.getMember(workspace.id, user.id);
-  const canManageBilling = isOwner || member?.role === "owner" || member?.role === "admin";
+  if (!isOwner && !member) redirect("/");
+  const canManageBilling = isOwner || member?.role === "owner";
 
   // 3. Fetch real subscription, plan, and invoice details via core services
   const [currentPlan, subscription, availablePlans, realInvoices, workspaceFeatures] = await Promise.all([
     services.subscription.getCurrentPlan(workspace.id),
     services.subscription.getSubscription(workspace.id),
     services.subscription.listAvailablePlans(),
-    services.subscription.listInvoices(workspace.id),
+    canManageBilling ? services.subscription.listInvoices(workspace.id) : [],
     services.subscription.getFeatures(workspace.id),
   ]);
 
-  const currentPlanName = currentPlan?.name || "Starter";
+  const currentPlanName = currentPlan?.name || "Super 8";
   const currentPlanSlug = currentPlan?.slug || "starter";
   const subStatus = subscription?.status || "active";
   const periodEnd = subscription?.currentPeriodEnd || null;
@@ -63,7 +69,7 @@ export default async function SubscriptionPage({
 
   // Filter out any scratch test plans from comparison grid and sort by tier order
   const displayPlans = availablePlans
-    .filter((p) => p.isActive && p.slug !== "test" && p.slug !== "test3")
+    .filter(isPlanListed)
     .sort((a, b) => a.sortOrder - b.sortOrder)
     .map((p) => ({
       id: p.id,
@@ -75,6 +81,10 @@ export default async function SubscriptionPage({
       stripePriceId: p.stripePriceId,
       features: p.features,
     }));
+
+  // ?plan= is the plan picked on the landing page before signing up (see PlanIntentRedirect).
+  const chosenPlanSlug =
+    isPlanSlug(chosenPlanParam) && displayPlans.some((p) => p.slug === chosenPlanParam) ? chosenPlanParam : null;
 
   return (
     <PageContainer maxWidth="7xl" className="animate-in fade-in duration-200">
@@ -94,6 +104,7 @@ export default async function SubscriptionPage({
         canManageBilling={canManageBilling}
         hasBillingHistory={hasBillingHistory}
         initialBillingStatus={billing === "success" ? "success" : billing === "cancel" ? "cancel" : null}
+        chosenPlanSlug={chosenPlanSlug}
       />
     </PageContainer>
   );

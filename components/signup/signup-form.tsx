@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, useEffect } from "react";
+import { useState, useTransition, useEffect, useRef } from "react";
 import Link from "next/link";
 import { Eye, EyeOff, Loader2, AlertCircle, CheckCircle2 } from "lucide-react";
 
@@ -15,9 +15,14 @@ import {
   FieldSeparator,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { signupSchema } from "@/lib/validations/auth";
+import { PASSWORD_MIN_LENGTH, signupSchema } from "@/lib/validations/auth";
+import { TERMS_VERSION } from "@/lib/legal/terms";
 import { signupAction } from "@/app/actions/auth";
 import { createClient } from "@/lib/supabase/client";
+import { trackCompleteRegistration } from "@/lib/meta/pixel";
+import { TurnstileWidget, isCaptchaEnabled, type TurnstileHandle } from "@/components/security/turnstile-widget";
+
+const TERMS_REQUIRED = "Please accept the Terms of Service and Privacy Policy to create your account.";
 
 export function SignupForm({
   className,
@@ -40,10 +45,18 @@ export function SignupForm({
   const [isPending, startTransition] = useTransition();
   const [waitlistToken, setWaitlistToken] = useState<string | null>(null);
   const [oauthLoadingProvider, setOauthLoadingProvider] = useState<"google" | "apple" | null>(null);
+  // Where to go after signing up (an invite link, for example). The server checks it.
+  const [returnTo, setReturnTo] = useState<string | null>(null);
+  const [acceptTerms, setAcceptTerms] = useState(false);
+  // Bot check (Supabase verifies the token); a token works once, so it's reset after each refusal.
+  const captchaRef = useRef<TurnstileHandle>(null);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const waitingForCaptcha = isCaptchaEnabled() && !captchaToken;
 
   useEffect(() => {
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
+      setReturnTo(params.get("redirect") || params.get("next"));
       const errorParam = params.get("error");
       if (errorParam) {
         if (errorParam === "auth-callback-failed") {
@@ -66,6 +79,10 @@ export function SignupForm({
   }, []);
 
   const handleOAuthSignup = async (provider: "google" | "apple") => {
+    if (!acceptTerms) {
+      setError(TERMS_REQUIRED);
+      return;
+    }
     try {
       setError(null);
       setSuccess(null);
@@ -82,6 +99,8 @@ export function SignupForm({
       if (token) {
         callbackUrl.searchParams.set("waitlist_token", token);
       }
+      // The callback records the acceptance for the new account.
+      callbackUrl.searchParams.set("terms", TERMS_VERSION);
 
       const { error: oauthError } = await supabase.auth.signInWithOAuth({
         provider,
@@ -136,14 +155,24 @@ export function SignupForm({
       setFieldErrors(errors);
       return;
     }
+    if (!acceptTerms) {
+      setError(TERMS_REQUIRED);
+      return;
+    }
 
     const formData = new FormData(e.currentTarget);
     startTransition(async () => {
       const res = await signupAction(null, formData);
       if (res?.error) {
         setError(res.error);
+        captchaRef.current?.reset();
       } else if (res?.success) {
         setSuccess(res.success);
+        // The auto-login branch redirects before reaching here; the
+        // form only sees the email-pending path. Fire a client pixel
+        // event so Meta gets both browser and server (CAPI) signals
+        // and dedupes by eventId.
+        trackCompleteRegistration({ status: "pending_email_confirmation" });
       }
     });
   };
@@ -163,12 +192,13 @@ export function SignupForm({
           </p>
         </div>
 
+        {returnTo && <input type="hidden" name="redirect" value={returnTo} />}
         {waitlistToken && (
           <>
             <input type="hidden" name="waitlist_token" value={waitlistToken} />
-            <div className="flex items-center justify-center gap-2 rounded-lg border border-[#f5551d]/30 bg-[#f5551d]/10 px-3 py-2 text-xs font-semibold text-[#f5551d] animate-in fade-in-50">
+            <div className="flex items-center justify-center gap-2 rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-semibold text-primary animate-in fade-in-50">
               <CheckCircle2 className="size-4" />
-              <span>Waitlist VIP Invitation Verified</span>
+              <span>Signing up with your waitlist invite</span>
             </div>
           </>
         )}
@@ -216,7 +246,7 @@ export function SignupForm({
             id="email"
             name="email"
             type="email"
-            placeholder="creator@cinespace.film"
+            placeholder="creator@cinespace.pro"
             value={email}
             onChange={(e) => {
               setEmail(e.target.value);
@@ -255,10 +285,12 @@ export function SignupForm({
               className="pr-10"
               autoComplete="new-password"
             />
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="icon-xs"
               onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors p-1"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
               aria-label={showPassword ? "Hide password" : "Show password"}
             >
               {showPassword ? (
@@ -266,13 +298,13 @@ export function SignupForm({
               ) : (
                 <Eye className="size-4" />
               )}
-            </button>
+            </Button>
           </div>
           {fieldErrors.password && (
             <FieldError errors={[{ message: fieldErrors.password }]} />
           )}
           <FieldDescription>
-            Must be at least 8 characters long.
+            Use at least {PASSWORD_MIN_LENGTH} characters.
           </FieldDescription>
         </Field>
 
@@ -298,10 +330,12 @@ export function SignupForm({
               className="pr-10"
               autoComplete="new-password"
             />
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="icon-xs"
               onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors p-1"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
               aria-label={
                 showConfirmPassword ? "Hide password" : "Show password"
               }
@@ -311,7 +345,7 @@ export function SignupForm({
               ) : (
                 <Eye className="size-4" />
               )}
-            </button>
+            </Button>
           </div>
           {fieldErrors.confirmPassword && (
             <FieldError errors={[{ message: fieldErrors.confirmPassword }]} />
@@ -319,7 +353,36 @@ export function SignupForm({
         </Field>
 
         <Field>
-          <Button type="submit" disabled={isPending} className="w-full">
+          <label className="flex items-start gap-3 text-sm leading-snug text-muted-foreground">
+            <input
+              type="checkbox"
+              name="accept_terms"
+              checked={acceptTerms}
+              onChange={(e) => {
+                setAcceptTerms(e.target.checked);
+                if (e.target.checked && error === TERMS_REQUIRED) setError(null);
+              }}
+              disabled={isPending}
+              className="mt-0.5 size-4 shrink-0 accent-primary"
+            />
+            <span>
+              I agree to the{" "}
+              <Link href="/terms" target="_blank" className="font-medium text-foreground underline underline-offset-4">
+                Terms of Service
+              </Link>{" "}
+              and the{" "}
+              <Link href="/privacy" target="_blank" className="font-medium text-foreground underline underline-offset-4">
+                Privacy Policy
+              </Link>
+              .
+            </span>
+          </label>
+        </Field>
+
+        <TurnstileWidget ref={captchaRef} action="signup" onToken={setCaptchaToken} />
+
+        <Field>
+          <Button type="submit" disabled={isPending || waitingForCaptcha} className="w-full">
             {isPending ? (
               <>
                 <Loader2 className="mr-2 size-4 animate-spin" />
@@ -409,7 +472,7 @@ export function SignupForm({
         <FieldDescription className="text-center pt-2">
           Already have an account?{" "}
           <Link
-            href="/login"
+            href={returnTo ? `/login?redirect=${encodeURIComponent(returnTo)}` : "/login"}
             className="font-medium text-foreground underline underline-offset-4 hover:text-primary transition-colors"
           >
             Sign in

@@ -20,13 +20,19 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "@/components/ui/sidebar"
+import {
+  Typography,
+  TypographySpan,
+  TypographySmall,
+  TypographyMuted,
+  TypographyKicker,
+} from "@/components/ui/typography"
 
 export interface WorkspaceItem {
   id?: string
   name: string
   slug?: string
   plan?: string
-  accountType?: string
   logo?: React.ElementType | string | null
   accentColor?: string | null
 }
@@ -35,6 +41,8 @@ export interface WorkspaceSwitcherProps {
   workspaces?: WorkspaceItem[]
   teams?: WorkspaceItem[]
   activeSlug?: string
+  /** The user may create another workspace (an active plan with team seats). */
+  canCreateWorkspace?: boolean
   onSwitchWorkspace?: (slug: string) => void
 }
 
@@ -42,6 +50,7 @@ export function WorkspaceSwitcher({
   workspaces,
   teams,
   activeSlug,
+  canCreateWorkspace = false,
   onSwitchWorkspace,
 }: WorkspaceSwitcherProps) {
   const list = workspaces || teams || []
@@ -93,16 +102,16 @@ export function WorkspaceSwitcher({
               size="lg"
               className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground hover:bg-sidebar-accent/50 transition-colors rounded-xl"
             >
-              <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-gradient-to-br from-[#f5551d] to-[#ff8a45] text-black font-bold text-xs shadow-md shadow-[#f5551d]/20 shrink-0">
+              <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground font-bold text-xs shadow-md shadow-primary/20 shrink-0">
                 {initials}
               </div>
               <div className="grid flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:hidden">
-                <span className="truncate font-bold text-sidebar-foreground">
+                <TypographySpan variant="small" className="truncate font-bold text-sidebar-foreground">
                   {activeWorkspace.name}
-                </span>
-                <span className="truncate text-xs text-muted-foreground font-mono">
-                  {activeWorkspace.plan || "Studio"}
-                </span>
+                </TypographySpan>
+                <TypographySpan variant="muted" className="truncate text-xs ">
+                  {activeWorkspace.plan || "Workspace"}
+                </TypographySpan>
               </div>
               <ChevronsUpDown className="ml-auto size-4 text-muted-foreground group-data-[collapsible=icon]:hidden" />
             </SidebarMenuButton>
@@ -114,8 +123,10 @@ export function WorkspaceSwitcher({
             side={isMobile ? "bottom" : "right"}
             sideOffset={8}
           >
-            <DropdownMenuLabel className="text-xs text-muted-foreground font-mono px-2 py-1 uppercase tracking-wider">
-              Workspaces
+            <DropdownMenuLabel className="px-2 py-1">
+              <TypographySpan variant="kicker" className="text-xs text-muted-foreground  uppercase tracking-wider">
+                Workspaces
+              </TypographySpan>
             </DropdownMenuLabel>
 
             {list.map((ws, index) => {
@@ -138,36 +149,41 @@ export function WorkspaceSwitcher({
                   </div>
                   <div className="flex flex-col flex-1 truncate">
                     <div className="flex items-center gap-1.5 truncate">
-                      <span className="font-semibold text-foreground truncate">{ws.name}</span>
-                      {ws.accountType === "studio" && (
-                        <span className="text-[9px] bg-primary/20 text-primary font-bold px-1 rounded">
-                          Studio
-                        </span>
-                      )}
+                      <TypographySpan variant="small" className="font-semibold text-foreground truncate">
+                        {ws.name}
+                      </TypographySpan>
                     </div>
-                    <span className="text-[10px] text-muted-foreground">{ws.plan || (ws.accountType === "studio" ? "Studio • 5 Seats" : "Personal")}</span>
+                    <TypographySpan variant="muted" className="text-[10px]">
+                      {ws.plan}
+                    </TypographySpan>
                   </div>
                   {isCurrent && <Check className="size-3.5 text-primary ml-auto" />}
-                  <DropdownMenuShortcut className="text-[10px] font-mono text-muted-foreground">
+                  <DropdownMenuShortcut className="text-[10px]  text-muted-foreground">
                     ⌘{index + 1}
                   </DropdownMenuShortcut>
                 </DropdownMenuItem>
               )
             })}
 
-            <DropdownMenuSeparator className="bg-border my-1" />
+            {canCreateWorkspace && (
+              <>
+                <DropdownMenuSeparator className="bg-border my-1" />
 
-            <DropdownMenuItem
-              asChild
-              className="gap-2.5 p-2 rounded-xl text-xs font-semibold text-primary hover:bg-primary/15 cursor-pointer transition-colors"
-            >
-              <Link href="/new-workspace">
-                <div className="flex size-6 items-center justify-center rounded-md border border-primary/40 bg-primary/10">
-                  <Plus className="size-3.5 text-primary" />
-                </div>
-                <span>Create Workspace</span>
-              </Link>
-            </DropdownMenuItem>
+                <DropdownMenuItem
+                  asChild
+                  className="gap-2.5 p-2 rounded-xl text-xs font-semibold text-primary hover:bg-primary/15 cursor-pointer transition-colors"
+                >
+                  <Link href="/new-workspace">
+                    <div className="flex size-6 items-center justify-center rounded-md border border-primary/40 bg-primary/10">
+                      <Plus className="size-3.5 text-primary" />
+                    </div>
+                    <TypographySpan variant="small" className="text-xs font-semibold">
+                      Create Workspace
+                    </TypographySpan>
+                  </Link>
+                </DropdownMenuItem>
+              </>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       </SidebarMenuItem>

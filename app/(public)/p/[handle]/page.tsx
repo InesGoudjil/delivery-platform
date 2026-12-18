@@ -1,15 +1,14 @@
 import type { Metadata } from "next";
-import { getServerServices } from "@/core/server";
+import { cache } from "react";
+import { getServerAdminServices } from "@/core/server";
 import { resolveMediaUrl, resolveThumbnailUrl } from "@/lib/media";
 import {
   PortfolioAsset,
   PortfolioProject,
   FilmmakerProfile,
   PortfolioExperienceItem,
-  DEFAULT_PROFILE_TEMPLATE,
   PublicFeaturedItem,
 } from "@/lib/portfolio-data";
-import { DEMO_PORTFOLIO_PROJECTS, DEMO_PORTFOLIO_ASSETS } from "@/lib/demo-portfolio";
 import { PortfolioProvider } from "./_components/portfolio-context";
 import { PortfolioHeader } from "./_components/portfolio-header";
 import { PortfolioHero } from "./_components/portfolio-hero";
@@ -19,35 +18,91 @@ import { PortfolioCta } from "./_components/portfolio-cta";
 import { PortfolioFooter } from "./_components/portfolio-footer";
 import { PortfolioModals } from "./_components/portfolio-modals";
 import { AmbientBackground } from "@/components/ui/ambient-background";
+import { AccentThemeProvider } from "@/components/theme/accent-theme-provider";
+import { notFound } from "next/navigation";
+import { createScopedLogger } from "@/lib/logger";
+import { presignPrivateMediaUrl } from "@/lib/media-server";
+import { numericAspectRatio } from "@/lib/media-ratios";
+import { isR2KeyInWorkspace, parseStoredMedia } from "@/lib/storage/keys";
+import type { IStorageProvider } from "@/core/providers/storage";
+import type { AssetVersion } from "@/core/entities/asset";
+
+const log = createScopedLogger({ page: "PublicPortfolio" });
+
+// Rendered on every request. Private files shown here (pieces published from a delivery) are
+// signed for 6 hours, and a cached page can be served long after it was rendered (the cache
+// serves the old copy while it re-renders), so its links could already have expired.
+export const dynamic = "force-dynamic";
+const SIGNED_URL_SECONDS = 6 * 60 * 60;
+/** Shape used when a file's stored aspect ratio can't be read (the column defaults to 16:9). */
+const DEFAULT_ASSET_RATIO = 16 / 9;
+
+/**
+ * A stored media value as a URL a visitor can load: private files of this workspace are
+ * signed for a few hours, public files and Stream videos pass through, and anything that
+ * points outside this workspace is dropped.
+ */
+async function publicMediaUrl(value: string | null | undefined, storage: IStorageProvider, workspaceId: string) {
+  const parsed = parseStoredMedia(value);
+  if (!parsed) return "";
+  if (parsed.kind === "r2") {
+    if (!isR2KeyInWorkspace(parsed.key, workspaceId)) return "";
+    if (parsed.visibility === "private") {
+      return presignPrivateMediaUrl(parsed.key, storage, { workspaceId, expiresInSeconds: SIGNED_URL_SECONDS });
+    }
+  }
+  return resolveMediaUrl(value);
+}
 
 interface PageProps {
   params: Promise<{ handle: string }>;
 }
 
+/**
+ * The workspace at this handle (its slug, or its portfolio's slug) and its portfolio, when the
+ * portfolio is published and the studio isn't suspended; otherwise null. Cached per request, so
+ * the metadata and the page share one lookup.
+ */
+const findPublishedPortfolio = cache(async (handle: string) => {
+  const services = await getServerAdminServices({ area: "portfolio" });
+  let workspace = await services.workspace.getWorkspaceBySlug(handle).catch(() => null);
+  let portfolio = workspace ? await services.portfolio.getPortfolioByWorkspace(workspace.id).catch(() => null) : null;
+  if (!workspace) {
+    const publicView = await services.portfolio.getPublicPortfolio(handle).catch(() => null);
+    if (publicView) {
+      workspace = await services.workspace.getWorkspaceById(publicView.workspaceId).catch(() => null);
+      portfolio = workspace ? await services.portfolio.getPortfolioByWorkspace(workspace.id).catch(() => null) : null;
+    }
+  }
+  // A suspended studio's portfolio is gone for visitors, like an unpublished one.
+  if (!workspace || !portfolio || !portfolio.isPublished || workspace.suspendedAt) return null;
+  return { services, workspace, portfolio };
+});
+
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { handle } = await params;
   try {
-    const services = await getServerServices();
-    let workspace = await services.workspace.getWorkspaceBySlug(handle);
-    let portfolio = null;
-
-    if (workspace) {
-      portfolio = await services.portfolio.getPortfolioByWorkspace(workspace.id);
-    } else {
-      const publicView = await services.portfolio.getPublicPortfolio(handle);
-      if (publicView) {
-        portfolio = publicView;
-        workspace = await services.workspace.getWorkspaceById(publicView.workspaceId);
-      }
+    const found = await findPublishedPortfolio(handle);
+    if (!found) {
+      return { title: "Portfolio | CineSpace", robots: { index: false, follow: false } };
     }
+    const { workspace, portfolio } = found;
 
     const title = workspace?.brandName
       ? `${workspace.brandName} — Portfolio`
-      : portfolio?.title || "Pedro Concreato — Portfolio";
+      : portfolio?.title || `${handle.charAt(0).toUpperCase() + handle.slice(1)} — Portfolio`;
     const description =
-      portfolio?.bio || "Commercial films & luxury visual portfolio across the Gulf.";
+      portfolio?.bio || `${title} showcase and visual portfolio.`;
+    // Link previews are cached by other sites: only public images, never signed private ones.
+    const coverValue =
+      portfolio?.appearance?.heroCover?.thumbnailUrl ||
+      portfolio?.appearance?.heroCover?.mediaUrl ||
+      portfolio?.coverAssetUrl;
+    const cover = parseStoredMedia(coverValue);
     const coverUrl =
-      resolveMediaUrl(portfolio?.coverAssetUrl) || "/images/hero.jpg";
+      (cover?.kind === "r2" && cover.visibility === "public" && workspace && isR2KeyInWorkspace(cover.key, workspace.id)
+        ? resolveMediaUrl(coverValue)
+        : "") || "/images/hero.jpg";
 
     return {
       title: `${title} | CineSpace`,
@@ -60,135 +115,83 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     };
   } catch {
     return {
-      title: "Pedro Concreato — Portfolio | CineSpace",
-      description: "Commercial films & luxury visual portfolio across the Gulf.",
+      title: `${handle.charAt(0).toUpperCase() + handle.slice(1)} — Portfolio | CineSpace`,
+      description: "Visual portfolio and commercial showcase.",
     };
   }
 }
 
 export default async function PublicPortfolioPage({ params }: PageProps) {
   const { handle } = await params;
-  const services = await getServerServices();
 
-  let workspace = null;
-  let portfolio = null;
+  // 1. The workspace by its slug, or by its portfolio's slug. Only published portfolios.
+  const found = await findPublishedPortfolio(handle);
+  if (!found) notFound();
+  const { services, workspace, portfolio } = found;
+  const workspaceId = workspace.id;
+  const storage = services.storage;
 
-  try {
-    // 1. Resolve Workspace by slug, public portfolio slug, or first workspace
-    workspace = await services.workspace.getWorkspaceBySlug(handle);
-
-    if (!workspace) {
-      const publicView = await services.portfolio.getPublicPortfolio(handle);
-      if (publicView) {
-        portfolio = publicView;
-        workspace = await services.workspace.getWorkspaceById(publicView.workspaceId);
-      }
-    }
-
-    if (!workspace) {
-      const allWorkspaces = await services.workspace.listAllWorkspaces();
-      workspace =
-        allWorkspaces.find((w) => w.slug === handle) ||
-        allWorkspaces[0] ||
-        null;
-    }
-
-    // 2. Fetch or Create Portfolio domain entity
-    if (workspace && !portfolio) {
-      portfolio = await services.portfolio.getOrCreatePortfolio(
-        workspace.id,
-        `${workspace.brandName} Portfolio`,
-        workspace.slug
-      );
-    }
-  } catch (err: any) {
-    console.warn("Notice resolving workspace/portfolio:", err?.message || err);
-  }
-
-  // 3. Fetch Real Projects, Standalone Assets, and Deliveries from DB
+  // 2. Published showcase projects of this portfolio, the standalone pieces, the plan's features
+  //    and the owner's profile (their photo), all at once.
+  const ownerProfileLoad = workspace.ownerId
+    ? services.profile.getProfile(workspace.ownerId).catch((err) => {
+        log.warn({ err, ownerId: workspace.ownerId }, "Could not load owner profile avatar");
+        return null;
+      })
+    : Promise.resolve(null);
   let dbProjects: any[] = [];
-  let wsProjects: any[] = [];
-  let wsDeliveries: any[] = [];
   let standaloneAssets: any[] = [];
-
   let workspaceFeatures: any = null;
-  if (workspace) {
-    try {
-      const [pProjects, wProjects, unassigned, deliveries, features] = await Promise.all([
-        portfolio ? services.project.listPortfolioProjects(portfolio.id) : [],
-        services.project.listWorkspaceProjects(workspace.id),
-        services.asset.listUnassignedAssets(workspace.id),
-        services.delivery.listWorkspaceDeliveries(workspace.id),
-        services.subscription.getFeatures(workspace.id),
-      ]);
-      dbProjects = pProjects;
-      wsProjects = wProjects;
-      standaloneAssets = unassigned;
-      wsDeliveries = deliveries;
-      workspaceFeatures = features;
-    } catch (err: any) {
-      console.warn("Notice fetching database assets/projects:", err?.message || err);
-    }
+  try {
+    const [pProjects, pieces, features] = await Promise.all([
+      services.project.listPortfolioProjects(portfolio.id),
+      services.asset.listPortfolioAssets(workspaceId),
+      services.subscription.getFeatures(workspaceId),
+    ]);
+    dbProjects = pProjects.filter((p: any) => p.isPublished !== false && p.workspaceId === workspaceId);
+    standaloneAssets = pieces;
+    workspaceFeatures = features;
+  } catch (err: any) {
+    log.warn({ err, workspaceId }, "Notice fetching portfolio projects and pieces");
   }
 
-  // Merge unique projects from DB
-  const projectMap = new Map<string, any>();
-  dbProjects.forEach((p) => projectMap.set(p.id, p));
-  wsProjects.forEach((p) => {
-    if (!projectMap.has(p.id)) projectMap.set(p.id, p);
-  });
-
-  // Include delivered client projects from deliveries table
-  wsDeliveries.forEach((d) => {
-    if (!projectMap.has(d.id)) {
-      projectMap.set(d.id, {
-        id: d.id,
-        title: d.title,
-        clientName: d.title,
-        description: d.description || "Delivered commercial production.",
-        category: "Commercial Delivery",
-        coverAssetUrl: null,
-        year: d.deliveryDate ? new Date(d.deliveryDate).getFullYear().toString() : "2026",
-        location: d.location || "UAE",
-        sourceDeliveryId: d.id,
-      });
-    }
-  });
-
-  const combinedProjects = Array.from(projectMap.values());
-
-  // 4. Extract Real Assets for each project
   const realProjects: PortfolioProject[] = [];
-  const realAssets: PortfolioAsset[] = [];
+  const standalonePortfolioAssets: PortfolioAsset[] = [];
+  const projectLinkedAssets: PortfolioAsset[] = [];
 
-  for (const p of combinedProjects) {
-    const deliveryIdToQuery = p.sourceDeliveryId || p.id;
-    let assets = await services.asset.listAssets(deliveryIdToQuery);
-    if (assets.length === 0 && p.id !== deliveryIdToQuery) {
-      assets = await services.asset.listAssets(p.id);
-    }
+  // 3. The files linked to every project and the active version of every file, in a few queries
+  //    for the whole page (not a few per project and one per file).
+  const [projectsWithAssets, pieceVersions] = await Promise.all([
+    services.project.withProjectAssets(dbProjects).catch((err) => {
+      log.warn({ err, workspaceId }, "Could not load the files of the portfolio's projects");
+      return null;
+    }),
+    services.asset.getActiveVersions(standaloneAssets.map((a: any) => a.id)).catch((err) => {
+      log.warn({ err, workspaceId }, "Could not load the versions of the portfolio's pieces");
+      return new Map<string, AssetVersion>();
+    }),
+  ]);
+
+  //    Each project shows only the files linked to it (project_assets), never the rest of
+  //    its source delivery, and nothing in Trash or from another workspace.
+  for (const [index, p] of dbProjects.entries()) {
+    const assets = (projectsWithAssets?.[index]?.assets ?? []).filter(
+      (a: any) => a?.workspaceId === workspaceId && !a.isArchived
+    );
 
     const projectAssetIds: string[] = [];
-
     for (const a of assets) {
-      const activeVersion = await services.asset.getActiveVersion(a.id);
+      const activeVersion = a.activeVersion ?? null;
       const isStill = a.type === "photo_gallery" || a.category === "still";
-      const rawMedia = resolveMediaUrl(
-        activeVersion?.rawFileUrl ||
-        activeVersion?.hlsManifestUrl ||
-        activeVersion?.thumbnailUrl ||
-        ""
+      const rawMedia = await publicMediaUrl(
+        activeVersion?.hlsManifestUrl || activeVersion?.rawFileUrl || activeVersion?.thumbnailUrl,
+        storage,
+        workspaceId
       );
-      const rawThumb = resolveThumbnailUrl(
-        activeVersion?.thumbnailUrl,
-        rawMedia,
-        isStill
-      );
+      const thumb = await publicMediaUrl(activeVersion?.thumbnailUrl, storage, workspaceId);
+      const rawThumb = resolveThumbnailUrl(thumb, rawMedia, isStill);
 
-      let ar = 1.6;
-      if (a.aspectRatio === "9:16") ar = 0.5625;
-      else if (a.aspectRatio === "1:1") ar = 1.0;
-      else if (a.aspectRatio === "4:3") ar = 1.33;
+      const ar = numericAspectRatio(a.aspectRatio) ?? DEFAULT_ASSET_RATIO;
 
       let tc = "—";
       if (activeVersion?.durationSeconds) {
@@ -197,7 +200,7 @@ export default async function PublicPortfolioPage({ params }: PageProps) {
         tc = `${mins}:${secs < 10 ? "0" : ""}${secs}`;
       }
 
-      const assetItem: PortfolioAsset = {
+      projectLinkedAssets.push({
         id: a.id,
         kind: isStill ? "still" : "film",
         cat: p.clientName || p.category || p.title,
@@ -206,19 +209,15 @@ export default async function PublicPortfolioPage({ params }: PageProps) {
         ar,
         tc,
         image: rawThumb || rawMedia || "/images/hero.jpg",
-        videoUrl: isStill ? undefined : (rawMedia || undefined),
-        resolution: isStill ? "High Res" : "4K 60fps",
-      };
-
-      realAssets.push(assetItem);
+        videoUrl: isStill ? undefined : rawMedia || undefined,
+        resolution: isStill ? "High Res" : "HD 60fps",
+      });
       projectAssetIds.push(a.id);
     }
 
     const projectCover =
-      resolveMediaUrl(p.coverAssetUrl) ||
-      (projectAssetIds.length > 0
-        ? realAssets.find((a) => a.id === projectAssetIds[0])?.image
-        : "") ||
+      (await publicMediaUrl(p.coverAssetUrl, storage, workspaceId)) ||
+      (projectAssetIds.length > 0 ? projectLinkedAssets.find((a) => a.id === projectAssetIds[0])?.image : "") ||
       "/images/hero.jpg";
 
     realProjects.push({
@@ -226,8 +225,9 @@ export default async function PublicPortfolioPage({ params }: PageProps) {
       title: p.title,
       client: p.clientName || p.category || p.title,
       desc: p.description || `A cinematic showcase project featuring ${p.title}.`,
-      date: p.year || "2026",
-      location: p.location || "UAE",
+      // Only what the studio entered: these used to default to a demo year and country.
+      date: p.year || "",
+      location: p.location || "",
       cover: projectAssetIds[0] || p.id,
       coverImage: projectCover,
       tc: `${projectAssetIds.length} ${projectAssetIds.length === 1 ? "asset" : "assets"}`,
@@ -235,26 +235,19 @@ export default async function PublicPortfolioPage({ params }: PageProps) {
     });
   }
 
-  // 5. Extract Standalone Assets (unassigned stills and films)
+  // 4. Standalone pieces (explicitly marked as portfolio pieces, in curated sort_order)
   for (const a of standaloneAssets) {
-    const activeVersion = await services.asset.getActiveVersion(a.id);
+    const activeVersion = pieceVersions.get(a.id) ?? null;
     const isStill = a.type === "photo_gallery" || a.category === "still";
-    const rawMedia = resolveMediaUrl(
-      activeVersion?.rawFileUrl ||
-      activeVersion?.hlsManifestUrl ||
-      activeVersion?.thumbnailUrl ||
-      ""
+    const rawMedia = await publicMediaUrl(
+      activeVersion?.hlsManifestUrl || activeVersion?.rawFileUrl || activeVersion?.thumbnailUrl,
+      storage,
+      workspaceId
     );
-    const rawThumb = resolveThumbnailUrl(
-      activeVersion?.thumbnailUrl,
-      rawMedia,
-      isStill
-    );
+    const thumb = await publicMediaUrl(activeVersion?.thumbnailUrl, storage, workspaceId);
+    const rawThumb = resolveThumbnailUrl(thumb, rawMedia, isStill);
 
-    let ar = 1.6;
-    if (a.aspectRatio === "9:16") ar = 0.5625;
-    else if (a.aspectRatio === "1:1") ar = 1.0;
-    else if (a.aspectRatio === "4:3") ar = 1.33;
+    const ar = numericAspectRatio(a.aspectRatio) ?? DEFAULT_ASSET_RATIO;
 
     let tc = "—";
     if (activeVersion?.durationSeconds) {
@@ -263,7 +256,7 @@ export default async function PublicPortfolioPage({ params }: PageProps) {
       tc = `${mins}:${secs < 10 ? "0" : ""}${secs}`;
     }
 
-    realAssets.push({
+    standalonePortfolioAssets.push({
       id: a.id,
       kind: isStill ? "still" : "film",
       cat: a.category || (isStill ? "Stills" : "Films"),
@@ -272,38 +265,19 @@ export default async function PublicPortfolioPage({ params }: PageProps) {
       ar,
       tc,
       image: rawThumb || rawMedia || "/images/hero.jpg",
-      videoUrl: isStill ? undefined : (rawMedia || undefined),
-      resolution: isStill ? "High Res" : "4K 60fps",
+      videoUrl: isStill ? undefined : rawMedia || undefined,
+      resolution: isStill ? "High Res" : "HD 60fps",
     });
   }
+
+  // Standalone pieces come first in their curated editor order, followed by project-linked assets.
+  const realAssets: PortfolioAsset[] = [...standalonePortfolioAssets, ...projectLinkedAssets];
 
   // 7. Real Experience from Database Entity
   const realExperiences: PortfolioExperienceItem[] = (
     portfolio?.experience && Array.isArray(portfolio.experience) && portfolio.experience.length > 0
       ? portfolio.experience
-      : [
-          {
-            id: "exp-1",
-            role: "Commercial Director & Cinematographer",
-            company: "Gulf Brand Campaigns & Launches",
-            period: "2022 — Present",
-            description: "Directing high-impact commercial campaigns and brand launches for prestige automotive, hospitality, and luxury brands across the UAE.",
-          },
-          {
-            id: "exp-2",
-            role: "Lead DP & Colorist",
-            company: "Independent Studio · Dubai & Sharjah",
-            period: "2020 — 2022",
-            description: "Spearheaded camera operation and DaVinci Resolve color grading for fashion editorial films and private client high-end events.",
-          },
-          {
-            id: "exp-3",
-            role: "Automotive & Action Filmmaker",
-            company: "Prestige Track & Supercar Media",
-            period: "2018 — 2020",
-            description: "Captured high-speed dynamic tracking, roller shots, and precision anamorphic cinema reels across Yas Marina and Dubai Autodrome.",
-          },
-        ]
+      : []
   ).map((exp: any, idx: number) => ({
     id: exp.id || `exp_${idx}`,
     role: exp.role || "Director / Cinematographer",
@@ -315,14 +289,8 @@ export default async function PublicPortfolioPage({ params }: PageProps) {
   }));
 
   // 8. Dynamic Projects & Assets Resolution
-  let finalProjects = realProjects;
-  let finalAssets = realAssets;
-
-  // Authentic demo fallback ONLY for the default Pedro demo handle if no DB media exists
-  if (finalProjects.length === 0 && finalAssets.length === 0 && handle.toLowerCase() === "pedro") {
-    finalProjects = DEMO_PORTFOLIO_PROJECTS;
-    finalAssets = DEMO_PORTFOLIO_ASSETS;
-  }
+  const finalProjects = realProjects;
+  const finalAssets = realAssets;
 
   // 9. Build Ordered Featured Items List from Appearance Settings
   const featuredItemIds: string[] = Array.isArray(portfolio?.appearance?.featuredItemIds)
@@ -389,68 +357,118 @@ export default async function PublicPortfolioPage({ params }: PageProps) {
 
   // 10. Profile, Branding, and Cover Resolution
   const brandName =
-    workspace?.brandName ||
-    (handle.toLowerCase() === "pedro" ? "Pedro Concreato" : handle.charAt(0).toUpperCase() + handle.slice(1));
+    workspace?.brandName || (handle.charAt(0).toUpperCase() + handle.slice(1));
+
+  // Distinct Brand Logo (Workspace level)
+  const brandLogo = workspace?.logoUrl ? resolveMediaUrl(workspace.logoUrl) : null;
+
+  // Distinct Filmmaker Avatar (Owner user_profile level)
+  const ownerProfile = await ownerProfileLoad;
+  const ownerAvatarUrl: string | null = ownerProfile?.avatarUrl ? resolveMediaUrl(ownerProfile.avatarUrl) : null;
+
+  const filmmakerAvatar = ownerAvatarUrl || brandLogo || "";
+  const heroCover = portfolio?.appearance?.heroCover || null;
+  // The hero can be a file picked from a delivery: sign private ones like any other piece.
+  const heroMediaUrl = await publicMediaUrl(heroCover?.mediaUrl, storage, workspaceId);
+  const heroThumbUrl = await publicMediaUrl(heroCover?.thumbnailUrl || heroCover?.mediaUrl, storage, workspaceId);
+  // The hero component reads the cover's own fields, so it gets them signed too: the stored
+  // values of a file picked from a delivery are private (/api/media/private/…), which answers
+  // 401 to anyone outside the studio, so visitors saw a black hero.
+  const visitorHeroCover = heroCover
+    ? {
+        ...heroCover,
+        mediaUrl: heroCover.mediaUrl ? heroMediaUrl || null : null,
+        thumbnailUrl: heroCover.thumbnailUrl ? heroThumbUrl || null : null,
+      }
+    : null;
+  const portfolioCoverUrl = await publicMediaUrl(portfolio?.coverAssetUrl, storage, workspaceId);
 
   const coverSelected =
-    resolveMediaUrl(portfolio?.coverAssetUrl) ||
+    (heroCover?.mediaUrl ? heroMediaUrl || null : null) ||
+    portfolioCoverUrl ||
     featuredItems[0]?.thumbnailUrl ||
     (finalProjects.length > 0 ? finalProjects[0].coverImage : "") ||
     (finalAssets.length > 0 ? finalAssets[0].image : "") ||
     "/images/hero.jpg";
 
+  const filmsCount = finalAssets.filter((a) => a.kind === "film").length;
+  const projectsCount = finalProjects.length;
+
   const profile: FilmmakerProfile = {
     name: brandName,
     handle: workspace?.slug || handle,
     title: portfolio?.title || `${brandName} Portfolio`,
-    avatar: resolveMediaUrl(workspace?.logoUrl) || "/images/about-img.png",
+    avatar: filmmakerAvatar,
+    logoUrl: brandLogo,
+    heroCover: visitorHeroCover,
     bio:
       portfolio?.bio ||
-      `${brandName} is a filmmaker and creative director based between Dubai and Sharjah. Over six years he's shot brand films, weddings, and launch content across the Gulf — story first, craft you don't notice. He shoots, directs, and grades his own work, and cares as much about how a film is delivered as how it's made.`,
-    tagline: "Commercial Films & Luxury Visuals across the Gulf",
+      `${brandName} is a creative production studio specializing in commercial visual storytelling and cinematic delivery.`,
+    tagline: "Commercial Films & Visual Storytelling",
     heroImage: coverSelected,
-    featuredProjectId: featuredItems[0]?.id || finalProjects[0]?.id || finalAssets[0]?.id || undefined,
+    featuredProjectId: heroCover?.assetId || featuredItems[0]?.id || finalProjects[0]?.id || finalAssets[0]?.id || undefined,
     stats: {
-      filmsDelivered: portfolio?.stats?.projects || `${finalAssets.filter((a) => a.kind === "film").length || "80+"}`,
-      experienceYears: portfolio?.stats?.years || "6 YRS",
-      based: portfolio?.stats?.location || "UAE",
+      filmsDelivered: portfolio?.stats?.projects || (filmsCount > 0 ? `${filmsCount}` : projectsCount > 0 ? `${projectsCount}` : "0"),
+      experienceYears: portfolio?.stats?.years || "—",
+      based: portfolio?.stats?.location || "Global",
     },
     experience: realExperiences,
-    whatsappNumber: portfolio?.whatsappNumber || "+971501234567",
-    email: `${workspace?.slug || handle}@cinespace.film`,
+    whatsappNumber: portfolio?.whatsappNumber || "",
+    email: `${workspace?.slug || handle}@cinespace.pro`,
     cta: {
-      title: "EVERY FRAME,\nCONSIDERED.",
-      subtitle: "Brand films, weddings, and launch content — made across the Gulf.",
-      image: "/images/cta.jpg",
+      title: "LET'S CREATE\nTOGETHER.",
+      subtitle: "Brand films, commercial campaigns, and launch content.",
+      image: "/images/hero.jpg",
     },
+    accentColor:workspace?.accentColor
   };
 
-  // Filter projects to only featured projects if specified by the user
-  const featuredProjects = featuredItemIds
-    .map((id) => finalProjects.find((p) => String(p.id) === String(id)))
-    .filter((p): p is PortfolioProject => Boolean(p));
+  // Display showcase projects (prioritizing featured projects first)
+  const projectsToDisplay = [...finalProjects].sort((a, b) => {
+    const aFeat = featuredItemIds.includes(String(a.id));
+    const bFeat = featuredItemIds.includes(String(b.id));
+    if (aFeat && !bFeat) return -1;
+    if (!aFeat && bFeat) return 1;
+    return 0;
+  });
 
-  const projectsToDisplay = featuredProjects.length > 0 ? featuredProjects : finalProjects;
+  // Display project assets and standalone video/still assets (prioritizing featured items first)
+  const assetsToDisplay = [...finalAssets].sort((a, b) => {
+    const aFeat = featuredItemIds.includes(String(a.id));
+    const bFeat = featuredItemIds.includes(String(b.id));
+    if (aFeat && !bFeat) return -1;
+    if (!aFeat && bFeat) return 1;
+    return 0;
+  });
 
-  // Filter assets to those belonging to the displayed featured projects,
-  // PLUS any assets explicitly pinned in featuredItemIds.
-  const featuredProjectAssetIds = new Set(
-    projectsToDisplay.flatMap((p) => p.assetIds.map(String))
-  );
+  // If heroCover is set, synthesize a primaryFeatured item from it
+  let primaryFeatured: PublicFeaturedItem | null = null;
+  if (heroCover && heroCover.mediaUrl) {
+    const matchedAsset = finalAssets.find((a) => String(a.id) === String(heroCover.assetId));
+    primaryFeatured = {
+      id: String(heroCover.assetId || "hero_cover"),
+      title: heroCover.title || (matchedAsset?.title) || brandName,
+      category: heroCover.category || (heroCover.type === "video" ? "Featured Film" : "Featured Still"),
+      type: heroCover.type === "still" ? "still" : "film",
+      thumbnailUrl: heroThumbUrl,
+      videoUrl: heroCover.type === "video" ? heroMediaUrl || undefined : undefined,
+      aspectRatio: heroCover.aspectRatio,
+      asset: matchedAsset || {
+        id: heroCover.assetId || "hero_cover",
+        kind: heroCover.type === "still" ? "still" : "film",
+        cat: heroCover.category || "Featured Cut",
+        title: heroCover.title || brandName,
+        desc: "",
+        ar: heroCover.aspectRatio === "21:9" ? 21 / 9 : 16 / 9,
+        tc: "",
+        image: heroThumbUrl,
+        videoUrl: heroCover.type === "video" ? heroMediaUrl || undefined : undefined,
+      },
+    };
+  } else if (featuredItems.length > 0) {
+    primaryFeatured = featuredItems[0];
+  }
 
-  console.log("featured",featuredProjectAssetIds)
-  const explicitlyFeaturedAssetIds = new Set(featuredItemIds.map(String));
-
-  const assetsToDisplay =
-    featuredProjects.length > 0
-      ? finalAssets.filter(
-          (a) =>
-            featuredProjectAssetIds.has(String(a.id)) ||
-            explicitlyFeaturedAssetIds.has(String(a.id))
-        )
-      : finalAssets;
-
-  const primaryFeatured = featuredItems.length > 0 ? featuredItems[0] : null;
   const featuredProject =
     (primaryFeatured?.type === "project" && primaryFeatured.project) ||
     projectsToDisplay.find((p) => p.id === profile.featuredProjectId) ||
@@ -463,48 +481,60 @@ export default async function PublicPortfolioPage({ params }: PageProps) {
     null;
 
   return (
-    <PortfolioProvider
-      profile={profile}
-      projects={projectsToDisplay}
-      assets={assetsToDisplay}
-      primaryFeatured={primaryFeatured}
-    >
-      <div className="min-h-screen bg-[#0a0a0b] text-[#f6f3ec] font-sans antialiased selection:bg-[#f5551d] selection:text-black relative">
-        <AmbientBackground variant="full" />
-        <div className="relative z-10">
-          {/* 🎬 1. TOP NAVIGATION HEADER (Server Component) */}
-          <PortfolioHeader profile={profile} />
+    <AccentThemeProvider initialAccent={workspace?.accentColor || "#f5551d"}>
+      <PortfolioProvider
+        profile={profile}
+        projects={projectsToDisplay}
+        assets={assetsToDisplay}
+        appearance={portfolio?.appearance}
+        primaryFeatured={primaryFeatured}
+      >
+        {/* The first screen is header + gap + hero + gap. The header's row height and the gap
+            (the same as the page's side padding) are set here; the hero sizes itself from them. */}
+        <div className="min-h-screen bg-[#0a0a0b] text-[#f6f3ec] font-sans antialiased selection:bg-primary selection:text-primary-foreground relative [--portfolio-header-h:4rem] sm:[--portfolio-header-h:5rem] [--portfolio-gap:1rem] sm:[--portfolio-gap:1.5rem] lg:[--portfolio-gap:2rem]">
+          <AmbientBackground variant="subtle" showNoise={false} accentColor={workspace?.accentColor || undefined} />
+          <div className="relative z-10">
+            {/* 🎬 1. TOP NAVIGATION HEADER (Server Component) */}
+            <PortfolioHeader profile={profile} />
 
-          {/* MAIN BODY */}
-          <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-20 space-y-16 sm:space-y-24">
-            {/* 🌟 2. HERO / FEATURED HIGHLIGHT (Server Component) */}
-            <PortfolioHero
+            {/* MAIN BODY */}
+            <main className="w-full px-4 sm:px-6 lg:px-8 pt-(--portfolio-gap) pb-20">
+              {/* 🌟 2. HERO / FEATURED HIGHLIGHT (Server Component) */}
+              <PortfolioHero
+                profile={profile}
+                primaryFeatured={primaryFeatured}
+                featuredProject={featuredProject}
+                featuredAsset={featuredAsset}
+              />
+
+              {/* The gap under the hero is the same as the gap above it. */}
+              <div className="mt-(--portfolio-gap) space-y-16 sm:space-y-24">
+                {/* 📁 3. LATEST WORK & FILTER SEGMENTS (Client Component) */}
+                <LatestWork
+                  projects={projectsToDisplay}
+                  assets={assetsToDisplay}
+                  appearance={portfolio?.appearance}
+                />
+
+                {/* 👤 4. ABOUT SECTION (Server Component) */}
+                <PortfolioAbout profile={profile} />
+
+                {/* 🎬 5. END CTA BANNER (Server Component) */}
+                <PortfolioCta profile={profile} />
+              </div>
+            </main>
+
+            {/* 📜 6. FOOTER (Server Component) */}
+            <PortfolioFooter
               profile={profile}
-              primaryFeatured={primaryFeatured}
-              featuredProject={featuredProject}
-              featuredAsset={featuredAsset}
+              whiteLabel={Boolean(workspaceFeatures?.white_label)}
             />
 
-            {/* 📁 3. LATEST WORK & FILTER SEGMENTS (Client Component) */}
-            <LatestWork projects={projectsToDisplay} assets={assetsToDisplay} />
-
-            {/* 👤 4. ABOUT SECTION (Server Component) */}
-            <PortfolioAbout profile={profile} />
-
-            {/* 🎬 5. END CTA BANNER (Server Component) */}
-            <PortfolioCta profile={profile} />
-          </main>
-
-          {/* 📜 6. FOOTER (Server Component) */}
-          <PortfolioFooter
-            profile={profile}
-            whiteLabel={Boolean(workspaceFeatures?.white_label)}
-          />
-
-          {/* 🪟 7. INTERACTIVE MODALS (Client Component) */}
-          <PortfolioModals />
+            {/* 🪟 7. INTERACTIVE MODALS (Client Component) */}
+            <PortfolioModals />
+          </div>
         </div>
-      </div>
-    </PortfolioProvider>
+      </PortfolioProvider>
+    </AccentThemeProvider>
   );
 }

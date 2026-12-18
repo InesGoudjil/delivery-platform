@@ -1,12 +1,22 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { CheckCircle2, AlertCircle } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { CheckCircle2, Loader2 } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { TypographyMuted, TypographySpan } from "@/components/ui/typography";
+import { UniversalDialog } from "@/components/ui/universal-dialog";
+import type { ChangePlanResult } from "@/core/services/stripe.service";
 import { ActiveSubscriptionCard } from "./active-subscription-card";
 import { PlanComparisonGrid, PlanItem } from "./plan-comparison-grid";
 import { InvoicesHistoryCard } from "./invoices-history-card";
+import { SubscriptionFaq } from "./subscription-faq";
 import { Invoice } from "@/core/entities/invoice";
 import { WorkspaceFeatureConfig } from "@/core/entities/workspace";
+import { trackInitiateCheckout } from "@/lib/meta/pixel";
+import { withPostHog } from "@/lib/posthog/client";
 
 interface SubscriptionClientProps {
   workspaceId: string;
@@ -22,6 +32,8 @@ interface SubscriptionClientProps {
   canManageBilling?: boolean;
   hasBillingHistory?: boolean;
   initialBillingStatus?: "success" | "cancel" | null;
+  /** The plan picked on the landing page before signing up. */
+  chosenPlanSlug?: string | null;
 }
 
 export function SubscriptionClient({
@@ -38,74 +50,145 @@ export function SubscriptionClient({
   canManageBilling = true,
   hasBillingHistory = false,
   initialBillingStatus = null,
+  chosenPlanSlug = null,
 }: SubscriptionClientProps) {
-  const [toast, setToast] = useState<{ message: string; type?: "success" | "error" | "info" } | null>(null);
   const [loadingPlanId, setLoadingPlanId] = useState<string | null>(null);
   const [isLoadingPortal, setIsLoadingPortal] = useState(false);
   const [billingBanner, setBillingBanner] = useState<"success" | "cancel" | null>(initialBillingStatus);
+  const router = useRouter();
+  // A paying workspace confirms before its live subscription is switched (there is no Checkout page).
+  const [planChange, setPlanChange] = useState<{ plan: PlanItem; intervalChange: boolean } | null>(null);
+  const [isConfirmOpen, setIsConfirmOpen] = useState(false);
+  const [isSwitchingPlan, setIsSwitchingPlan] = useState(false);
 
   useEffect(() => {
+    if (initialBillingStatus !== "success" && initialBillingStatus !== "cancel") return;
+    // Clean query params from URL without triggering a full page refresh
+    window.history.replaceState({}, "", window.location.pathname);
+    // A fixed id, so the effect's second run in development updates the toast instead of
+    // adding another one.
     if (initialBillingStatus === "success") {
-      setToast({
-        message: "🎉 Payment confirmed! Your workspace subscription and feature limits have been upgraded.",
-        type: "success",
+      toast.success("Payment confirmed", {
+        id: "billing-status",
+        description: "Your workspace subscription and feature limits have been upgraded.",
       });
-      // Clean query params from URL without triggering a full page refresh
-      window.history.replaceState({}, "", window.location.pathname);
-    } else if (initialBillingStatus === "cancel") {
-      setToast({
-        message: "Checkout canceled. Your current workspace plan remains active.",
-        type: "info",
+    } else {
+      toast.info("Checkout canceled", {
+        id: "billing-status",
+        description: "Your current workspace plan remains active.",
       });
-      window.history.replaceState({}, "", window.location.pathname);
     }
   }, [initialBillingStatus]);
 
-  const showToast = (message: string, type: "success" | "error" | "info" = "info") => {
-    setToast({ message, type });
-    setTimeout(() => setToast(null), 4000);
+  const handleScrollToPlans = () => {
+    const el = document.getElementById("available-plans");
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth" });
+    }
   };
 
   const handleCheckout = async (plan: PlanItem) => {
     if (!canManageBilling) {
-      showToast("Only workspace owners or administrators can change subscriptions.", "error");
+      toast.error("Only the workspace owner can change subscriptions.");
       return;
     }
 
     if (!plan.stripePriceId) {
-      showToast(`Plan '${plan.name}' has no Stripe Price ID configured.`, "error");
+      toast.error(`Plan '${plan.name}' has no Stripe Price ID configured.`);
       return;
     }
 
     try {
       setLoadingPlanId(plan.id);
-      const res = await fetch("/api/stripe/checkout", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          workspaceId,
-          workspaceSlug,
-          planId: plan.id,
-        }),
+      trackInitiateCheckout({
+        planId: plan.id,
+        planName: plan.name,
+        value: (plan.priceCents || 0) / 100,
+        currency: plan.currency || "USD",
       });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Failed to initiate Stripe checkout");
-      }
-
-      if (data.url) {
-        window.location.href = data.url;
-      }
+      withPostHog((postHog) =>
+        postHog.capture("initiate_checkout", {
+          plan_id: plan.id,
+          plan_name: plan.name,
+          value: (plan.priceCents || 0) / 100,
+          currency: plan.currency || "USD",
+        })
+      );
+      handlePlanChangeResult(plan, await requestPlanChange(plan, false));
     } catch (err: any) {
-      showToast(`Checkout Error: ${err.message}`, "error");
+      toast.error("Couldn't start checkout", { description: err?.message || "Please try again." });
       setLoadingPlanId(null);
+    }
+  };
+
+  const requestPlanChange = async (plan: PlanItem, confirmed: boolean): Promise<ChangePlanResult> => {
+    const res = await fetch("/api/stripe/checkout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        workspaceId,
+        workspaceSlug,
+        planId: plan.id,
+        confirmed,
+      }),
+    });
+
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || "Failed to initiate Stripe checkout");
+    }
+    return data;
+  };
+
+  const handlePlanChangeResult = (plan: PlanItem, result: ChangePlanResult) => {
+    if (result.url) {
+      // Stripe Checkout, or the invoice Stripe needs paid to finish switching the plan.
+      window.location.href = result.url;
+      return;
+    }
+
+    setLoadingPlanId(null);
+    switch (result.action) {
+      case "confirm":
+        setPlanChange({ plan, intervalChange: result.intervalChange });
+        setIsConfirmOpen(true);
+        return;
+      case "updated":
+        toast.success(`Your workspace is now on ${result.planName}.`);
+        router.refresh();
+        return;
+      case "payment_required":
+        toast.error("Stripe couldn't take the payment for this change", {
+          description: "Pay the open invoice from the billing portal.",
+        });
+        router.refresh();
+        return;
+      default:
+        toast.error("Stripe did not return a checkout page. Please try again.");
+    }
+  };
+
+  const handleConfirmPlanChange = async () => {
+    if (!planChange) return;
+
+    try {
+      setIsSwitchingPlan(true);
+      const result = await requestPlanChange(planChange.plan, true);
+      setIsConfirmOpen(false);
+      handlePlanChangeResult(planChange.plan, result);
+    } catch (err) {
+      setIsConfirmOpen(false);
+      toast.error("Couldn't change the plan", {
+        description: err instanceof Error ? err.message : "Please try again.",
+      });
+    } finally {
+      setIsSwitchingPlan(false);
     }
   };
 
   const handleOpenPortal = async () => {
     if (!canManageBilling) {
-      showToast("Only workspace owners or administrators can access the billing portal.", "error");
+      toast.error("Only the workspace owner can access the billing portal.");
       return;
     }
 
@@ -129,77 +212,104 @@ export function SubscriptionClient({
         window.location.href = data.url;
       }
     } catch (err: any) {
-      showToast(`Portal Error: ${err.message}`, "error");
+      toast.error("Couldn't open the billing portal", { description: err?.message || "Please try again." });
       setIsLoadingPortal(false);
     }
   };
 
   return (
-    <div className="flex flex-col gap-8">
-      {/* Toast Notification */}
-      {toast && (
-        <div
-          className={`fixed bottom-6 right-6 z-50 font-semibold text-xs px-4 py-3 rounded-xl shadow-2xl animate-in fade-in slide-in-from-bottom-2 flex items-center gap-2.5 ${
-            toast.type === "error"
-              ? "bg-destructive text-destructive-foreground"
-              : toast.type === "success"
-                ? "bg-emerald-600 text-white"
-                : "bg-primary text-primary-foreground"
-          }`}
+    <TooltipProvider delay={150}>
+      <div className="flex flex-col gap-10">
+        {/* Confirm switching the subscription the workspace already pays for */}
+        <UniversalDialog
+          open={isConfirmOpen}
+          onOpenChange={(open) => {
+            if (!isSwitchingPlan) setIsConfirmOpen(open);
+          }}
+          size="sm"
+          title={`Switch to ${planChange?.plan.name ?? "this plan"}?`}
+          footer={
+            <>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setIsConfirmOpen(false)}
+                disabled={isSwitchingPlan}
+                className="text-xs"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                onClick={handleConfirmPlanChange}
+                disabled={isSwitchingPlan}
+                className="text-xs font-bold flex items-center gap-1.5"
+              >
+                {isSwitchingPlan && <Loader2 data-icon="inline-start" className="animate-spin size-3.5" />}
+                {isSwitchingPlan ? "Switching..." : `Switch to ${planChange?.plan.name ?? "this plan"}`}
+              </Button>
+            </>
+          }
         >
-          {toast.type === "success" ? (
-            <CheckCircle2 className="size-4 shrink-0" />
-          ) : toast.type === "error" ? (
-            <AlertCircle className="size-4 shrink-0" />
-          ) : null}
-          <span>{toast.message}</span>
-        </div>
-      )}
+          <TypographyMuted className="text-sm">
+            {planChange?.intervalChange
+              ? `Your subscription moves to ${planChange.plan.name} now. Changing between monthly and yearly billing starts a new billing period, so Stripe invoices it today, minus the unused time on ${currentPlanName}.`
+              : `Your subscription moves from ${currentPlanName} to ${planChange?.plan.name ?? "the new plan"} now. Stripe prorates the price difference on your next invoice.`}
+          </TypographyMuted>
+        </UniversalDialog>
 
-      {/* Success banner if upgraded */}
-      {billingBanner === "success" && (
-        <div className="flex items-center justify-between p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-sm">
-          <div className="flex items-center gap-2.5">
-            <CheckCircle2 className="size-5 shrink-0 text-emerald-500" />
-            <span>
-              <strong>Success!</strong> Your subscription has been successfully synchronized and upgraded.
-            </span>
+        {/* Success banner if upgraded */}
+        {billingBanner === "success" && (
+          <div className="flex items-center justify-between p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-sm">
+            <div className="flex items-center gap-2.5">
+              <CheckCircle2 className="size-5 shrink-0 text-emerald-500" />
+              <TypographySpan>
+                <strong>Success!</strong> Your subscription has been successfully synchronized and upgraded.
+              </TypographySpan>
+            </div>
+            <Button
+              variant="link"
+              size="sm"
+              onClick={() => setBillingBanner(null)}
+              className="text-xs  font-semibold underline hover:opacity-80 cursor-pointer h-auto p-0 text-emerald-600 dark:text-emerald-400"
+            >
+              Dismiss
+            </Button>
           </div>
-          <button
-            onClick={() => setBillingBanner(null)}
-            className="text-xs font-mono font-semibold underline hover:opacity-80 cursor-pointer"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
+        )}
 
-      {/* 1. Active Subscription Hero Card */}
-      <ActiveSubscriptionCard
-        workspaceId={workspaceId}
-        currentPlanName={currentPlanName}
-        currentPlanSlug={currentPlanSlug}
-        subStatus={subStatus}
-        periodEnd={periodEnd}
-        features={workspaceFeatures}
-        storageUsedBytes={storageUsedBytes}
-        canManageBilling={canManageBilling}
-        hasBillingHistory={hasBillingHistory}
-        onOpenPortal={handleOpenPortal}
-        isLoadingPortal={isLoadingPortal}
-      />
+        {/* 1. Active Subscription Hero Card */}
+        <ActiveSubscriptionCard
+          workspaceId={workspaceId}
+          currentPlanName={currentPlanName}
+          currentPlanSlug={currentPlanSlug}
+          subStatus={subStatus}
+          periodEnd={periodEnd}
+          features={workspaceFeatures}
+          storageUsedBytes={storageUsedBytes}
+          canManageBilling={canManageBilling}
+          hasBillingHistory={hasBillingHistory}
+          onOpenPortal={handleOpenPortal}
+          isLoadingPortal={isLoadingPortal}
+          onScrollToPlans={handleScrollToPlans}
+        />
 
-      {/* 2. Compare & Upgrade Plans Grid */}
-      <PlanComparisonGrid
-        currentPlanSlug={currentPlanSlug}
-        plans={plans}
-        onCheckout={handleCheckout}
-        loadingPlanId={loadingPlanId}
-        canManageBilling={canManageBilling}
-      />
+        {/* 2. Compare & Upgrade Plans Grid */}
+        <PlanComparisonGrid
+          currentPlanSlug={currentPlanSlug}
+          plans={plans}
+          onCheckout={handleCheckout}
+          loadingPlanId={loadingPlanId}
+          canManageBilling={canManageBilling}
+          chosenPlanSlug={chosenPlanSlug}
+        />
 
-      {/* 3. Invoices History Card */}
-      <InvoicesHistoryCard invoices={invoices} />
-    </div>
+        {/* 3. Invoices History Card */}
+        {canManageBilling && <InvoicesHistoryCard invoices={invoices} />}
+
+        {/* 4. Trust Reassurance & Frequently Asked Questions */}
+        {/*<SubscriptionFaq />*/}
+      </div>
+    </TooltipProvider>
   );
 }

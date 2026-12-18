@@ -18,9 +18,90 @@ export interface Plan {
   updatedAt: string;
 }
 
+/**
+ * Yearly billing. A tier sold both ways has two plans: the monthly one (`pro`) and its yearly
+ * twin (`pro-yearly`, billingInterval 'year'), with the same name, order and features.
+ * Checkout, the Stripe webhooks and entitlements all work per plan, so they need nothing else.
+ */
+export const YEARLY_SLUG_SUFFIX = '-yearly';
+
+/** The tier a plan belongs to, however it's billed: `pro` for both `pro` and `pro-yearly`. */
+export function planTier(slug: string): string {
+  return slug.endsWith(YEARLY_SLUG_SUFFIX) ? slug.slice(0, -YEARLY_SLUG_SUFFIX.length) : slug;
+}
+
+/** Plans made while testing billing: never shown, never sold. */
+const SCRATCH_PLAN_SLUGS = new Set(['test', 'test3']);
+
+/** Whether a plan may be shown on the pricing screens. */
+export function isPlanListed(plan: Pick<Plan, 'isActive' | 'slug'>): boolean {
+  return plan.isActive && !SCRATCH_PLAN_SLUGS.has(planTier(plan.slug));
+}
+
+/** Whether a plan may be bought. Plan ids are public, so checkout asks this, not only the screens. */
+export function isPlanOnSale(plan: Pick<Plan, 'isActive' | 'slug' | 'priceCents'>): boolean {
+  return isPlanListed(plan) && plan.priceCents > 0;
+}
+
+/** The slug of a tier's yearly plan. */
+export function yearlyPlanSlug(slug: string): string {
+  return `${planTier(slug)}${YEARLY_SLUG_SUFFIX}`;
+}
+
+/** What the pricing helpers read, so client components can pass their own plan items. */
+export interface PricedPlan {
+  slug: string;
+  priceCents: number;
+  billingInterval?: string;
+}
+
+/** A tier's monthly plan and, when it's sold yearly too, its yearly plan. */
+export interface PlanTierGroup<P extends PricedPlan> {
+  tier: string;
+  monthly: P;
+  yearly: P | null;
+}
+
+/**
+ * Pairs each monthly plan with its yearly twin, in the monthly plans' order. A yearly plan
+ * without a monthly one (archived, say) is left out.
+ */
+export function groupPlanTiers<P extends PricedPlan>(plans: P[]): PlanTierGroup<P>[] {
+  const yearlyByTier = new Map<string, P>();
+  for (const plan of plans) {
+    if (plan.billingInterval === 'year') yearlyByTier.set(planTier(plan.slug), plan);
+  }
+  return plans
+    .filter((plan) => plan.billingInterval !== 'year')
+    .map((monthly) => ({ tier: monthly.slug, monthly, yearly: yearlyByTier.get(monthly.slug) ?? null }));
+}
+
+/** The plan sold for a tier on this billing interval: the yearly one when there is one. */
+export function planForInterval<P extends PricedPlan>(group: PlanTierGroup<P>, interval: BillingInterval): P {
+  return interval === 'year' && group.yearly ? group.yearly : group.monthly;
+}
+
+/** Whole percent saved by paying yearly instead of twelve monthly payments (rounded down); 0 when nothing is. */
+export function yearlySavingsPercent(monthlyCents: number, yearlyCents: number): number {
+  if (monthlyCents <= 0 || yearlyCents <= 0) return 0;
+  const saved = 1 - yearlyCents / (monthlyCents * 12);
+  // The epsilon keeps an exact 25% from flooring to 24 through float error.
+  return saved > 0 ? Math.floor(saved * 100 + 1e-9) : 0;
+}
+
+/** "Save 17%": the biggest saving across the tiers sold yearly; null when paying yearly saves nothing. */
+export function yearlySavingsLabel<P extends PricedPlan>(groups: PlanTierGroup<P>[]): string | null {
+  const savings = groups
+    .filter((group) => group.yearly)
+    .map((group) => yearlySavingsPercent(group.monthly.priceCents, group.yearly!.priceCents));
+  const best = Math.max(0, ...savings);
+  if (best === 0) return null;
+  return `Save ${best}%`;
+}
+
 export const SEED_PLANS: Record<string, Partial<Plan>> = {
   starter: {
-    name: 'Starter',
+    name: 'Super 8',
     slug: 'starter',
     priceCents: 0,
     currency: 'USD',
@@ -28,12 +109,12 @@ export const SEED_PLANS: Record<string, Partial<Plan>> = {
     sortOrder: 1,
     isActive: true,
     features: {
-      storage_gb: 2,
-      client_links: 1,
-      portfolio_videos: 4,
+      storage_gb: 10,
+      client_links: 2,
+      portfolio_videos: -1,
       team_seats: 1,
       languages: ['en'],
-      whatsapp_delivery: false,
+      whatsapp_delivery: true,
       password_protected: false,
       watermark: false,
       branding: false,
@@ -44,39 +125,40 @@ export const SEED_PLANS: Record<string, Partial<Plan>> = {
     },
   },
   basic: {
-    name: 'Basic',
+    name: '16mm',
     slug: 'basic',
-    priceCents: 1200,
+    priceCents: 1400,
     currency: 'USD',
     billingInterval: 'month',
     sortOrder: 2,
     isActive: true,
     features: {
-      storage_gb: 100,
-      client_links: 20,
+      storage_gb: 500,
+      client_links: -1,
+      share_links_per_delivery: -1,
       portfolio_videos: -1,
       team_seats: 1,
       languages: ['en'],
       whatsapp_delivery: true,
-      password_protected: false,
-      watermark: false,
+      password_protected: true,
+      watermark: true,
       branding: false,
-      download_notifications: false,
+      download_notifications: true,
       priority_support: false,
-      silo_archive: false,
+      silo_archive: true,
       white_label: false,
     },
   },
   pro: {
-    name: 'Pro',
+    name: '35mm',
     slug: 'pro',
-    priceCents: 2900,
+    priceCents: 3500,
     currency: 'USD',
     billingInterval: 'month',
     sortOrder: 3,
     isActive: true,
     features: {
-      storage_gb: 500,
+      storage_gb: 1024,
       client_links: -1,
       portfolio_videos: -1,
       team_seats: 1,
@@ -87,20 +169,20 @@ export const SEED_PLANS: Record<string, Partial<Plan>> = {
       branding: true,
       download_notifications: true,
       priority_support: true,
-      silo_archive: false,
-      white_label: false,
+      silo_archive: true,
+      white_label: true,
     },
   },
   studio: {
-    name: 'Studio',
+    name: '70mm',
     slug: 'studio',
-    priceCents: 6900,
+    priceCents: 7200,
     currency: 'USD',
     billingInterval: 'month',
     sortOrder: 4,
     isActive: true,
     features: {
-      storage_gb: 2048,
+      storage_gb: 3072,
       client_links: -1,
       portfolio_videos: -1,
       team_seats: 5,

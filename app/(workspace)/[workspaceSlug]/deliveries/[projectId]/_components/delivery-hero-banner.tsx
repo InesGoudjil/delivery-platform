@@ -8,8 +8,26 @@ import {
   Lock,
   Sparkles,
   ExternalLink,
+  Download,
+  ArchiveRestore,
+  Loader2,
+  Trash2,
+  MoreHorizontal,
 } from "lucide-react";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { TypographyH1, TypographyKicker, TypographySpan } from "@/components/ui/typography";
+import { cn } from "@/lib/utils";
+import { shareLinkUrl } from "@/lib/share-links/format";
+import type { LinkKey } from "@/lib/share-links/urls";
 
 interface DeliveryHeroBannerProps {
   coverThumbnailUrl: string;
@@ -17,12 +35,24 @@ interface DeliveryHeroBannerProps {
   projectStatus: string;
   totalAssetsCount: number;
   approvedCount: number;
+  /** The room's own URL, for the studio's "Open" buttons. */
   shareUrl: string;
+  /** The link a client is sent: the short one when there is one. */
+  sendLink: LinkKey;
   clientName: string;
+  clientPhone?: string | null;
+  siloStatus?: "archiving" | "archived" | "restoring" | "restored" | null;
+  /** Show the Silo controls: the plan has it, or this project is in it. Hidden by default. */
+  showSiloControls?: boolean;
   onOpenShareDialog: () => void;
-  onOpenEditDialog: () => void;
+  /** Left out for members who may not. */
+  onOpenEditDialog?: () => void;
   onArchive: () => void;
-  onOpenPublishDialog: () => void;
+  onRestoreFromSilo?: () => void;
+  onOpenPublishDialog?: () => void;
+  onOpenDownloadDialog?: () => void;
+  onDeleteDelivery?: () => void;
+  isDeletingDelivery?: boolean;
 }
 
 export function DeliveryHeroBanner({
@@ -32,14 +62,28 @@ export function DeliveryHeroBanner({
   totalAssetsCount,
   approvedCount,
   shareUrl,
+  sendLink,
   clientName,
+  clientPhone,
+  siloStatus,
+  showSiloControls = false,
   onOpenShareDialog,
   onOpenEditDialog,
   onArchive,
+  onRestoreFromSilo,
   onOpenPublishDialog,
+  onOpenDownloadDialog,
+  onDeleteDelivery,
+  isDeletingDelivery = false,
 }: DeliveryHeroBannerProps) {
+  const handleWhatsAppShare = () => {
+    const cleanPhone = clientPhone ? clientPhone.replace(/[^0-9]/g, "") : "";
+    const message = `Hi ${clientName}, your review cut for ${projectTitle} is ready: ${shareLinkUrl(sendLink)}`;
+    window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");
+  };
+
   return (
-    <div className="relative rounded-3xl overflow-hidden border border-white/10 shadow-2xl bg-card">
+    <Card className="relative rounded-3xl overflow-hidden border border-border/80 shadow-2xl bg-card hover:translate-y-0 hover:shadow-2xl">
       {/* Dark Hero Image Background with Gradient Overlay */}
       <div
         className="absolute inset-0 bg-cover bg-center opacity-40 mix-blend-luminosity scale-105"
@@ -47,132 +91,307 @@ export function DeliveryHeroBanner({
           backgroundImage: `url('${coverThumbnailUrl}')`,
         }}
       />
-      <div className="absolute inset-0 bg-gradient-to-t from-[#0a0a0c] via-[#0a0a0c]/80 to-transparent" />
-      <div className="absolute inset-0 bg-gradient-to-r from-[#0a0a0c]/90 via-[#0a0a0c]/60 to-transparent" />
+      <div className="absolute inset-0 bg-gradient-to-t from-background via-background/80 to-transparent" />
+      <div className="absolute inset-0 bg-gradient-to-r from-background/95 via-background/60 to-transparent" />
 
       {/* Hero Content Overlay */}
-      <div className="relative z-10 p-6 sm:p-10 md:p-12 space-y-8">
+      <CardContent className="relative z-10 p-6 sm:p-10 md:p-12 space-y-8">
         <div className="space-y-3 max-w-3xl">
           {/* Status Category Prefix */}
-          <div className="flex items-center gap-2 text-xs font-bold text-[#f5551d] tracking-wide uppercase">
-            <span className="size-2 rounded-full bg-[#f5551d] animate-pulse" />
-            <span>Editing · {projectTitle}</span>
+          <div className="flex items-center gap-2 text-xs font-bold text-primary tracking-wide uppercase">
+            <span className="size-2 rounded-full bg-primary animate-pulse" />
+            <TypographySpan variant="kicker" className="text-primary font-bold">
+              Editing · {projectTitle}
+            </TypographySpan>
           </div>
 
           {/* Giant Uppercase Title */}
-          <h1 className="text-4xl sm:text-5xl md:text-6xl font-black font-heading tracking-tight text-white uppercase drop-shadow-md">
+          <TypographyH1 className="text-4xl sm:text-5xl md:text-6xl font-black font-heading tracking-tight text-white uppercase drop-shadow-md">
             {projectTitle}
-          </h1>
+          </TypographyH1>
         </div>
 
         {/* Stats Bar (STATUS, ASSETS, CLIENT APPROVED) */}
-        <div className="flex flex-wrap items-center gap-8 pt-2 border-t border-white/10">
+        <div className="flex flex-wrap items-center gap-8 pt-2 border-t border-border/40">
           <div>
-            <span className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest block">
+            <TypographySpan className="text-[10px]  text-muted-foreground uppercase tracking-widest block">
               STATUS
-            </span>
-            <div className="flex items-center gap-1.5 mt-1">
-              <span className="size-2 rounded-full bg-[#f5551d]" />
-              <span className="text-xs font-extrabold uppercase text-white tracking-wider">
+            </TypographySpan>
+            <div className="flex items-center gap-1.5 mt-1.5">
+              <Badge
+                variant={projectStatus === "approved" ? "sage" : "orange"}
+                className=" text-xs uppercase tracking-wider font-extrabold"
+              >
                 {projectStatus === "approved" ? "APPROVED" : "DRAFT"}
-              </span>
+              </Badge>
             </div>
           </div>
 
           <div>
-            <span className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest block">
+            <TypographySpan className="text-[10px]  text-muted-foreground uppercase tracking-widest block">
               ASSETS
-            </span>
-            <span className="text-base font-extrabold text-white mt-0.5 block">
+            </TypographySpan>
+            <TypographySpan className="text-base font-extrabold text-foreground mt-0.5 block">
               {totalAssetsCount}
-            </span>
+            </TypographySpan>
           </div>
 
           <div>
-            <span className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest block">
+            <TypographySpan className="text-[10px]  text-muted-foreground uppercase tracking-widest block">
               CLIENT APPROVED
-            </span>
-            <span className="text-base font-extrabold text-[#f5551d] mt-0.5 block">
+            </TypographySpan>
+            <TypographySpan className="text-base font-extrabold text-primary mt-0.5 block">
               {approvedCount}/{totalAssetsCount}
-            </span>
+            </TypographySpan>
           </div>
         </div>
 
-        {/* Action Buttons Row */}
-        <div className="flex flex-wrap items-center gap-3 pt-4">
+        {/* Mobile View: Consolidated Primary Actions & "More" Menu */}
+        <div className="flex sm:hidden flex-col gap-2.5 pt-3 w-full">
+          <div className="flex items-center gap-2 w-full">
+            <Button
+              onClick={onOpenShareDialog}
+              className="flex-1 rounded-full bg-primary hover:bg-primary/90 text-primary-foreground font-extrabold text-xs h-11 shadow-lg shadow-primary/20 transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-95"
+            >
+              <Share2 className="size-4 shrink-0" />
+              <TypographySpan>SHARE LINK</TypographySpan>
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleWhatsAppShare}
+              className="flex-1 rounded-full border-border/60 bg-background/50 backdrop-blur-md hover:bg-muted text-foreground font-extrabold text-xs h-11 transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-95"
+            >
+              <MessageCircle className="size-4 text-emerald-400 shrink-0" />
+              <TypographySpan>{clientPhone ? "WHATSAPP" : "SEND"}</TypographySpan>
+            </Button>
+
+            {/* Mobile More Actions (•••) */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="rounded-full border-border/60 bg-background/50 backdrop-blur-md hover:bg-muted text-foreground size-11 shrink-0 cursor-pointer active:scale-95 flex items-center justify-center"
+                  aria-label="More delivery options"
+                >
+                  <MoreHorizontal className="size-5" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align="end"
+                className="w-56 rounded-2xl bg-popover border border-border text-popover-foreground p-2 shadow-2xl backdrop-blur-xl z-50 animate-in fade-in zoom-in-95 duration-150"
+              >
+                {onOpenEditDialog && (
+                <DropdownMenuItem
+                  onClick={onOpenEditDialog}
+                  className="flex items-center gap-2.5 p-2.5 rounded-xl text-xs font-semibold cursor-pointer"
+                >
+                  <Pencil className="size-4 text-primary shrink-0" />
+                  <span>Edit Delivery</span>
+                </DropdownMenuItem>
+                )}
+
+                {onOpenPublishDialog && (
+                <DropdownMenuItem
+                  onClick={onOpenPublishDialog}
+                  className="flex items-center gap-2.5 p-2.5 rounded-xl text-xs font-semibold cursor-pointer"
+                >
+                  <Sparkles className="size-4 text-amber-400 shrink-0" />
+                  <span>Publish to Portfolio</span>
+                </DropdownMenuItem>
+                )}
+
+                {onOpenDownloadDialog && (
+                  <DropdownMenuItem
+                    onClick={onOpenDownloadDialog}
+                    className="flex items-center gap-2.5 p-2.5 rounded-xl text-xs font-semibold cursor-pointer"
+                  >
+                    <Download className="size-4 text-primary shrink-0" />
+                    <span>Download Package</span>
+                  </DropdownMenuItem>
+                )}
+
+                <DropdownMenuItem asChild>
+                  <Link
+                    href={shareUrl}
+                    target="_blank"
+                    className="flex items-center gap-2.5 p-2.5 rounded-xl text-xs font-semibold cursor-pointer"
+                  >
+                    <ExternalLink className="size-4 text-zinc-400 shrink-0" />
+                    <span>Open Public View</span>
+                  </Link>
+                </DropdownMenuItem>
+
+                <DropdownMenuSeparator className="bg-border my-1" />
+
+                {showSiloControls &&
+                  (siloStatus === "archiving" || siloStatus === "restoring" ? (
+                    <DropdownMenuItem disabled className="flex items-center gap-2.5 p-2.5 rounded-xl text-xs font-semibold">
+                      <Loader2 className="size-4 animate-spin shrink-0" />
+                      <span>{siloStatus === "archiving" ? "Moving to The Silo" : "Coming back from The Silo"}</span>
+                    </DropdownMenuItem>
+                  ) : siloStatus === "archived" ? (
+                    <DropdownMenuItem
+                      onClick={onRestoreFromSilo}
+                      className="flex items-center gap-2.5 p-2.5 rounded-xl text-xs font-semibold text-blue-400 cursor-pointer"
+                    >
+                      <ArchiveRestore className="size-4 text-blue-400 shrink-0" />
+                      <span>Restore from The Silo</span>
+                    </DropdownMenuItem>
+                  ) : (
+                    <DropdownMenuItem
+                      onClick={onArchive}
+                      className="flex items-center gap-2.5 p-2.5 rounded-xl text-xs font-semibold cursor-pointer"
+                    >
+                      <Lock className="size-4 text-zinc-400 shrink-0" />
+                      <span>Archive to The Silo</span>
+                    </DropdownMenuItem>
+                  ))}
+
+                {onDeleteDelivery && (
+                  <DropdownMenuItem
+                    onClick={onDeleteDelivery}
+                    disabled={isDeletingDelivery}
+                    className="flex items-center gap-2.5 p-2.5 rounded-xl text-xs font-semibold text-destructive focus:bg-destructive/15 focus:text-destructive cursor-pointer"
+                  >
+                    <Trash2 className="size-4 text-destructive shrink-0" />
+                    <span>Delete Delivery</span>
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </div>
+
+        {/* Desktop View: Full Action Buttons Row */}
+        <div className="hidden sm:flex flex-wrap items-center gap-3 pt-4">
           {/* SHARE A LINK Button -> Opens Share Dialog */}
           <Button
             onClick={onOpenShareDialog}
-            className="rounded-full bg-[#f5551d] hover:bg-[#ff8a45] text-black font-extrabold text-xs px-5 py-2.5 shadow-lg shadow-[#f5551d]/20 transition-all cursor-pointer flex items-center gap-2"
+            className="rounded-full bg-primary hover:bg-primary/90 text-primary-foreground font-extrabold text-xs px-5 py-2.5 shadow-lg shadow-primary/20 transition-all cursor-pointer flex items-center gap-2"
           >
             <Share2 className="size-3.5" />
-            <span>SHARE A LINK</span>
+            <TypographySpan>SHARE A LINK</TypographySpan>
           </Button>
 
           {/* SEND TO CLIENT Button */}
           <Button
-            asChild
+            type="button"
             variant="outline"
-            className="rounded-full border-white/20 bg-black/40 backdrop-blur-md hover:bg-white/10 text-white font-extrabold text-xs px-5 py-2.5 transition-all cursor-pointer flex items-center gap-2"
+            onClick={handleWhatsAppShare}
+            className="rounded-full border-border/60 bg-background/50 backdrop-blur-md hover:bg-muted text-foreground font-extrabold text-xs px-5 py-2.5 transition-all cursor-pointer flex items-center gap-2"
           >
-            <a
-              href={`https://wa.me/?text=${encodeURIComponent(
-                `Hi ${clientName}, your review cut for ${projectTitle} is ready: ${
-                  typeof window !== "undefined" ? window.location.origin : ""
-                }${shareUrl}`
-              )}`}
-              target="_blank"
-              rel="noreferrer"
-            >
-              <MessageCircle className="size-3.5 text-emerald-400" />
-              <span>SEND TO CLIENT</span>
-            </a>
+            <MessageCircle className="size-3.5 text-emerald-400" />
+            <TypographySpan>{clientPhone ? "WHATSAPP CLIENT" : "SEND TO CLIENT"}</TypographySpan>
           </Button>
 
           {/* EDIT DELIVERY Button -> Opens Edit Delivery Dialog */}
+          {onOpenEditDialog && (
           <Button
             onClick={onOpenEditDialog}
             variant="outline"
-            className="rounded-full border-white/20 bg-black/40 backdrop-blur-md hover:bg-white/10 text-white font-extrabold text-xs px-5 py-2.5 transition-all cursor-pointer flex items-center gap-2"
+            className="rounded-full border-border/60 bg-background/50 backdrop-blur-md hover:bg-muted text-foreground font-extrabold text-xs px-5 py-2.5 transition-all cursor-pointer flex items-center gap-2"
           >
             <Pencil className="size-3.5" />
-            <span>EDIT DELIVERY</span>
+            <TypographySpan>EDIT DELIVERY</TypographySpan>
           </Button>
+          )}
 
-          {/* ARCHIVE TO THE SILO Button */}
-          <Button
-            onClick={onArchive}
-            variant="outline"
-            className="rounded-full border-white/20 bg-black/40 backdrop-blur-md hover:bg-white/10 text-white font-extrabold text-xs px-5 py-2.5 transition-all cursor-pointer flex items-center gap-2"
-          >
-            <Lock className="size-3.5 text-muted-foreground" />
-            <span>ARCHIVE TO THE SILO</span>
-          </Button>
+          {/* The Silo */}
+          {!showSiloControls ? null : siloStatus === "archiving" || siloStatus === "restoring" ? (
+            <Badge
+              role="status"
+              className="rounded-full bg-blue-500/15 border border-blue-500/30 text-blue-400 font-semibold text-xs px-4 py-2 flex items-center gap-2"
+            >
+              <Loader2 className="size-3.5 animate-spin" />
+              <TypographySpan>
+                {siloStatus === "archiving" ? "Moving to The Silo" : "Coming back from The Silo, within 48 hours"}
+              </TypographySpan>
+            </Badge>
+          ) : siloStatus === "archived" ? (
+            <Button
+              onClick={onRestoreFromSilo}
+              variant="outline"
+              className="rounded-full border-blue-500/40 bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 font-extrabold text-xs px-5 py-2.5 transition-all cursor-pointer flex items-center gap-2"
+            >
+              <ArchiveRestore className="size-3.5 text-blue-400" />
+              <TypographySpan>RESTORE FROM THE SILO</TypographySpan>
+            </Button>
+          ) : (
+            <Button
+              onClick={onArchive}
+              variant="outline"
+              className="rounded-full border-border/60 bg-background/50 backdrop-blur-md hover:bg-muted text-foreground font-extrabold text-xs px-5 py-2.5 transition-all cursor-pointer flex items-center gap-2"
+            >
+              <Lock className="size-3.5 text-muted-foreground" />
+              <TypographySpan>ARCHIVE TO THE SILO</TypographySpan>
+            </Button>
+          )}
 
           {/* PUBLISH TO PORTFOLIO Button */}
+          {onOpenPublishDialog && (
           <Button
             onClick={onOpenPublishDialog}
             variant="outline"
-            className="rounded-full border-[#f5551d]/40 bg-[#f5551d]/10 hover:bg-[#f5551d]/20 text-[#ff8a45] font-extrabold text-xs px-5 py-2.5 transition-all cursor-pointer flex items-center gap-2"
+            className="rounded-full border-primary/40 bg-primary/10 hover:bg-primary/20 text-primary font-extrabold text-xs px-5 py-2.5 transition-all cursor-pointer flex items-center gap-2"
           >
             <Sparkles className="size-3.5" />
-            <span>PUBLISH TO PORTFOLIO</span>
+            <TypographySpan>PUBLISH TO PORTFOLIO</TypographySpan>
           </Button>
+          )}
 
-          {/* Preview Room Link Icon */}
-          <Button
-            asChild
-            variant="ghost"
-            size="icon"
-            className="rounded-full bg-white/10 hover:bg-white/20 text-white size-9 ml-auto"
-            title="Open Public Client Room"
-          >
-            <Link href={shareUrl} target="_blank">
-              <ExternalLink className="size-4" />
-            </Link>
-          </Button>
+          {/* DOWNLOAD ALL Button -> Opens Download Package Modal */}
+          {onOpenDownloadDialog && (
+            <Button
+              onClick={onOpenDownloadDialog}
+              variant="outline"
+              className="rounded-full border-border/60 bg-background/50 backdrop-blur-md hover:bg-muted text-foreground font-extrabold text-xs px-5 py-2.5 transition-all cursor-pointer flex items-center gap-2"
+            >
+              <Download className="size-3.5 text-primary" />
+              <TypographySpan>DOWNLOAD ALL</TypographySpan>
+            </Button>
+          )}
+
+          <div className="flex items-center gap-2 ml-auto">
+            {onDeleteDelivery && (
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                disabled={isDeletingDelivery}
+                onClick={onDeleteDelivery}
+                className="rounded-full border-border/60 bg-background/50 hover:bg-destructive/15 hover:border-destructive/40 text-muted-foreground hover:text-destructive size-9 transition-colors cursor-pointer"
+                title={
+                  totalAssetsCount > 0
+                    ? `Delete delivery (${totalAssetsCount} ${totalAssetsCount === 1 ? "asset" : "assets"})`
+                    : "Delete empty delivery"
+                }
+              >
+                {isDeletingDelivery ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <Trash2 className="size-4" />
+                )}
+              </Button>
+            )}
+
+            {/* Preview Room Link Icon */}
+            <Button
+              asChild
+              variant="ghost"
+              size="icon"
+              className="rounded-full bg-muted/50 hover:bg-muted text-foreground size-9"
+              title="Open Public Client Room"
+            >
+              <Link href={shareUrl} target="_blank">
+                <ExternalLink className="size-4" />
+              </Link>
+            </Button>
+          </div>
         </div>
-      </div>
-    </div>
+      </CardContent>
+    </Card>
   );
 }

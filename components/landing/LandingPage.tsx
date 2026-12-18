@@ -1,114 +1,200 @@
 "use client";
 
 import React, { useState } from "react";
-import { CheckCircle2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
+import { AmbientBackground } from "@/components/ui/ambient-background";
 import { HeaderSection } from "@/components/landing/HeaderSection";
 import { HeroSection } from "@/components/landing/HeroSection";
+import { TestimonialSection } from "@/components/landing/TestimonialSection";
 import { FeaturesSection } from "@/components/landing/FeaturesSection";
 import { WorkflowSection } from "@/components/landing/WorkflowSection";
-import { PricingSection } from "@/components/landing/PricingSection";
 import { SiloSection } from "@/components/landing/SiloSection";
+import {
+  PricingSection,
+  resolvePricingPlans,
+  type PricingPlanItem,
+} from "@/components/landing/PricingSection";
 import { PartnershipSection } from "@/components/landing/PartnershipSection";
 import { FaqSection } from "@/components/landing/FaqSection";
 import { CtaSection } from "@/components/landing/CtaSection";
 import { FooterSection } from "@/components/landing/FooterSection";
-import { DemoModal } from "@/components/landing/DemoModal";
-import { WaitlistSection } from "@/components/waitlist/WaitlistSection";
-import { WaitlistModal } from "@/components/waitlist/WaitlistModal";
 import type { UserNavMenuProps } from "@/components/landing/UserNavMenu";
-import { AmbientBackground } from "@/components/ui/ambient-background";
+import { toast } from "sonner";
+import { groupPlanTiers } from "@/core/entities/plan";
+import { forgetPlanIntent, rememberPlanIntent } from "@/lib/billing/plan-intent";
+
+/** Only referral visits (?ref=) open the waitlist modal, so everyone else never loads it. */
+const WaitlistModal = dynamic(
+  () => import("@/components/waitlist/WaitlistModal").then((m) => m.WaitlistModal),
+  { ssr: false }
+);
 
 interface LandingPageProps {
   user?: UserNavMenuProps["user"] | null;
   workspace?: UserNavMenuProps["workspace"] | null;
   referralCode?: string;
+  plans?: PricingPlanItem[];
+  /** "/demo" while the demo room is on (Admin -> Site settings). Without it, no demo links show. */
+  demoHref?: string;
+  /** Waitlist mode is on: every sign-up button leads to /waitlist and pricing doesn't sell. */
+  waitlistMode?: boolean;
 }
 
-export default function LandingPage({ user, workspace, referralCode }: LandingPageProps) {
-  const [showDemoModal, setShowDemoModal] = useState(false);
+export default function LandingPage({
+  user,
+  workspace,
+  referralCode,
+  plans,
+  demoHref,
+  waitlistMode = false,
+}: LandingPageProps) {
+  const router = useRouter();
   const [showWaitlistModal, setShowWaitlistModal] = useState(Boolean(referralCode));
-  const [toast, setToast] = useState<string | null>(null);
+  const [loadingPlanSlug, setLoadingPlanSlug] = useState<string | null>(null);
+  const pricingPlans = resolvePricingPlans(plans);
+  const planNamesWith = (...flags: string[]) =>
+    groupPlanTiers(pricingPlans)
+      .filter((tier) => flags.every((flag) => tier.monthly.features?.[flag]))
+      .map((tier) => tier.monthly.name);
+  const brandingPlanNames = planNamesWith("branding", "white_label");
 
-  const showToast = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 2500);
+  // A signed-in user (the team) keeps the normal buttons.
+  const waitlistOn = waitlistMode && !user;
+  const waitlistHref = referralCode ? `/waitlist?ref=${encodeURIComponent(referralCode)}` : "/waitlist";
+
+  const startHref = user
+    ? workspace
+      ? `/${workspace.slug}/deliveries`
+      : "/new-workspace"
+    : waitlistOn
+      ? waitlistHref
+      : "/signup";
+
+  const handleSelectPlan = async (plan: PricingPlanItem) => {
+    const isFree = plan.priceCents === 0;
+
+    if (waitlistOn) {
+      router.push(waitlistHref);
+      return;
+    }
+
+    if (!user) {
+      if (isFree) {
+        forgetPlanIntent();
+        router.push("/signup");
+      } else {
+        rememberPlanIntent(plan.slug);
+        router.push(`/signup?plan=${encodeURIComponent(plan.slug)}`);
+      }
+      return;
+    }
+
+    if (workspace) {
+      if (isFree) {
+        router.push(`/${workspace.slug}/deliveries`);
+        return;
+      }
+
+      if (plan.stripePriceId && plan.id) {
+        try {
+          setLoadingPlanSlug(plan.slug);
+          const res = await fetch("/api/stripe/checkout", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              workspaceId: workspace.id,
+              workspaceSlug: workspace.slug,
+              planId: plan.id,
+            }),
+          });
+
+          const data = await res.json();
+          if (res.ok && data.url) {
+            window.location.href = data.url;
+            return;
+          }
+
+          if (res.ok && data.action === "confirm") {
+            toast.info(`Confirm the switch to ${plan.name} on your subscription page.`);
+          } else if (res.ok && data.action === "updated") {
+            toast.success(`Your workspace is on ${data.planName}.`);
+          }
+
+          if (data.error) {
+            toast.error(data.error);
+          }
+        } catch (err: unknown) {
+          console.warn("[LandingPage] Checkout error:", err);
+          toast.error("Failed to initiate checkout. Navigating to subscription page.");
+        } finally {
+          setLoadingPlanSlug(null);
+        }
+      }
+
+      router.push(`/${workspace.slug}/subscription?plan=${encodeURIComponent(plan.slug)}`);
+      return;
+    }
+
+    if (!isFree) rememberPlanIntent(plan.slug);
+    router.push("/new-workspace");
   };
 
   return (
-    <div
-      className="root min-h-screen bg-[#070709] text-[#f6f3ec] font-sans antialiased selection:bg-[#f5551d] selection:text-white relative"
-    >
-      <AmbientBackground variant="subtle" showNoise={false}/>
-      {/* 1. Header Navigation Bar */}
-      <div className="relative z-10">
-        <HeaderSection
-          user={user}
-          workspace={workspace}
-          onOpenDemo={() => setShowDemoModal(true)}
-          onStartTrial={() => showToast("Free trial registration initiated!")}
+    <div className="root min-h-screen bg-[#0B0D12] text-[#f6f3ec] font-sans antialiased selection:bg-primary selection:text-primary-foreground relative overflow-x-clip">
+      <AmbientBackground variant="subtle" showNoise={false} />
+
+      {/* 1. Floating Liquid-Glass Navbar */}
+      <HeaderSection user={user} workspace={workspace} demoHref={demoHref} waitlistHref={waitlistOn ? waitlistHref : undefined} />
+
+      {/* Main Content Container */}
+      <main className="mx-auto w-full max-w-[78rem] px-4 sm:px-6 lg:px-8 relative z-10 space-y-24 sm:space-y-32 pb-24 sm:pb-32">
+        {/* 2. Asymmetric Hero + Full-Bleed Smoked-Glass Screening Room Stage */}
+        <HeroSection demoHref={demoHref} startHref={startHref} waitlistMode={waitlistOn} />
+
+        {/* 3. Production Disciplines Strip */}
+        {/* <TestimonialSection /> */}
+
+        {/* 4. Interactive 24fps Cut Review Player + Real-Workflow Bento Grid */}
+        <FeaturesSection
+          demoHref={demoHref}
+          brandingPlanNames={brandingPlanNames}
+          passwordPlanNames={planNamesWith("password_protected")}
         />
-      </div>
 
-      {/* Main Landing Page Content Container */}
-      <main className="mx-auto max-w-7xl px-4 sm:px-8 space-y-8 relative z-10">
-        {/* 2. Hero Section */}
-        <HeroSection
-          onOpenDemo={() => setShowDemoModal(true)}
-          onStartTrial={() => showToast("Free trial registration initiated!")}
-        />
+        {/* 5. 3-Step Delivery Pipeline */}
+        <WorkflowSection />
 
-        {/* 3. Features Section (6-Card Grid & Feature Spotlights 01, 02, 03, Client Experience) */}
-        <FeaturesSection onOpenDemo={() => setShowDemoModal(true)} />
+        {/* 6. The Silo Cold Archive */}
+        <SiloSection planNames={planNamesWith("silo_archive")} />
 
-        {/* 4. How It Works Section (01 Upload, 02 Share, 03 Approvals) */}
-        {/* <WorkflowSection /> */}
-
-        {/* 5. Pricing Section (Testimonial Quote + 4-Tier Pricing Grid + Compare Packages Matrix) */}
+        {/* 7. Film-Gauge Pricing & Solid Collapsible Matrix */}
         <PricingSection
-          onSelectPlan={(plan) => showToast(`Selected ${plan} plan trial!`)}
+          plans={pricingPlans}
+          onSelectPlan={handleSelectPlan}
+          loadingPlanSlug={loadingPlanSlug}
+          waitlistMode={waitlistOn}
         />
 
-        {/* 6. The Silo Secure Archive Section */}
-        <SiloSection />
+        {/* 8. Creator Partner Banner + Solid Application Modal */}
+        <PartnershipSection />
 
-        {/* 7. Partnership Section & Application Form */}
-        <PartnershipSection onShowToast={showToast} />
+        {/* 9. Solid 2-Column FAQ */}
+        <FaqSection brandingPlanNames={brandingPlanNames} />
 
-        {/* 8. FAQ Section */}
-        <FaqSection />
-
-        {/* 9. Exclusive Beta Waitlist Section */}
-        {/* <WaitlistSection initialReferralCode={referralCode} /> */}
-
-        {/* 10. Call To Action Banner */}
-        <CtaSection
-          onStartTrial={() => showToast("Free trial registration initiated!")}
-        />
+        {/* 10. Smoked-Glass Closing CTA */}
+        <CtaSection startHref={startHref} demoHref={demoHref} waitlistMode={waitlistOn} />
       </main>
 
-      {/* 10. Multi-Column Footer */}
+      {/* 11. Studio Footer */}
       <FooterSection />
 
-      {/* Interactive Client Room Demo Modal */}
-      <DemoModal
-        isOpen={showDemoModal}
-        onClose={() => setShowDemoModal(false)}
-        onShowToast={showToast}
-      />
-
-      {/* Waitlist Modal (Auto opens on referral link visit or manual trigger) */}
-      <WaitlistModal
-        isOpen={showWaitlistModal}
-        onClose={() => setShowWaitlistModal(false)}
-        initialReferralCode={referralCode}
-      />
-
-      {/* Floating Toast Notification */}
-      {toast && (
-        <div className="fixed bottom-6 right-6 z-50 bg-[#17171d] border border-[#f5551d] text-white px-5 py-3 rounded-full text-xs font-semibold shadow-2xl flex items-center gap-2.5 animate-in slide-in-from-bottom duration-200">
-          <CheckCircle2 className="size-4 text-[#f5551d]" />
-          <span>{toast}</span>
-        </div>
+      {referralCode && (
+        <WaitlistModal
+          isOpen={showWaitlistModal}
+          onClose={() => setShowWaitlistModal(false)}
+          initialReferralCode={referralCode}
+        />
       )}
     </div>
   );
