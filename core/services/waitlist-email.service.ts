@@ -230,14 +230,14 @@ export class WaitlistEmailService {
 
     if (message.kind === "confirmation") {
       if (!message.confirmedAt) {
-        // Not proven to be theirs yet: only the confirmation link. No place, no referral link.
+        // Not proven to be theirs yet: the welcome with the confirmation link. No place, no referral link.
         const token = crypto.randomBytes(32).toString("hex");
         if (!(await this.repo.setConfirmToken(message.entryId, hashInviteToken(token)))) return null;
         return {
           email: withUnsubscribe(
             renderLibraryEmail(
-              "waitlist-confirmation",
-              { first_name, confirm_link: `${origin}/waitlist/confirm?token=${token}` },
+              "waitlist-welcome",
+              { confirm_link: `${origin}/waitlist/confirm?token=${token}` },
               layout
             ),
             unsubscribeUrl

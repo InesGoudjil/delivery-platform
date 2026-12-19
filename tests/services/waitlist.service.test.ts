@@ -105,10 +105,12 @@ describe("WaitlistEmailService", () => {
     expect(repo.finishMessage).toHaveBeenCalledWith(expect.objectContaining({ id: "m1" }), null);
   });
 
-  it("asks an unconfirmed person to confirm first, with no place or referral link", async () => {
+  it("welcomes an unconfirmed person with the founder code and a confirmation link, with no place or referral link", async () => {
     const { email } = await sendOne(message("confirmation", { confirmedAt: null }));
     const token = email.text.match(/\/waitlist\/confirm\?token=([0-9a-f]{64})/)[1];
     expect(repo.setConfirmToken).toHaveBeenCalledWith("e1", hash(token));
+    expect(email.subject).toContain("founder code");
+    expect(email.text).toContain("FOUNDER50");
     expect(email.text).not.toContain("?ref=");
     expect(email.text).not.toContain("at number");
   });

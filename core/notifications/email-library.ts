@@ -11,6 +11,7 @@
  */
 
 export type LibraryEmailId =
+  | "waitlist-welcome"
   | "waitlist-confirmation"
   | "waitlist-invite"
   | "waitlist-reminder"
@@ -42,9 +43,11 @@ export type LibraryEmailId =
 
 export type EmailBlock =
   | { kind: "p"; text: string; when?: string }
-  /** Several lines, kept as typed (a filmmaker's own note). */
+  /** Several lines, kept as typed (a filmmaker's own note, or a short list). */
   | { kind: "text"; text: string; when?: string }
   | { kind: "quote"; text: string; when?: string }
+  /** A code to copy, on its own line. */
+  | { kind: "code"; text: string; when?: string }
   /** A line that is only a link; shown as a button, with the address printed below it. */
   | { kind: "link"; variable: string; when?: string; /** Overrides the email's button label. */ label?: string };
 
@@ -68,22 +71,46 @@ export interface LibraryEmail {
 
 export const LIBRARY_EMAILS: Record<LibraryEmailId, LibraryEmail> = {
   /*
-   * #1 "Waitlist confirmation". The wording is ours: the library's copy states the founding offer
-   * ("50% off for life"), which waits on a decision, and has no queue position or referral link.
+   * #1, sent when someone joins. The client's copy of 19 Dec 2026, except the two blocks with the
+   * confirmation link, which are ours: invites only go to confirmed addresses. The plans, prices
+   * and FOUNDER50 are typed in, so change them here when they change in Admin or in Stripe.
    */
-  "waitlist-confirmation": {
+  "waitlist-welcome": {
     number: 1,
-    title: "Waitlist confirmation",
+    title: "Waitlist welcome",
+    from: "pedro",
+    stream: "transactional",
+    subject: "You're on the CineSpace waitlist (your founder code is inside)",
+    required: ["confirm_link"],
+    body: [
+      { kind: "p", text: "Hi," },
+      { kind: "p", text: "Thanks for joining the CineSpace waitlist. You're in." },
+      { kind: "p", text: "Please confirm your email so I can reach you on launch day. If you didn't sign up, ignore this email." },
+      { kind: "link", variable: "confirm_link" },
+      { kind: "p", text: "CineSpace launches on 1 January. It's where you deliver work to your clients through one clean, private link with your own branding. Your clients can comment on the exact frame and approve with one tap, and they don't need an account." },
+      { kind: "p", text: "Here are the plans:" },
+      { kind: "text", text: "Super 8: free, 10 GB\n16mm: $14 a month, 500 GB\n35mm: $35 a month, 1 TB (most popular)\n70mm: $72 a month, 3 TB" },
+      { kind: "p", text: "Pay yearly and you save up to 17%." },
+      { kind: "p", text: "Because you joined early, here's your founder code:" },
+      { kind: "code", text: "FOUNDER50" },
+      { kind: "p", text: "It gives you 50% off for life, so 35mm comes down to $17.50 a month. Only the first 30 people who subscribe get it, so use it on launch day to keep your spot." },
+      { kind: "p", text: "I'll email you when CineSpace goes live. Until then, you can see what we're building at https://cinespace.pro" },
+      { kind: "text", text: "Pedro\nCineSpace" },
+    ],
+    button: "Confirm your email",
+  },
+
+  /* Not in the library (number 0): the answer to "email me my place", for a confirmed address. */
+  "waitlist-confirmation": {
+    number: 0,
+    title: "Waitlist place",
     from: "pedro",
     stream: "transactional",
     subject: "Your place on the CineSpace waitlist",
     required: ["first_name"],
-    optional: ["confirm_link", "position", "referral_link", "invited", "registered"],
+    optional: ["position", "referral_link", "invited", "registered"],
     body: [
       { kind: "p", text: "Hi {{first_name}}," },
-      { kind: "p", text: "Someone, hopefully you, asked to join the CineSpace waitlist with this address. Confirm it to hold your spot:", when: "confirm_link" },
-      { kind: "link", variable: "confirm_link", label: "Confirm your spot", when: "confirm_link" },
-      { kind: "p", text: "Until you do, you aren't on the list, and you won't get anything else from us. If it wasn't you, ignore this email.", when: "confirm_link" },
       { kind: "p", text: "You're on the CineSpace waitlist, at number {{position}}.", when: "position" },
       { kind: "p", text: "We're opening in small groups. When it's your turn, you get an invite at this address.", when: "position" },
       { kind: "p", text: "Want to move up? Share your link. You move up the queue each time someone joins with it:", when: "referral_link" },

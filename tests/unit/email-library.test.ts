@@ -65,7 +65,7 @@ describe("the library copy", () => {
   });
 
   it("keeps the library numbers for the emails wired so far", () => {
-    expect(LIBRARY_EMAILS["waitlist-confirmation"].number).toBe(1);
+    expect(LIBRARY_EMAILS["waitlist-welcome"].number).toBe(1);
     expect(LIBRARY_EMAILS["account-setup"].number).toBe(7);
     expect(LIBRARY_EMAILS["second-client-link"].number).toBe(14);
     expect(LIBRARY_EMAILS["cut-approved"].number).toBe(27);
@@ -91,6 +91,18 @@ describe("the library copy", () => {
     expect(() =>
       renderLibraryEmail("account-setup", { first_name: "Karim", setup_link: "", link_days: 7 }, PEDRO)
     ).toThrow(/setup_link/);
+  });
+
+  it("renders the waitlist welcome with the confirmation link, the plans and the founder code", () => {
+    const confirm_link = "https://app.test/waitlist/confirm?token=abc";
+    const { subject, html, text } = renderLibraryEmail("waitlist-welcome", { confirm_link }, PEDRO);
+    expect(subject).toBe("You're on the CineSpace waitlist (your founder code is inside)");
+    expect(html).toContain(`href="${confirm_link}"`);
+    expect(html).toContain("Super 8: free, 10 GB<br/>16mm: $14 a month, 500 GB<br/>");
+    expect(html).toContain('<a href="https://cinespace.pro"');
+    expect(text).toContain("\n\nFOUNDER50\n\n");
+    expect(text).toMatch(/Pedro\nCineSpace$/);
+    expect(() => renderLibraryEmail("waitlist-welcome", {}, PEDRO)).toThrow(/confirm_link/);
   });
 
   it("renders the comment email with the count, the version and the latest comment", () => {
