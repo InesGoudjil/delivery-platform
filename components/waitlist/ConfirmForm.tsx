@@ -41,7 +41,7 @@ export function ConfirmForm({ token }: { token: string }) {
         </>
       ) : (
         <p className="text-sm text-white/70">
-          One click, and your address is confirmed. Until then you aren&apos;t on the CineSpace waitlist.
+          One click, and your email is confirmed, so we can reach you on launch day.
         </p>
       )}
       {error && <p role="alert" className="text-sm text-red-400">{error}</p>}

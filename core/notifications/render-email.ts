@@ -40,6 +40,11 @@ function fill(template: string, values: EmailValues, format: (value: string) => 
   return template.replace(PLACEHOLDER, (_match, name: string) => format(valueOf(values, name)));
 }
 
+/** Links the addresses typed in the library's own copy. Runs before the values go in, so those never become links. */
+function linkAddresses(template: string): string {
+  return template.replace(/https?:\/\/[^\s<{]+[^\s<{.,;:!?)]/g, (url) => `<a href="${url}" style="color:${CINESPACE_ACCENT};">${url}</a>`);
+}
+
 function isShown(block: EmailBlock, values: EmailValues): boolean {
   return !block.when || valueOf(values, block.when) !== "";
 }
@@ -56,9 +61,11 @@ function absoluteLink(url: string): string {
 function blockHtml(block: EmailBlock, values: EmailValues, accent: string, buttonLabel: string): string {
   switch (block.kind) {
     case "p":
-      return `<p style="margin:0 0 16px;">${fill(block.text, values, escapeHtml)}</p>`;
+      return `<p style="margin:0 0 16px;">${fill(linkAddresses(block.text), values, escapeHtml)}</p>`;
     case "text":
-      return `<p style="margin:0 0 16px;">${fill(block.text, values, (v) => escapeHtml(v).replace(/\n/g, "<br/>"))}</p>`;
+      return `<p style="margin:0 0 16px;">${fill(block.text, values, escapeHtml).replace(/\r?\n/g, "<br/>")}</p>`;
+    case "code":
+      return `<p style="margin:0 0 16px;font-family:Menlo,Consolas,monospace;font-size:22px;font-weight:700;letter-spacing:2px;color:${accent};">${fill(block.text, values, escapeHtml)}</p>`;
     case "quote":
       return `<blockquote style="margin:0 0 16px;padding:12px 16px;border-left:3px solid ${accent};color:#3f3f46;">${fill(
         block.text,
@@ -80,6 +87,7 @@ function blockText(block: EmailBlock, values: EmailValues, buttonLabel: string):
   switch (block.kind) {
     case "p":
     case "text":
+    case "code":
       return fill(block.text, values, (v) => v);
     case "quote":
       return `"${fill(block.text, values, (v) => oneLine(v, QUOTE_MAX))}"`;

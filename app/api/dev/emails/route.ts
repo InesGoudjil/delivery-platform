@@ -24,6 +24,11 @@ export async function GET(request: NextRequest) {
   const sendTo = searchParams.get("sendTo");
 
   const templates: Record<string, { subject: string; html: string }> = {
+    "waitlist-welcome": renderLibraryEmail(
+      "waitlist-welcome",
+      { confirm_link: "http://localhost:3000/waitlist/confirm?token=dev-test-token" },
+      { kind: "cinespace" }
+    ),
     "waitlist-confirmation": renderLibraryEmail(
       "waitlist-confirmation",
       { first_name: "Ann", position: 14, referral_link: "http://localhost:3000/waitlist?ref=PROMO2026" },
