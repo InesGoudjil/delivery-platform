@@ -11,6 +11,7 @@ vi.mock("@/lib/posthog", () => ({
   flushServerEvents: vi.fn().mockResolvedValue(undefined),
 }));
 
+import { sendServerEvent } from "@/lib/meta";
 import { capturePurchase } from "@/lib/posthog";
 import { POST } from "@/app/api/webhooks/stripe/route";
 
@@ -45,6 +46,7 @@ describe("POST /api/webhooks/stripe", () => {
 
   beforeEach(() => {
     vi.mocked(capturePurchase).mockClear();
+    vi.mocked(sendServerEvent).mockClear();
     process.env.STRIPE_WEBHOOK_SECRET = "whsec_test";
     services.stripe = {
       constructWebhookEvent: vi.fn(),
@@ -89,6 +91,25 @@ describe("POST /api/webhooks/stripe", () => {
     expect((await webhook(discountedCheckout)).status).toBe(200);
     expect(capturePurchase).toHaveBeenCalledWith(
       expect.objectContaining({ value: 14.5, currency: "EUR", planName: "Pro" })
+    );
+  });
+
+  it("sends Meta one Purchase for a live paid checkout, and none for a test payment", async () => {
+    services.stripe.applyCompletedCheckout.mockResolvedValue({ applied: true, workspaceId: "ws_1", plan: proPlan });
+    const paid = (livemode: boolean) => ({
+      ...completedCheckout,
+      data: { object: { ...completedCheckout.data.object, livemode, payment_status: "paid", amount_total: 2900, currency: "usd" } },
+    });
+    await webhook(paid(false));
+    expect(sendServerEvent).not.toHaveBeenCalled();
+    await webhook(paid(true));
+    expect(sendServerEvent).toHaveBeenCalledTimes(1);
+    expect(sendServerEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        eventName: "Purchase",
+        eventId: "pur_cs_1",
+        customData: expect.objectContaining({ value: 29, currency: "USD", content_name: "Pro" }),
+      })
     );
   });
 
@@ -148,6 +169,8 @@ describe("POST /api/webhooks/stripe", () => {
         expect.objectContaining({ stripeInvoiceId: "in_1", description: "Pro Plan Payment" })
       );
       expect(capturePurchase).toHaveBeenCalledTimes(1);
+      // The checkout already told Meta; a renewal is not a new customer.
+      expect(sendServerEvent).not.toHaveBeenCalled();
     }
   );
 

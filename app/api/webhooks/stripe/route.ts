@@ -5,6 +5,7 @@ import { createAdminClient } from '@/lib/supabase/server';
 import { createCoreServices } from '@/core/container';
 import { addonName } from '@/core/services/stripe.service';
 import { sendServerEvent } from '@/lib/meta';
+import { metaPurchaseFor } from '@/lib/meta/purchase';
 import { capturePurchase, flushServerEvents } from '@/lib/posthog';
 import { configuredAppOrigin } from '@/lib/app-origin';
 import { createScopedLogger } from '@/lib/logger';
@@ -57,10 +58,8 @@ export async function POST(req: Request) {
         if (result.applied && result.workspaceId && result.plan) {
           const workspaceId = result.workspaceId;
           const targetPlan = result.plan;
-          const stripeSubId = typeof session.subscription === 'string' ? session.subscription : session.subscription?.id;
 
-          // Fire server-side Purchase to Meta CAPI. Stripe is the
-          // single source of truth for amount and currency here.
+          // Stripe is the single source of truth for amount and currency here.
           const purchaseEmail =
             (session as any).customer_details?.email ||
             session.metadata?.email ||
@@ -70,19 +69,24 @@ export async function POST(req: Request) {
           const purchaseValue = chargedCents / 100;
           const purchaseCurrency = (session.currency || targetPlan.currency).toUpperCase();
 
-          await sendServerEvent({
-            eventName: 'Purchase',
-            eventId: `pur_${stripeSubId}_co`,
-            actionSource: 'system_generated',
-            userData: purchaseEmail ? { email: purchaseEmail } : {},
-            customData: {
-              content_name: targetPlan.name,
-              content_category: 'subscription',
-              content_type: 'subscription',
-              value: purchaseValue,
-              currency: purchaseCurrency,
-            },
-          });
+          // Same event ID as the success page's, so Meta counts the purchase once.
+          const metaPurchase = metaPurchaseFor(session, targetPlan);
+          if (metaPurchase) {
+            await sendServerEvent({
+              eventName: 'Purchase',
+              eventId: metaPurchase.eventId,
+              actionSource: 'system_generated',
+              userData: purchaseEmail ? { email: purchaseEmail } : {},
+              customData: {
+                content_ids: [metaPurchase.planId],
+                content_name: metaPurchase.planName,
+                content_category: 'subscription',
+                content_type: 'subscription',
+                value: metaPurchase.value,
+                currency: metaPurchase.currency,
+              },
+            });
+          }
 
           // PostHog: same Purchase but with a stable workspace group
           // so the workspace's analytics roll up correctly.
@@ -204,29 +208,14 @@ export async function POST(req: Request) {
           if (!firstTime) break;
           log.info({ stripeInvoiceId, targetWorkspaceId }, 'Logged invoice for workspace');
 
-          // Fire server-side Purchase for renewals. Use the
-          // stripeInvoiceId to make a stable eventId that differs
-          // from the checkout.session.completed one (so Meta dedupes
-          // correctly when both fire for the same payment).
+          // Meta isn't told: the checkout already reported the first payment, and a renewal is
+          // not a new customer.
           const invoiceEmail =
             (invoiceObj as any).customer_email ||
             (invoiceObj as any).customer_details?.email ||
             undefined;
-          await sendServerEvent({
-            eventName: 'Purchase',
-            eventId: `pur_${stripeInvoiceId}_inv`,
-            actionSource: 'system_generated',
-            userData: invoiceEmail ? { email: invoiceEmail } : {},
-            customData: {
-              content_name: paidFor,
-              content_category: 'subscription',
-              content_type: 'subscription',
-              value: (amountCents || 0) / 100,
-              currency: (currency || 'USD').toUpperCase(),
-            },
-          });
 
-          // PostHog: same Purchase for renewals.
+          // PostHog counts every payment.
           capturePurchase({
             email: invoiceEmail,
             workspaceId: targetWorkspaceId,
