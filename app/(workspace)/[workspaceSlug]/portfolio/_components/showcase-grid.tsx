@@ -13,6 +13,7 @@ import {
   SortableDragHandle,
   SortableOrderBadge,
   SortableQuickMoveButtons,
+  MediaIconButton,
   MediaArrangeControls,
   MediaArrangeBanner,
   masonryRatio,
@@ -386,22 +387,17 @@ export function ShowcaseGrid({
                       <Tooltip>
                         <TooltipTrigger
                           render={
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-sm"
+                            <MediaIconButton
                               onClick={(e) => {
                                 e.stopPropagation();
                                 onSetAsHero(item);
                               }}
-                              className={`size-8 rounded-full p-0 flex items-center justify-center transition-all cursor-pointer shadow-md ${
-                                isHero
-                                  ? "bg-primary text-primary-foreground hover:bg-primary/90 shadow-primary/30 opacity-100 ring-2 ring-primary/40"
-                                  : "bg-black/50 backdrop-blur-md text-zinc-400 hover:text-primary hover:bg-white/20 border border-white/10 opacity-0 group-hover:opacity-100 max-sm:opacity-100"
-                              }`}
+                              tone={isHero ? "active" : "neutral"}
+                              aria-label={isHero ? "Current cover banner" : `Set ${item.title} as cover banner`}
+                              className="size-8 rounded-full"
                             >
                               <Sparkles className={`size-3.5 ${isHero ? "fill-current" : ""}`} />
-                            </Button>
+                            </MediaIconButton>
                           }
                         />
                         <TooltipContent>
@@ -440,18 +436,16 @@ export function ShowcaseGrid({
                       <Tooltip>
                         <TooltipTrigger
                           render={
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-sm"
+                            <MediaIconButton
                               onClick={(e) => {
                                 e.stopPropagation();
                                 onEditItem(item);
                               }}
-                              className="size-8 rounded-full p-0 bg-black/50 backdrop-blur-md text-zinc-400 hover:text-white hover:bg-white/20 border border-white/10 hover:border-white/30 flex items-center justify-center transition-all cursor-pointer opacity-0 group-hover:opacity-100 max-sm:opacity-100 shadow-md"
+                              aria-label={`Edit ${item.title}`}
+                              className="size-8 rounded-full"
                             >
                               <Pencil className="size-3.5" />
-                            </Button>
+                            </MediaIconButton>
                           }
                         />
                         <TooltipContent>Edit {item.type === "project" ? "project" : "asset"}</TooltipContent>
@@ -462,18 +456,17 @@ export function ShowcaseGrid({
                       <Tooltip>
                         <TooltipTrigger
                           render={
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-sm"
+                            <MediaIconButton
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setItemToDelete(item);
                               }}
-                              className="size-8 rounded-full p-0 bg-black/50 backdrop-blur-md text-zinc-400 hover:text-red-400 hover:bg-red-500/20 border border-white/10 hover:border-red-500/30 flex items-center justify-center transition-all cursor-pointer opacity-0 group-hover:opacity-100 max-sm:opacity-100 shadow-md"
+                              tone="danger"
+                              aria-label={`Delete ${item.title}`}
+                              className="size-8 rounded-full"
                             >
                               <Trash2 className="size-3.5" />
-                            </Button>
+                            </MediaIconButton>
                           }
                         />
                         <TooltipContent>Delete {item.type === "project" ? "project" : "asset"}</TooltipContent>

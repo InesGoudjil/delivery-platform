@@ -23,6 +23,7 @@ import type { UserNavMenuProps } from "@/components/landing/UserNavMenu";
 import { toast } from "sonner";
 import { groupPlanTiers } from "@/core/entities/plan";
 import { forgetPlanIntent, rememberPlanIntent } from "@/lib/billing/plan-intent";
+import { trackInitiateCheckout } from "@/lib/meta/pixel";
 
 /** Only referral visits (?ref=) open the waitlist modal, so everyone else never loads it. */
 const WaitlistModal = dynamic(
@@ -111,6 +112,15 @@ export default function LandingPage({
 
           const data = await res.json();
           if (res.ok && data.url) {
+            // Not for the unpaid invoice of a plan switch, nor a Stripe test payment.
+            if (data.action === "checkout" && data.livemode) {
+              trackInitiateCheckout({
+                planId: plan.id,
+                planName: plan.name,
+                value: plan.priceCents / 100,
+                currency: plan.currency || "USD",
+              });
+            }
             window.location.href = data.url;
             return;
           }

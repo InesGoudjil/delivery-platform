@@ -6,6 +6,7 @@ import { SubscriptionClient } from "./_components/subscription-client";
 import { isPlanListed } from "@/core/entities/plan";
 import { createScopedLogger } from "@/lib/logger";
 import { isPlanSlug } from "@/lib/billing/plan-intent";
+import type { MetaPurchase } from "@/lib/meta/purchase";
 
 const log = createScopedLogger({ page: "SubscriptionPage" });
 
@@ -32,10 +33,13 @@ export default async function SubscriptionPage({
   }
 
   // 1. If returning from a successful Stripe checkout session, synchronize immediately
+  let purchase: MetaPurchase | null = null;
   if (billing === "success" && session_id) {
     try {
       const adminServices = await getServerAdminServices();
-      await adminServices.stripe.syncCheckoutSession(session_id, adminServices.subscription);
+      const synced = await adminServices.stripe.syncCheckoutSession(session_id, adminServices.subscription);
+      // The session id comes from the URL: only this workspace's own purchase is reported.
+      if (synced.workspaceId === workspace.id) purchase = synced.purchase ?? null;
     } catch (err: any) {
       log.warn({ err, sessionId: session_id }, "Checkout session sync error");
     }
@@ -105,6 +109,7 @@ export default async function SubscriptionPage({
         hasBillingHistory={hasBillingHistory}
         initialBillingStatus={billing === "success" ? "success" : billing === "cancel" ? "cancel" : null}
         chosenPlanSlug={chosenPlanSlug}
+        purchase={purchase}
       />
     </PageContainer>
   );

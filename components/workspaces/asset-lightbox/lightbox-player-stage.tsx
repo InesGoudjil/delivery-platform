@@ -44,13 +44,9 @@ export function LightboxPlayerStage({
   onNext,
   playerRef,
 }: LightboxPlayerStageProps) {
-  const [detectedRatio, setDetectedRatio] = React.useState<string | null>(null);
-
-  React.useEffect(() => {
-    setDetectedRatio(null);
-  }, [keyId, resolvedAspectRatio]);
-
-  const effectiveAspectRatio = detectedRatio || resolvedAspectRatio;
+  // The shape read from the file, and which file it was: the next one starts from its saved shape.
+  const [detected, setDetected] = React.useState<{ keyId: string; ratio: string } | null>(null);
+  const effectiveAspectRatio = detected?.keyId === keyId ? detected.ratio : resolvedAspectRatio;
   const parsedRatio = parseAspectRatio(effectiveAspectRatio);
   const isPortrait = parsedRatio.isPortrait;
 
@@ -59,11 +55,11 @@ export function LightboxPlayerStage({
       className={`relative w-full flex items-center justify-center overflow-hidden ${
         !isStill ? "rounded-none sm:rounded-2xl" : "rounded-2xl"
       } bg-black/80 border border-white/10 group/stage shrink-0 shadow-xl ${
-        isPortrait
+        !isStill
+          ? "[--stage-max-h:min(480px,70dvh)] sm:[--stage-max-h:min(520px,70dvh)]"
+          : isPortrait
           ? "h-[480px] sm:h-[520px]"
-          : isStill
-          ? "h-[360px] sm:h-[480px]"
-          : "min-h-0 sm:min-h-[260px] max-h-[500px]"
+          : "h-[360px] sm:h-[480px]"
       }`}
     >
       {/* Floating Prev Button */}
@@ -90,7 +86,18 @@ export function LightboxPlayerStage({
       )}
 
       {/* Center Media Player */}
-      <div className="w-full h-full flex items-center justify-center">
+      <div
+        className={`flex items-center justify-center ${isStill ? "w-full h-full" : ""}`}
+        // A video's box has the video's shape: as wide as fits, without passing the height limit.
+        style={
+          isStill
+            ? undefined
+            : {
+                width: `min(100%, calc(var(--stage-max-h) * ${parsedRatio.numeric}))`,
+                aspectRatio: parsedRatio.cssRatio,
+              }
+        }
+      >
         <MediaReviewStage
           key={keyId}
           videoPlayerRef={playerRef}
@@ -106,7 +113,7 @@ export function LightboxPlayerStage({
           activeCommentId={activeCommentId}
           onCommentSelect={onCommentSelect}
           onTimeChange={onTimeChange}
-          onAspectRatioDetected={setDetectedRatio}
+          onAspectRatioDetected={(ratio) => setDetected({ keyId, ratio })}
           className="w-full h-full"
         />
       </div>

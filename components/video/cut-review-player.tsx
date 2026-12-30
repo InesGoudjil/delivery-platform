@@ -24,6 +24,7 @@ import { formatTimecode, stepByFrames } from "@/lib/timecode";
 import { resolveMediaUrl, resolveThumbnailUrl } from "@/lib/media";
 import {
   getMediaBoundingStyles,
+  aspectRatioValueFromDimensions,
   detectAspectRatioFromDimensions,
 } from "@/lib/media-ratios";
 import { WatermarkOverlay } from "@/components/ui/watermark-overlay";
@@ -175,6 +176,31 @@ function CutReviewPlayerInner({
 
   const activeRatio = detectedRatio || aspectRatio || "16:9";
   const bounding = getMediaBoundingStyles(activeRatio);
+
+  // The video's own size decides its shape: the saved one can be missing, or belong to another
+  // version. Read on mount as well as on the event, which React drops when the file loads before
+  // this (lazily loaded) player is on the page.
+  const reportRatio = useRef(onAspectRatioDetected);
+  useEffect(() => {
+    reportRatio.current = onAspectRatioDetected;
+  });
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    const readShape = () => {
+      if (!video.videoWidth || !video.videoHeight) return;
+      const ratio = aspectRatioValueFromDimensions(video.videoWidth, video.videoHeight);
+      setDetectedRatio(ratio);
+      reportRatio.current?.(ratio);
+    };
+    readShape();
+    video.addEventListener("loadedmetadata", readShape);
+    video.addEventListener("resize", readShape);
+    return () => {
+      video.removeEventListener("loadedmetadata", readShape);
+      video.removeEventListener("resize", readShape);
+    };
+  }, [videoStreamSrc]);
 
   const [seekRipple, setSeekRipple] = useState<{
     side: "left" | "right";
@@ -522,22 +548,6 @@ function CutReviewPlayerInner({
               if (Number.isFinite(vid.duration) && vid.duration > 0) {
                 setLocalDuration(vid.duration);
               }
-              if (vid.videoWidth && vid.videoHeight) {
-                const detected = detectAspectRatioFromDimensions(
-                  vid.videoWidth,
-                  vid.videoHeight
-                );
-                const ratioStr =
-                  detected.id === "custom" ? detected.cssRatio : detected.id;
-                if (
-                  !aspectRatio ||
-                  aspectRatio === "16:9" ||
-                  detected.isPortrait !== bounding.parsed.isPortrait
-                ) {
-                  setDetectedRatio(ratioStr);
-                  onAspectRatioDetected?.(ratioStr);
-                }
-              }
             }}
             onTimeUpdate={(e) => {
               onTimeChange?.(
@@ -562,22 +572,6 @@ function CutReviewPlayerInner({
               const vid = e.currentTarget;
               if (Number.isFinite(vid.duration) && vid.duration > 0) {
                 setLocalDuration(vid.duration);
-              }
-              if (vid.videoWidth && vid.videoHeight) {
-                const detected = detectAspectRatioFromDimensions(
-                  vid.videoWidth,
-                  vid.videoHeight
-                );
-                const ratioStr =
-                  detected.id === "custom" ? detected.cssRatio : detected.id;
-                if (
-                  !aspectRatio ||
-                  aspectRatio === "16:9" ||
-                  detected.isPortrait !== bounding.parsed.isPortrait
-                ) {
-                  setDetectedRatio(ratioStr);
-                  onAspectRatioDetected?.(ratioStr);
-                }
               }
             }}
             onTimeUpdate={(e) => {

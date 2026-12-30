@@ -13,6 +13,7 @@
  */
 
 import { isOnPrivatePage } from "@/lib/analytics/private-paths";
+import type { MetaPurchase } from "./purchase";
 
 declare global {
   interface Window {
@@ -150,4 +151,55 @@ export function trackInitiateCheckout(params: InitiateCheckoutParams): void {
     },
     params.eventId
   );
+}
+
+const SENT_PURCHASES_KEY = "meta_sent_purchases";
+
+function sentPurchases(): string[] {
+  try {
+    const sent = JSON.parse(window.localStorage.getItem(SENT_PURCHASES_KEY) ?? "[]");
+    return Array.isArray(sent) ? sent : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Fire a Purchase, once per event ID in this browser. The buyer lands here straight from Stripe,
+ * often before the pixel has loaded, so this waits up to 10 seconds for it. Returns a function
+ * that stops waiting.
+ */
+export function trackPurchase(purchase: MetaPurchase): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let attemptsLeft = 40;
+
+  const attempt = () => {
+    if (!isPixelEnabled()) return;
+    if (typeof window.fbq !== "function") {
+      if (attemptsLeft-- > 0) timer = setTimeout(attempt, 250);
+      return;
+    }
+    const sent = sentPurchases();
+    if (sent.includes(purchase.eventId)) return;
+    event(
+      "Purchase",
+      {
+        content_ids: [purchase.planId],
+        content_name: purchase.planName,
+        content_type: "subscription",
+        value: purchase.value,
+        currency: purchase.currency,
+        num_items: 1,
+      },
+      purchase.eventId
+    );
+    try {
+      window.localStorage.setItem(SENT_PURCHASES_KEY, JSON.stringify([...sent, purchase.eventId].slice(-10)));
+    } catch {
+      // Storage is blocked: Meta still drops a repeat by its event ID.
+    }
+  };
+
+  attempt();
+  return () => clearTimeout(timer);
 }
