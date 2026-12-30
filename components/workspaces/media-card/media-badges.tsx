@@ -107,7 +107,7 @@ export function VersionBadge({
     >
       V{versionNumber}
       {totalVersions && totalVersions > 1 && (
-        <TypographySpan className="text-[9px] text-primary ml-1 font-semibold">
+        <TypographySpan className="text-[9px] text-white/80 ml-1 font-semibold">
           ({totalVersions})
         </TypographySpan>
       )}

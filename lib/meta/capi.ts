@@ -7,7 +7,7 @@ const log = createScopedLogger({ module: "meta/capi" });
 /**
  * Server-side Meta Conversions API helper.
  *
- * Sends events directly to `graph.facebook.com/v18.0/{pixelId}/events` so
+ * Sends events directly to `graph.facebook.com/v26.0/{pixelId}/events` so
  * that events lost to ad-blockers, iOS 14.5+ opt-out, or slow network
  * are still delivered. Pair every server call with a `fbq('track', ...)`
  * using the same `eventId` so Meta deduplicates.
@@ -21,7 +21,7 @@ const TEST_EVENT_CODE = env.META_TEST_EVENT_CODE;
 const ENABLED = env.isMetaCapiEnabled;
 
 const ENDPOINT = (pixelId: string) =>
-  `https://graph.facebook.com/v18.0/${pixelId}/events`;
+  `https://graph.facebook.com/v26.0/${pixelId}/events`;
 
 export type ActionSource =
   | "website"

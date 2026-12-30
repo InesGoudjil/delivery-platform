@@ -25,9 +25,9 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import { motion, MotionConfig } from "framer-motion";
 import { ArrowDownToLine, ArrowUpToLine, GripVertical } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { MediaGrid, MediaGridItem } from "./media-grid";
+import { MediaIconButton } from "./media-icon-button";
 import type { MediaGridItemProps, MediaGridProps } from "./types";
 
 interface SortableGridContextValue {
@@ -305,19 +305,16 @@ export function SortableDragHandle({
     <Tooltip>
       <TooltipTrigger
         render={
-          <Button
+          <MediaIconButton
             ref={item.setActivatorNodeRef}
-            type="button"
-            variant="ghost"
-            size="icon-xs"
             aria-label={label}
             onClick={(e) => e.stopPropagation()}
             {...item.attributes}
             {...item.listeners}
-            className={`size-7 rounded-lg bg-black/60 backdrop-blur-md border border-white/20 text-zinc-300 hover:text-white hover:bg-white/20 hover:border-white/40 hover:scale-105 active:scale-95 flex items-center justify-center transition-all duration-150 cursor-grab active:cursor-grabbing touch-none opacity-0 group-hover:opacity-100 max-sm:opacity-100 shadow-md ${className}`}
+            className={`cursor-grab active:cursor-grabbing touch-none ${className}`}
           >
             <GripVertical className="size-3.5" />
-          </Button>
+          </MediaIconButton>
         }
       />
       <TooltipContent>{label}</TooltipContent>
@@ -385,20 +382,17 @@ export function SortableQuickMoveButtons({
       <Tooltip>
         <TooltipTrigger
           render={
-            <Button
-              type="button"
-              variant="outline"
-              size="icon-xs"
+            <MediaIconButton
               disabled={isFirst}
               onClick={(e) => {
                 e.stopPropagation();
                 onMoveToFront();
               }}
               aria-label="Move to front"
-              className="size-7 rounded-lg bg-black/75 backdrop-blur-md border-white/20 text-zinc-200 hover:text-white hover:bg-primary hover:border-primary hover:scale-105 active:scale-90 transition-all duration-150 disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:scale-100 cursor-pointer shadow-md"
+              className="opacity-100 disabled:opacity-35"
             >
               <ArrowUpToLine className="size-3.5" />
-            </Button>
+            </MediaIconButton>
           }
         />
         <TooltipContent>Move to front (#1)</TooltipContent>
@@ -407,20 +401,17 @@ export function SortableQuickMoveButtons({
       <Tooltip>
         <TooltipTrigger
           render={
-            <Button
-              type="button"
-              variant="outline"
-              size="icon-xs"
+            <MediaIconButton
               disabled={isLast}
               onClick={(e) => {
                 e.stopPropagation();
                 onMoveToEnd();
               }}
               aria-label="Move to end"
-              className="size-7 rounded-lg bg-black/75 backdrop-blur-md border-white/20 text-zinc-200 hover:text-white hover:bg-primary hover:border-primary hover:scale-105 active:scale-90 transition-all duration-150 disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:scale-100 cursor-pointer shadow-md"
+              className="opacity-100 disabled:opacity-35"
             >
               <ArrowDownToLine className="size-3.5" />
-            </Button>
+            </MediaIconButton>
           }
         />
         <TooltipContent>Move to end (#{total})</TooltipContent>

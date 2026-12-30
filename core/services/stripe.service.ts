@@ -1,3 +1,4 @@
+import { metaPurchaseFor, type MetaPurchase } from '@/lib/meta/purchase';
 import { SILO_MAX_TB, SILO_PRICE_CENTS } from '@/lib/billing/plan-copy';
 import Stripe from 'stripe';
 import {
@@ -106,7 +107,7 @@ export interface ChangePlanInput {
 
 export type ChangePlanResult =
   /** No live subscription: the workspace buys the plan through Stripe Checkout at `url`. */
-  | { action: 'checkout'; url: string | null }
+  | { action: 'checkout'; url: string | null; livemode: boolean }
   /**
    * The workspace already pays: ask the user, then call again with `confirmed`. Nothing changed.
    * `intervalChange` is true between monthly and yearly, which Stripe invoices right away.
@@ -275,7 +276,7 @@ export class StripeService {
     const current = await this.subscriptionRepo.findByWorkspaceId(input.workspaceId);
     const liveSub = await this.findLiveSubscription(stripe, current);
     if (!liveSub) {
-      return { action: 'checkout', url: await this.createPlanCheckoutSession(stripe, input, plan, priceId) };
+      return { action: 'checkout', ...(await this.createPlanCheckoutSession(stripe, input, plan, priceId)) };
     }
 
     // Checkout creates plan subscriptions with one item; anything else was set up by hand.
@@ -402,7 +403,7 @@ export class StripeService {
     input: ChangePlanInput,
     plan: Plan,
     priceId: string
-  ): Promise<string | null> {
+  ): Promise<{ url: string | null; livemode: boolean }> {
     // Resolve or create customer in Stripe (with self-healing for mock/invalid IDs)
     const customerId = await this.getOrCreateValidCustomer(
       stripe,
@@ -449,7 +450,7 @@ export class StripeService {
       cancel_url: `${input.origin}/${pathSlug}/subscription?billing=cancel`,
     });
 
-    return session.url;
+    return { url: session.url, livemode: session.livemode };
   }
 
   /**
@@ -680,7 +681,7 @@ export class StripeService {
   async syncCheckoutSession(
     sessionId: string,
     subscriptionService: SubscriptionService
-  ): Promise<{ success: boolean; planName?: string }> {
+  ): Promise<{ success: boolean; planName?: string; workspaceId?: string; purchase?: MetaPurchase | null }> {
     const stripe = this.getStripe();
 
     try {
@@ -732,13 +733,19 @@ export class StripeService {
         return { success: false };
       }
 
+      const applied = {
+        success: true,
+        planName: targetPlan.name,
+        workspaceId,
+        purchase: metaPurchaseFor(session, targetPlan),
+      };
       const isFirstApplication = await this.billingEventRepo.claim(
         session.id,
         workspaceId,
         'checkout.subscription'
       );
       if (!isFirstApplication) {
-        return { success: true, planName: targetPlan.name };
+        return applied;
       }
 
       // Replayed much later, this URL must not replace the subscription the workspace pays through
@@ -761,7 +768,7 @@ export class StripeService {
       }
 
       log.info({ sessionId, workspaceId, planName: targetPlan.name }, 'Successfully synchronized session for workspace');
-      return { success: true, planName: targetPlan.name };
+      return applied;
     } catch (err: any) {
       log.warn({ err, sessionId }, 'Failed to sync checkout session');
       return { success: false };

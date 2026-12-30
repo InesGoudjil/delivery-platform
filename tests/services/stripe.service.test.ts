@@ -344,8 +344,8 @@ describe("StripeService", () => {
       const first = await service.syncCheckoutSession("cs_plan_1", subscriptionService);
       const replay = await service.syncCheckoutSession("cs_plan_1", subscriptionService);
 
-      expect(first).toEqual({ success: true, planName: "Pro" });
-      expect(replay).toEqual({ success: true, planName: "Pro" });
+      expect(first).toMatchObject({ success: true, planName: "Pro" });
+      expect(replay).toMatchObject({ success: true, planName: "Pro" });
       expect(subscriptionService.upgradePlan).toHaveBeenCalledTimes(1);
     });
 
@@ -402,7 +402,7 @@ describe("StripeService", () => {
     stripe.subscriptions.update = vi.fn(async (_id: string, params: any) =>
       stripeSubscription(params.items[0].price, { metadata: { workspace_id: "ws_1", ...params.metadata } })
     );
-    stripe.checkout.sessions.create = vi.fn().mockResolvedValue({ url: "https://checkout.test/cs_1" });
+    stripe.checkout.sessions.create = vi.fn().mockResolvedValue({ url: "https://checkout.test/cs_1", livemode: true });
     stripe.customers.create = vi.fn().mockResolvedValue({ id: "cus_new" });
     subscriptionService.markPastDue = vi.fn().mockResolvedValue(undefined);
     subscriptionService.cancelSubscription = vi.fn().mockResolvedValue({});
@@ -487,7 +487,7 @@ describe("StripeService", () => {
 
       const result = await service.changePlan(request("plan_pro"), subscriptionService);
 
-      expect(result).toEqual({ action: "checkout", url: "https://checkout.test/cs_1" });
+      expect(result).toEqual({ action: "checkout", url: "https://checkout.test/cs_1", livemode: true });
       expect(stripe.checkout.sessions.create).toHaveBeenCalledWith(
         expect.objectContaining({
           mode: "subscription",
@@ -787,6 +787,17 @@ describe("StripeService", () => {
       subscriptionService.upgradePlan.mockRejectedValueOnce(new Error("db down"));
       await expect(service.applyCompletedCheckout(session(), subscriptionService)).rejects.toThrow("db down");
       expect(await service.applyCompletedCheckout(session(), subscriptionService)).toMatchObject({ applied: true });
+    });
+
+    it("gives the success page the purchase to report, on a reload too", async () => {
+      stripe.checkout.sessions.retrieve.mockResolvedValue({
+        ...session(), status: "complete", payment_status: "paid", livemode: true, amount_total: 5900, currency: "usd",
+      });
+      for (let visit = 0; visit < 2; visit++) {
+        expect(await service.syncCheckoutSession("cs_1", subscriptionService)).toMatchObject({
+          success: true, workspaceId: "ws_1", purchase: { eventId: "pur_cs_1", value: 59, currency: "USD" },
+        });
+      }
     });
 
     it("works after the success page already applied the session", async () => {

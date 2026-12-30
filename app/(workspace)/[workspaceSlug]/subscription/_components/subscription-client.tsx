@@ -15,7 +15,8 @@ import { InvoicesHistoryCard } from "./invoices-history-card";
 import { SubscriptionFaq } from "./subscription-faq";
 import { Invoice } from "@/core/entities/invoice";
 import { WorkspaceFeatureConfig } from "@/core/entities/workspace";
-import { trackInitiateCheckout } from "@/lib/meta/pixel";
+import { trackInitiateCheckout, trackPurchase } from "@/lib/meta/pixel";
+import type { MetaPurchase } from "@/lib/meta/purchase";
 import { withPostHog } from "@/lib/posthog/client";
 
 interface SubscriptionClientProps {
@@ -34,6 +35,8 @@ interface SubscriptionClientProps {
   initialBillingStatus?: "success" | "cancel" | null;
   /** The plan picked on the landing page before signing up. */
   chosenPlanSlug?: string | null;
+  /** The checkout just paid for, to report to Meta. */
+  purchase?: MetaPurchase | null;
 }
 
 export function SubscriptionClient({
@@ -51,6 +54,7 @@ export function SubscriptionClient({
   hasBillingHistory = false,
   initialBillingStatus = null,
   chosenPlanSlug = null,
+  purchase = null,
 }: SubscriptionClientProps) {
   const [loadingPlanId, setLoadingPlanId] = useState<string | null>(null);
   const [isLoadingPortal, setIsLoadingPortal] = useState(false);
@@ -80,6 +84,12 @@ export function SubscriptionClient({
     }
   }, [initialBillingStatus]);
 
+  // Kept from the first render: the page drops it when it refreshes without the Stripe parameters.
+  const [paidPurchase] = useState(purchase);
+  useEffect(() => {
+    if (paidPurchase) return trackPurchase(paidPurchase);
+  }, [paidPurchase]);
+
   const handleScrollToPlans = () => {
     const el = document.getElementById("available-plans");
     if (el) {
@@ -100,12 +110,6 @@ export function SubscriptionClient({
 
     try {
       setLoadingPlanId(plan.id);
-      trackInitiateCheckout({
-        planId: plan.id,
-        planName: plan.name,
-        value: (plan.priceCents || 0) / 100,
-        currency: plan.currency || "USD",
-      });
       withPostHog((postHog) =>
         postHog.capture("initiate_checkout", {
           plan_id: plan.id,
@@ -114,7 +118,17 @@ export function SubscriptionClient({
           currency: plan.currency || "USD",
         })
       );
-      handlePlanChangeResult(plan, await requestPlanChange(plan, false));
+      const result = await requestPlanChange(plan, false);
+      // Only a real Checkout: not switching a live plan, and not a Stripe test payment.
+      if (result.action === "checkout" && result.url && result.livemode) {
+        trackInitiateCheckout({
+          planId: plan.id,
+          planName: plan.name,
+          value: (plan.priceCents || 0) / 100,
+          currency: plan.currency || "USD",
+        });
+      }
+      handlePlanChangeResult(plan, result);
     } catch (err: any) {
       toast.error("Couldn't start checkout", { description: err?.message || "Please try again." });
       setLoadingPlanId(null);

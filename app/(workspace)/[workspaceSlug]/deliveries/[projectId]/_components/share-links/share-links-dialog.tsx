@@ -431,7 +431,7 @@ export function ShareLinksDialog({
                   key={link.id}
                   className={`rounded-2xl border p-3.5 space-y-2 ${off ? "border-white/5 bg-white/[0.02] opacity-70" : "border-white/10 bg-black/40"}`}
                 >
-                  <div className="flex items-start justify-between gap-3">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
                     <div className="min-w-0 space-y-0.5">
                       <div className="flex items-center gap-2 min-w-0">
                         <TypographySpan className="text-xs font-bold text-white truncate">{link.label}</TypographySpan>
@@ -457,14 +457,15 @@ export function ShareLinksDialog({
                     <div className="flex items-center gap-1 shrink-0">
                       <Button
                         type="button"
-                        variant="ghost"
-                        size="icon-xs"
+                        variant="outline"
+                        size="sm"
                         disabled={off}
                         onClick={() => copy(link)}
-                        title="Copy link"
-                        className="text-muted-foreground hover:text-white"
+                        aria-label={`Copy ${link.label}`}
+                        className="mr-1 min-w-[5.25rem] rounded-full text-xs font-semibold cursor-pointer"
                       >
-                        {copiedId === link.id ? <Check className="size-3.5 text-emerald-400" /> : <Copy className="size-3.5" />}
+                        {copiedId === link.id ? <Check className="text-emerald-400" /> : <Copy />}
+                        {copiedId === link.id ? "Copied" : "Copy"}
                       </Button>
                       {canEdit && (
                       <Button

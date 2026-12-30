@@ -7,9 +7,8 @@ import {
   MediaBadge,
   VersionBadge,
   PlayButtonOverlay,
-  ZoomButtonOverlay,
+  MediaIconButton,
 } from "@/components/workspaces/media-card";
-import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
   Tooltip,
@@ -133,8 +132,8 @@ export function DeliveryAssetCard({
               onToggleApproval ? "cursor-pointer active:scale-95" : ""
             } touch-manipulation transition-all ${
               asset.isApproved
-                ? "bg-emerald-500/80 border-emerald-400/50 text-black hover:bg-amber-400 opacity-100"
-                : "bg-black/60 border-amber-500/30 text-amber-300 backdrop-blur-md hover:bg-amber-500/20"
+                ? `bg-emerald-400 border-emerald-300 text-black ${onToggleApproval ? "hover:bg-amber-400" : ""}`
+                : `bg-black/75 border-amber-500/40 text-amber-300 backdrop-blur-md ${onToggleApproval ? "hover:bg-amber-400 hover:text-black" : ""}`
             }`}
           >
             {asset.isApproved ? "✓ Approved" : "In Review"}
@@ -147,18 +146,16 @@ export function DeliveryAssetCard({
             <Tooltip>
               <TooltipTrigger
                 render={
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
+                  <MediaIconButton
                     onClick={(e) => {
                       e.stopPropagation();
                       onDownload(asset);
                     }}
-                    className="size-9 sm:size-7.5 rounded-full bg-black/60 backdrop-blur-md border border-white/20 text-white/90 hover:text-white hover:bg-white/20 hover:border-white/40 flex items-center justify-center shadow-md transition-all cursor-pointer opacity-0 group-hover:opacity-100 max-sm:opacity-100 p-0 active:scale-90 touch-manipulation"
+                    aria-label={`Download ${asset.title}`}
+                    className="size-9 sm:size-7.5 rounded-full"
                   >
                     <Download className="size-4 sm:size-3.5" />
-                  </Button>
+                  </MediaIconButton>
                 }
               />
               <TooltipContent side="top">
@@ -171,27 +168,22 @@ export function DeliveryAssetCard({
           <Tooltip>
             <TooltipTrigger
               render={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
+                <MediaIconButton
                   disabled={isApproving}
                   onClick={(e) => {
                     e.stopPropagation();
                     onToggleApproval(asset.id);
                   }}
-                  className={`size-9 sm:size-7.5 rounded-full p-0 flex items-center justify-center shadow-md font-bold transition-all cursor-pointer active:scale-90 touch-manipulation ${
-                    asset.isApproved
-                      ? "bg-[#86b98f] hover:bg-amber-400 text-black opacity-100"
-                      : "bg-black/60 backdrop-blur-md border border-white/20 text-white/80 hover:text-black hover:bg-[#86b98f] hover:border-[#86b98f] opacity-0 group-hover:opacity-100 max-sm:opacity-100"
-                  }`}
+                  tone={asset.isApproved ? "approved" : "approve"}
+                  aria-label={asset.isApproved ? `Unapprove ${asset.title}` : `Approve ${asset.title}`}
+                  className="size-9 sm:size-7.5 rounded-full"
                 >
                   {isApproving ? (
                     <Loader2 className="size-4 sm:size-3.5 animate-spin" />
                   ) : (
                     <Check className="size-4 sm:size-3.5 stroke-[3]" />
                   )}
-                </Button>
+                </MediaIconButton>
               }
             />
             <TooltipContent side="top">

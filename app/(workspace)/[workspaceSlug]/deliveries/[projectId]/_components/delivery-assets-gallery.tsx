@@ -13,6 +13,7 @@ import {
   SortableDragHandle,
   SortableOrderBadge,
   SortableQuickMoveButtons,
+  MediaIconButton,
   MediaArrangeControls,
   MediaArrangeBanner,
   masonryRatio,
@@ -359,12 +360,10 @@ export function DeliveryAssetsGallery({
                         versionNumber={item.versionNumber || 1}
                         totalVersions={item.totalVersions}
                       />
-                      {item.status === "approved" && (
-                        <Badge
-                          variant="sage"
-                          className="bg-emerald-500/80 border-emerald-400/50 text-black hover:text-black opacity-100"
-                        >
-                          <Check className="size-3.5 stroke-[2.5]" color="white" />
+                      {/* Who can approve sees it on the approve button. */}
+                      {item.status === "approved" && !onToggleApproval && (
+                        <Badge variant="sage" className="bg-emerald-400 border-emerald-300 text-black">
+                          <Check className="size-3.5 stroke-[2.5]" aria-label="Approved" />
                         </Badge>
                       )}
                     </>
@@ -384,22 +383,16 @@ export function DeliveryAssetsGallery({
                       <Tooltip>
                         <TooltipTrigger
                           render={
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="icon-xs"
+                            <MediaIconButton
                               onClick={(e) => {
                                 e.stopPropagation();
                                 onToggleApproval(item.id, item.status);
                               }}
-                              className={`size-7 rounded-lg backdrop-blur-md transition-all cursor-pointer shadow-md ${
-                                item.status === "approved"
-                                  ? "bg-emerald-500/80 border-emerald-400/50 text-black hover:bg-amber-500/80 hover:border-amber-400/50 hover:text-black opacity-100"
-                                  : "bg-black/60 border-white/20 text-zinc-300 hover:text-emerald-400 hover:bg-emerald-500/20 hover:border-emerald-500/40 opacity-0 group-hover:opacity-100 max-sm:opacity-100"
-                              }`}
+                              tone={item.status === "approved" ? "approved" : "approve"}
+                              aria-label={item.status === "approved" ? `Unapprove ${item.title}` : `Approve ${item.title}`}
                             >
                               <Check className="size-3.5 stroke-[2.5]" />
-                            </Button>
+                            </MediaIconButton>
                           }
                         />
                         <TooltipContent>
@@ -413,10 +406,7 @@ export function DeliveryAssetsGallery({
                     <Tooltip>
                       <TooltipTrigger
                         render={
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="icon-xs"
+                          <MediaIconButton
                             onClick={(e) => {
                               e.stopPropagation();
                               const dlUrl =
@@ -438,10 +428,10 @@ export function DeliveryAssetsGallery({
                                 description: `Saving as ${filename}`,
                               });
                             }}
-                            className="size-7 rounded-lg bg-black/60 backdrop-blur-md border-white/20 text-zinc-300 hover:text-white hover:bg-white/20 hover:border-white/40 transition-all cursor-pointer opacity-0 group-hover:opacity-100 max-sm:opacity-100 shadow-md"
+                            aria-label={`Download ${item.title}`}
                           >
                             <Download className="size-3.5" />
-                          </Button>
+                          </MediaIconButton>
                         }
                       />
                       <TooltipContent>Download master file</TooltipContent>
@@ -451,18 +441,15 @@ export function DeliveryAssetsGallery({
                       <Tooltip>
                         <TooltipTrigger
                           render={
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="icon-xs"
+                            <MediaIconButton
                               onClick={(e) => {
                                 e.stopPropagation();
                                 onEditAsset(item);
                               }}
-                              className="size-7 rounded-lg bg-black/60 backdrop-blur-md border-white/20 text-zinc-300 hover:text-white hover:bg-white/20 hover:border-white/40 transition-all cursor-pointer opacity-0 group-hover:opacity-100 max-sm:opacity-100 shadow-md"
+                              aria-label={`Edit ${item.title}`}
                             >
                               <Pencil className="size-3.5" />
-                            </Button>
+                            </MediaIconButton>
                           }
                         />
                         <TooltipContent>Edit asset details</TooltipContent>
@@ -472,18 +459,16 @@ export function DeliveryAssetsGallery({
                       <Tooltip>
                         <TooltipTrigger
                           render={
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="icon-xs"
+                            <MediaIconButton
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setItemToDelete(item);
                               }}
-                              className="size-7 rounded-lg bg-black/60 backdrop-blur-md border-white/20 text-zinc-300 hover:text-red-400 hover:bg-red-500/20 hover:border-red-500/40 transition-all cursor-pointer opacity-0 group-hover:opacity-100 max-sm:opacity-100 shadow-md"
+                              tone="danger"
+                              aria-label={`Move ${item.title} to trash`}
                             >
                               <Trash2 className="size-3.5" />
-                            </Button>
+                            </MediaIconButton>
                           }
                         />
                         <TooltipContent>Move asset to trash</TooltipContent>
