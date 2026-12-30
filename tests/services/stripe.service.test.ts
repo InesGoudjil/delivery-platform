@@ -151,6 +151,7 @@ describe("StripeService", () => {
       expect(session.line_items[0]).toMatchObject({ quantity: 3, price_data: { unit_amount: 8900, currency: "usd", recurring: { interval: "year" } } });
       expect(session.subscription_data.metadata).toMatchObject({ type: "silo_addon", workspace_id: "ws_1" });
       expect(session).not.toHaveProperty("discounts");
+      expect(session).not.toHaveProperty("allow_promotion_codes");
     });
 
     it("changes the subscription it has, once confirmed, and never opens a second one", async () => {
@@ -493,6 +494,8 @@ describe("StripeService", () => {
           mode: "subscription",
           customer: "cus_1",
           line_items: [{ price: "price_pro_month", quantity: 1 }],
+          // The waitlist email promises FOUNDER50, which is entered on Stripe's page.
+          allow_promotion_codes: true,
           subscription_data: {
             metadata: expect.objectContaining({ workspace_id: "ws_1", plan_id: "plan_pro" }),
           },
