@@ -28,3 +28,5 @@ template.html
 /plans
 
 /.silo-local
+
+.env.prod

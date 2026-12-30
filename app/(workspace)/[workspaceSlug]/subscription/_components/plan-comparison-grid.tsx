@@ -84,6 +84,12 @@ export function PlanComparisonGrid({
           <TypographyMuted className="text-xs text-muted-foreground">
             Upgrade or change your studio plan anytime. Prorated adjustments applied automatically.
           </TypographyMuted>
+          {/* Only a first purchase goes through Stripe's checkout, where the code is entered. */}
+          {canManageBilling && currentPlanSlug === "starter" && (
+            <TypographyMuted className="text-xs text-muted-foreground">
+              Have a founder code? Enter it at checkout.
+            </TypographyMuted>
+          )}
         </div>
 
         {/* Billing interval switch, only when some plans are sold yearly */}
