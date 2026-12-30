@@ -422,6 +422,8 @@ export class StripeService {
 
     const session = await stripe.checkout.sessions.create({
       customer: customerId,
+      // Shows Stripe's "Add promotion code" box: the waitlist email promises FOUNDER50.
+      allow_promotion_codes: true,
       mode: 'subscription',
       payment_method_types: ['card'],
       line_items: [
