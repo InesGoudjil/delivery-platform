@@ -121,7 +121,7 @@ export function PublishPortfolioDialog({
           <CardContent className="p-0 space-y-1">
             <TypographyKicker as="div" variant="kicker" className="text-[11px]  text-muted-foreground uppercase">Target Showcase:</TypographyKicker>
             <Typography as="div" variant="small" className="font-bold text-foreground">{projectTitle}</Typography>
-            <TypographyMuted as="div" className="text-[11px]">Client: {clientName}</TypographyMuted>
+            {clientName && <TypographyMuted as="div" className="text-[11px]">Client: {clientName}</TypographyMuted>}
             <TypographyMuted as="div" className="text-primary text-[11px]  pt-0.5">
               {portfolio ? `Publishes to /${workspaceSlug}/portfolio` : "Creates your public portfolio showcase"}
             </TypographyMuted>

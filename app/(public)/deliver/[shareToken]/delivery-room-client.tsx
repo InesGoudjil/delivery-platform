@@ -172,6 +172,8 @@ function DeliveryRoomView(props: DeliveryRoomProps) {
               onAddReply={room.handleAddReply}
               onReconcileFeedbackId={room.handleReconcileFeedbackId}
               onReconcileReplyId={room.handleReconcileReplyId}
+              onFeedbackFailed={room.handleFeedbackFailed}
+              onReplyFailed={room.handleReplyFailed}
               onToggleResolve={room.handleToggleResolve}
               onDeleteFeedback={room.handleDeleteFeedback}
               onDeleteReply={room.handleDeleteReply}

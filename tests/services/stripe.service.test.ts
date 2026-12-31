@@ -404,6 +404,8 @@ describe("StripeService", () => {
       stripeSubscription(params.items[0].price, { metadata: { workspace_id: "ws_1", ...params.metadata } })
     );
     stripe.checkout.sessions.create = vi.fn().mockResolvedValue({ url: "https://checkout.test/cs_1", livemode: true });
+    stripe.checkout.sessions.list = vi.fn().mockResolvedValue({ data: [] });
+    stripe.checkout.sessions.expire = vi.fn().mockResolvedValue({});
     stripe.customers.create = vi.fn().mockResolvedValue({ id: "cus_new" });
     subscriptionService.markPastDue = vi.fn().mockResolvedValue(undefined);
     subscriptionService.cancelSubscription = vi.fn().mockResolvedValue({});
@@ -504,6 +506,71 @@ describe("StripeService", () => {
       expect(stripe.subscriptions.retrieve).not.toHaveBeenCalled();
       expect(stripe.subscriptions.update).not.toHaveBeenCalled();
       expect(subscriptionService.upgradePlan).not.toHaveBeenCalled();
+    });
+
+    describe("with older checkouts still open", () => {
+      const refused = Object.assign(new Error("Only Checkout Sessions with a status in [open] can be expired."), {
+        code: "invalid_request_error",
+      });
+
+      beforeEach(() => {
+        subscriptionRepo.findByWorkspaceId.mockResolvedValue(
+          payingRow({ planId: "plan_starter", status: "trialing", paymentProviderSubId: null })
+        );
+        stripe.checkout.sessions.list.mockResolvedValue({
+          data: [
+            { id: "cs_plan_1", metadata: { plan_id: "plan_pro" } },
+            { id: "cs_silo", metadata: { type: "silo_addon" } },
+            { id: "cs_storage", metadata: { type: "storage_addon" } },
+            { id: "cs_plan_2", metadata: { plan_id: "plan_studio" } },
+          ],
+        });
+      });
+
+      it("closes the plan ones before opening a new one, and leaves add-ons open", async () => {
+        const result = await service.changePlan(request("plan_pro"), subscriptionService);
+
+        expect(result.action).toBe("checkout");
+        expect(stripe.checkout.sessions.list).toHaveBeenCalledWith(
+          expect.objectContaining({ customer: "cus_1", status: "open" })
+        );
+        expect(stripe.checkout.sessions.expire.mock.calls).toEqual([["cs_plan_1"], ["cs_plan_2"]]);
+        expect(Math.max(...stripe.checkout.sessions.expire.mock.invocationCallOrder)).toBeLessThan(
+          stripe.checkout.sessions.create.mock.invocationCallOrder[0]
+        );
+      });
+
+      it("opens nothing new when one of them has just been paid", async () => {
+        stripe.checkout.sessions.expire.mockRejectedValueOnce(refused);
+        stripe.checkout.sessions.retrieve.mockResolvedValue({ id: "cs_plan_1", status: "complete" });
+
+        await expect(service.changePlan(request("plan_pro"), subscriptionService)).rejects.toMatchObject({
+          message: "A payment is already going through. Refresh this page in a minute.",
+          statusCode: 409,
+        });
+        expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
+      });
+
+      it("opens nothing new when a subscription appeared since the first check", async () => {
+        stripe.subscriptions.list
+          .mockResolvedValueOnce({ data: [] })
+          .mockResolvedValueOnce({ data: [stripeSubscription("price_pro_month")] });
+
+        await expect(service.changePlan(request("plan_pro"), subscriptionService)).rejects.toThrow(/already going through/);
+        expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
+      });
+
+      it("carries on when one ran out by itself, and stops when Stripe can't close it", async () => {
+        stripe.checkout.sessions.expire.mockRejectedValueOnce(refused);
+        stripe.checkout.sessions.retrieve.mockResolvedValueOnce({ status: "expired" });
+        expect((await service.changePlan(request("plan_pro"), subscriptionService)).action).toBe("checkout");
+
+        stripe.checkout.sessions.create.mockClear();
+        stripe.checkout.sessions.expire.mockRejectedValueOnce(new Error("Stripe is down"));
+        stripe.checkout.sessions.retrieve.mockResolvedValueOnce({ status: "open" });
+        await expect(service.changePlan(request("plan_pro"), subscriptionService)).rejects.toThrow("Stripe is down");
+        expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
+      });
     });
 
     it("uses Checkout again once the workspace's subscription has ended", async () => {

@@ -13,6 +13,7 @@ export interface LightboxPlayerStageProps {
   keyId: string;
   isStill: boolean;
   mediaSrc: string;
+  isProcessing?: boolean;
   posterUrl?: string;
   title: string;
   resolvedAspectRatio: string;
@@ -31,6 +32,7 @@ export function LightboxPlayerStage({
   keyId,
   isStill,
   mediaSrc,
+  isProcessing,
   posterUrl,
   title,
   resolvedAspectRatio,
@@ -103,6 +105,7 @@ export function LightboxPlayerStage({
           videoPlayerRef={playerRef}
           isStill={isStill}
           src={mediaSrc}
+          isProcessing={isProcessing}
           title={title}
           poster={posterUrl}
           aspectRatio={effectiveAspectRatio}

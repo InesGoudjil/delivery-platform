@@ -38,6 +38,7 @@ import {
 import { LightboxHeader } from "./lightbox-header";
 import { LightboxVersionBar } from "./lightbox-version-bar";
 import { LightboxVersionUpload } from "./lightbox-version-upload";
+import { sendNote, type SendNoteResult } from "./send-note";
 import { LightboxFeedbackDrawer } from "./lightbox-feedback-drawer";
 import { LightboxPlayerStage } from "./lightbox-player-stage";
 
@@ -52,6 +53,8 @@ export function AssetLightboxModal({
   onAddReply,
   onReconcileFeedbackId,
   onReconcileReplyId,
+  onFeedbackFailed,
+  onReplyFailed,
   onToggleResolve,
   onToggleFeedbackResolved,
   onToggleApproval,
@@ -90,6 +93,8 @@ export function AssetLightboxModal({
   const [currentCutTime, setCurrentCutTime] = useState(0);
   const [currentCutTimecode, setCurrentCutTimecode] = useState("00:00:00");
   const [activeCommentId, setActiveCommentId] = useState<string | null>(null);
+  // The temporary note or reply that is being saved.
+  const [sendingNoteId, setSendingNoteId] = useState<string | null>(null);
   const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
 
   // Version Upload States
@@ -302,7 +307,7 @@ export function AssetLightboxModal({
       resolveMediaUrl(activeItem.playbackUrl) ||
       resolveMediaUrl(activeItem.mediaUrl) ||
       resolveMediaUrl(activeItem.url) ||
-      "https://files.vidstack.io/sprite-fight/hls/stream.m3u8";
+      "";
 
   const posterUrl = resolveThumbnailUrl(
     currentVersion?.thumbnailUrl ||
@@ -325,11 +330,16 @@ export function AssetLightboxModal({
       : "-- MB";
 
   // Handlers
-  const handleSendFeedback = async (text: string, attachTime: boolean = true) => {
-    if (!onAddFeedback) return;
+  const handleSendFeedback = async (
+    text: string,
+    attachTime: boolean = true,
+    /** The moment a note that failed was written at; the player may have moved on since. */
+    atSeconds?: number | null
+  ): Promise<SendNoteResult> => {
+    if (!onAddFeedback) return { ok: false, timestampSeconds: atSeconds ?? null };
     const capturedTime = isStill || !attachTime
       ? null
-      : cutPlayerRef.current?.getCurrentTime() ?? currentCutTime;
+      : atSeconds ?? cutPlayerRef.current?.getCurrentTime() ?? currentCutTime;
     const roundedTime =
       capturedTime !== null ? Math.round(capturedTime * 100) / 100 : null;
 
@@ -349,16 +359,28 @@ export function AssetLightboxModal({
       createdAt: new Date().toISOString(),
     };
 
-    onAddFeedback(tempFeedback);
-    setActiveCommentId(tempFeedback.id);
-    triggerToast(
-      isStill || roundedTime === null
-        ? `Note added to V${activeVersionNumber}${isStill ? " still photo" : ""}`
-        : `Note tagged at [${formatTimecode(roundedTime || 0, 24)}] on V${activeVersionNumber}`
-    );
+    const showNote = () => {
+      onAddFeedback(tempFeedback);
+      setActiveCommentId(tempFeedback.id);
+    };
+    const announce = () =>
+      triggerToast(
+        isStill || roundedTime === null
+          ? `Note added to V${activeVersionNumber}${isStill ? " still photo" : ""}`
+          : `Note tagged at [${formatTimecode(roundedTime || 0, 24)}] on V${activeVersionNumber}`
+      );
 
-    if (targetVerId && !keepFeedbackLocal) {
-      try {
+    if (keepFeedbackLocal) {
+      showNote();
+      announce();
+      return { ok: true };
+    }
+
+    setSendingNoteId(tempFeedback.id);
+    const ok = await sendNote({
+      show: showNote,
+      save: async () => {
+        if (!targetVerId) return {};
         const res = await addFeedbackAction({
           assetVersionId: targetVerId,
           authorName: authorName || "Filmmaker",
@@ -367,22 +389,25 @@ export function AssetLightboxModal({
           shareToken,
           deliveryId,
         });
-
-        if (res?.error) {
-          console.error("Error saving feedback note:", res.error);
-          toast.error(res.error || "Failed to save feedback note");
-        } else if (res?.success && res.feedback) {
-          onReconcileFeedbackId?.(tempFeedback.id, res.feedback.id);
-        }
-      } catch (err: any) {
-        console.error("Error saving feedback note:", err);
-        toast.error("Failed to save feedback note");
-      }
-    }
+        return { id: res?.feedback?.id, error: res?.error };
+      },
+      saved: (id) => {
+        onReconcileFeedbackId?.(tempFeedback.id, id);
+        setActiveCommentId((current) => (current === tempFeedback.id ? id : current));
+        announce();
+      },
+      failed: (error) => {
+        onFeedbackFailed?.(tempFeedback.id);
+        setActiveCommentId((current) => (current === tempFeedback.id ? null : current));
+        toast.error(error || "Your note wasn't sent. Check your connection and try again.");
+      },
+    });
+    setSendingNoteId(null);
+    return ok ? { ok } : { ok, timestampSeconds: roundedTime };
   };
 
-  const handleSendReply = async (feedbackId: string, text: string) => {
-    if (!onAddReply) return;
+  const handleSendReply = async (feedbackId: string, text: string): Promise<SendNoteResult> => {
+    if (!onAddReply) return { ok: false, timestampSeconds: null };
     const author = authorName || "Filmmaker";
     const tempReply: FeedbackReplyItem = {
       id: `temp_reply_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
@@ -392,29 +417,36 @@ export function AssetLightboxModal({
       createdAt: new Date().toISOString(),
     };
 
-    onAddReply(feedbackId, tempReply);
-    triggerToast("Reply posted");
-    if (keepFeedbackLocal) return;
-
-    try {
-      const res = await addFeedbackReplyAction({
-        feedbackId,
-        authorName: author,
-        commentText: text,
-        shareToken,
-        deliveryId,
-      });
-
-      if (res?.error) {
-        console.error("Error saving feedback reply:", res.error);
-        toast.error(res.error || "Failed to persist reply");
-      } else if (res?.success && res.reply) {
-        onReconcileReplyId?.(feedbackId, tempReply.id, res.reply.id);
-      }
-    } catch (err: any) {
-      console.error("Error saving feedback reply:", err);
-      toast.error("Failed to persist reply");
+    if (keepFeedbackLocal) {
+      onAddReply(feedbackId, tempReply);
+      triggerToast("Reply posted");
+      return { ok: true };
     }
+
+    setSendingNoteId(tempReply.id);
+    const ok = await sendNote({
+      show: () => onAddReply(feedbackId, tempReply),
+      save: async () => {
+        const res = await addFeedbackReplyAction({
+          feedbackId,
+          authorName: author,
+          commentText: text,
+          shareToken,
+          deliveryId,
+        });
+        return { id: res?.reply?.id, error: res?.error };
+      },
+      saved: (id) => {
+        onReconcileReplyId?.(feedbackId, tempReply.id, id);
+        triggerToast("Reply posted");
+      },
+      failed: (error) => {
+        onReplyFailed?.(feedbackId, tempReply.id);
+        toast.error(error || "Your reply wasn't sent. Check your connection and try again.");
+      },
+    });
+    setSendingNoteId(null);
+    return ok ? { ok } : { ok, timestampSeconds: null };
   };
 
   const handleToggleResolve = async (feedbackId: string, currentResolved: boolean) => {
@@ -733,6 +765,10 @@ export function AssetLightboxModal({
             playerRef={cutPlayerRef}
             isStill={isStill}
             mediaSrc={videoOrPhotoSrc}
+            isProcessing={
+              currentVersion?.transcodingStatus === "pending" ||
+              currentVersion?.transcodingStatus === "processing"
+            }
             posterUrl={posterUrl}
             title={`${activeItem.title}${
               allVersions.length > 0 ? ` (V${activeVersionNumber})` : ""
@@ -911,6 +947,7 @@ export function AssetLightboxModal({
                   cutPlayerRef.current?.seekTo(timestamp);
                 }
               }}
+              sendingNoteId={sendingNoteId}
               onAddFeedback={handleSendFeedback}
               onAddReply={handleSendReply}
               onToggleResolve={handleToggleResolve}
