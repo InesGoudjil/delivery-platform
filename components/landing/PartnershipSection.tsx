@@ -118,11 +118,19 @@ export function PartnershipSection() {
               <TypographyP color="muted" className="text-sm text-slate-300/80 leading-relaxed">
                 Help your audience deliver like a studio. Partner with CineSpace to give your community a premium client-delivery workflow — and earn for your influence.
               </TypographyP>
+              <ul className="space-y-2 text-[15px] text-slate-200 md:hidden">
+                {PERKS.slice(0, 3).map(({ icon: Icon, title }) => (
+                  <li key={title} className="flex items-center gap-2.5">
+                    <Icon className="size-4 shrink-0 text-primary" />
+                    {title}
+                  </li>
+                ))}
+              </ul>
               <div className="pt-1">
                 <Button
                   type="button"
                   onClick={() => setOpen(true)}
-                  className="rounded-full bg-white text-[#0B0D12] hover:bg-slate-200 px-6 py-3 h-auto text-xs font-semibold tracking-tight cursor-pointer"
+                  className="rounded-full bg-white text-[#0B0D12] hover:bg-slate-200 px-6 py-3 h-auto text-xs font-semibold tracking-tight cursor-pointer max-md:h-12 max-md:w-full max-md:text-base"
                 >
                   Apply as a partner
                   <ArrowRight className="ml-2 size-3.5" />
@@ -130,7 +138,7 @@ export function PartnershipSection() {
               </div>
             </div>
 
-            <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-left">
+            <div className="lg:col-span-7 hidden md:grid grid-cols-2 gap-3.5 text-left">
               {PERKS.map((perk) => {
                 const Icon = perk.icon;
                 return (
@@ -190,7 +198,7 @@ export function PartnershipSection() {
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="Your name"
-                    className="w-full rounded-xl border border-white/[0.12] bg-[#0B0D12] px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-primary focus:outline-none transition-colors"
+                    className="w-full rounded-xl border border-white/[0.12] bg-[#0B0D12] px-3.5 py-2.5 text-base md:text-sm text-white placeholder-slate-500 focus:border-primary focus:outline-none transition-colors"
                   />
                 </div>
 
@@ -204,7 +212,7 @@ export function PartnershipSection() {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="you@email.com"
-                    className="w-full rounded-xl border border-white/[0.12] bg-[#0B0D12] px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-primary focus:outline-none transition-colors"
+                    className="w-full rounded-xl border border-white/[0.12] bg-[#0B0D12] px-3.5 py-2.5 text-base md:text-sm text-white placeholder-slate-500 focus:border-primary focus:outline-none transition-colors"
                   />
                 </div>
               </div>
@@ -218,7 +226,7 @@ export function PartnershipSection() {
                     required
                     value={platform}
                     onChange={(e) => setPlatform(e.target.value)}
-                    className="w-full rounded-xl border border-white/[0.12] bg-[#0B0D12] px-3.5 py-2.5 text-sm text-white focus:border-primary focus:outline-none transition-colors"
+                    className="w-full rounded-xl border border-white/[0.12] bg-[#0B0D12] px-3.5 py-2.5 text-base md:text-sm text-white focus:border-primary focus:outline-none transition-colors"
                   >
                     <option value="">Select platform</option>
                     <option value="youtube">YouTube</option>
@@ -238,7 +246,7 @@ export function PartnershipSection() {
                     value={socialHandle}
                     onChange={(e) => setSocialHandle(e.target.value)}
                     placeholder="@yourhandle"
-                    className="w-full rounded-xl border border-white/[0.12] bg-[#0B0D12] px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-primary focus:outline-none transition-colors"
+                    className="w-full rounded-xl border border-white/[0.12] bg-[#0B0D12] px-3.5 py-2.5 text-base md:text-sm text-white placeholder-slate-500 focus:border-primary focus:outline-none transition-colors"
                   />
                 </div>
               </div>
@@ -254,7 +262,7 @@ export function PartnershipSection() {
                     value={portfolioUrl}
                     onChange={(e) => setPortfolioUrl(e.target.value)}
                     placeholder="https://..."
-                    className="w-full rounded-xl border border-white/[0.12] bg-[#0B0D12] px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-primary focus:outline-none transition-colors"
+                    className="w-full rounded-xl border border-white/[0.12] bg-[#0B0D12] px-3.5 py-2.5 text-base md:text-sm text-white placeholder-slate-500 focus:border-primary focus:outline-none transition-colors"
                   />
                 </div>
 
@@ -267,7 +275,7 @@ export function PartnershipSection() {
                     value={otherLinks}
                     onChange={(e) => setOtherLinks(e.target.value)}
                     placeholder="Optional"
-                    className="w-full rounded-xl border border-white/[0.12] bg-[#0B0D12] px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-primary focus:outline-none transition-colors"
+                    className="w-full rounded-xl border border-white/[0.12] bg-[#0B0D12] px-3.5 py-2.5 text-base md:text-sm text-white placeholder-slate-500 focus:border-primary focus:outline-none transition-colors"
                   />
                 </div>
               </div>
@@ -281,7 +289,7 @@ export function PartnershipSection() {
                   value={whyPartner}
                   onChange={(e) => setWhyPartner(e.target.value)}
                   placeholder="Tell us about your audience..."
-                  className="w-full rounded-xl border border-white/[0.12] bg-[#0B0D12] px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-primary focus:outline-none transition-colors resize-none"
+                  className="w-full rounded-xl border border-white/[0.12] bg-[#0B0D12] px-3.5 py-2.5 text-base md:text-sm text-white placeholder-slate-500 focus:border-primary focus:outline-none transition-colors resize-none"
                 />
               </div>
 

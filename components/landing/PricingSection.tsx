@@ -111,6 +111,10 @@ export function PricingSection({
   const sellsYearly = tiers.some((tier) => tier.yearly);
   const savingsLabel = yearlySavingsLabel(tiers);
   const [billing, setBilling] = useState<BillingInterval>("month");
+  /** The one plan phones show. Wider screens show them all. */
+  const [phoneTier, setPhoneTier] = useState<string>(
+    () => (tiers.find((tier) => tier.tier === POPULAR_TIER) ?? tiers[0])?.tier ?? ""
+  );
   const [showMatrix, setShowMatrix] = useState(false);
   const interval: BillingInterval = sellsYearly ? billing : "month";
 
@@ -135,12 +139,12 @@ export function PricingSection({
         className="pointer-events-none absolute top-32 left-1/2 -z-10 h-96 w-[44rem] -translate-x-1/2 rounded-full bg-[radial-gradient(ellipse_at_center,rgba(245,85,29,0.12)_0%,transparent_70%)] blur-3xl"
       />
 
-      <ScrollReveal className="space-y-10">
+      <ScrollReveal className="space-y-6 md:space-y-10">
         {/* Header + Billing Toggle */}
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
           <div className="max-w-2xl space-y-3 text-left">
             <TypographyKicker className="font-mono text-[11px] tracking-[0.2em] block">
-              04 / Simple pricing
+              <span className="max-md:hidden">04 / </span>Simple pricing
             </TypographyKicker>
             <TypographyH2
               color="white"
@@ -161,7 +165,7 @@ export function PricingSection({
                   type="button"
                   onClick={() => setBilling("month")}
                   aria-pressed={interval === "month"}
-                  className={`relative z-10 rounded-full px-5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`relative z-10 rounded-full px-5 py-2 text-xs font-semibold transition-colors cursor-pointer max-md:h-11 max-md:text-sm ${
                     interval === "month"
                       ? "text-white"
                       : "text-slate-400 hover:text-white"
@@ -180,7 +184,7 @@ export function PricingSection({
                   type="button"
                   onClick={() => setBilling("year")}
                   aria-pressed={interval === "year"}
-                  className={`relative z-10 rounded-full px-5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`relative z-10 rounded-full px-5 py-2 text-xs font-semibold transition-colors cursor-pointer max-md:h-11 max-md:text-sm ${
                     interval === "year"
                       ? "text-[#0B0D12]"
                       : "text-slate-400 hover:text-white"
@@ -209,9 +213,30 @@ export function PricingSection({
           )}
         </div>
 
+        {/* Phones: pick a plan, see one card */}
+        <div
+          role="group"
+          aria-label="Plan"
+          className="grid auto-cols-fr grid-flow-col gap-1 rounded-2xl border border-white/[0.1] bg-[#0B0D12]/60 p-1 md:hidden"
+        >
+          {tiers.map((tier) => (
+            <button
+              key={tier.tier}
+              type="button"
+              aria-pressed={tier.tier === phoneTier}
+              onClick={() => setPhoneTier(tier.tier)}
+              className={`h-11 rounded-xl text-sm font-semibold transition-colors duration-150 ${
+                tier.tier === phoneTier ? "bg-white text-[#0B0D12]" : "text-slate-300"
+              }`}
+            >
+              {tier.monthly.name}
+            </button>
+          ))}
+        </div>
+
         {/* Plan Cards: Solid for standard tiers, Smoked Glass Accent for Recommended 35mm */}
         <div
-          className={`grid grid-cols-1 sm:grid-cols-2 ${
+          className={`grid grid-cols-1 md:grid-cols-2 ${
             tiers.length === 3 ? "lg:grid-cols-3" : "lg:grid-cols-4"
           } gap-5 text-left`}
         >
@@ -235,7 +260,9 @@ export function PricingSection({
             return (
               <div
                 key={tier.tier}
-                className={`relative h-full rounded-[22px] p-6 sm:p-7 flex flex-col justify-between transition-transform duration-200 hover:-translate-y-1 ${
+                className={`relative h-full rounded-[22px] p-6 sm:p-7 flex flex-col justify-between transition-transform duration-200 hover:-translate-y-1 max-md:animate-in max-md:fade-in-0 ${
+                  tier.tier === phoneTier ? "" : "max-md:hidden"
+                } ${
                   isPopular
                     ? "liquid-glass border-primary/50 ring-1 ring-primary/35 shadow-[0_0_50px_rgba(245,85,29,0.16)]"
                     : "glass-card glass-card-interactive"
@@ -273,7 +300,7 @@ export function PricingSection({
                     </p>
                   </div>
 
-                  <ul className="space-y-3 text-[13px] text-slate-200">
+                  <ul className="space-y-3 text-[15px] md:text-[13px] text-slate-200">
                     {bullets.map((feat, fIdx) => (
                       <li key={fIdx} className="flex items-start gap-2.5">
                         <Check className="size-3.5 text-primary shrink-0 mt-1" />
@@ -292,12 +319,12 @@ export function PricingSection({
                   </ul>
                 </div>
 
-                <div className="pt-8">
+                <div className="pt-6 md:pt-8">
                   <Button
                     type="button"
                     disabled={Boolean(loadingPlanSlug)}
                     onClick={() => onSelectPlan?.(plan)}
-                    className={`w-full rounded-full py-3 h-auto text-xs font-semibold tracking-tight cursor-pointer transition-colors ${
+                    className={`w-full rounded-full py-3 h-auto text-xs font-semibold tracking-tight cursor-pointer transition-colors max-md:h-13 max-md:text-base ${
                       isPopular
                         ? "btn-glass-layer bg-primary text-primary-foreground hover:bg-primary/90 shadow-lg shadow-primary/30"
                         : "bg-white/[0.08] text-white border border-white/[0.12] hover:bg-white hover:text-[#0B0D12]"
@@ -328,7 +355,7 @@ export function PricingSection({
             type="button"
             onClick={() => setShowMatrix((prev) => !prev)}
             aria-expanded={showMatrix}
-            className="glass-pill inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-semibold text-slate-200 hover:border-white/[0.24] hover:text-white transition-colors cursor-pointer"
+            className="glass-pill inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-semibold text-slate-200 max-md:min-h-11 max-md:text-sm hover:border-white/[0.24] hover:text-white transition-colors cursor-pointer"
           >
             <span>
               {showMatrix

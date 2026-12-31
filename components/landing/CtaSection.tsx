@@ -26,8 +26,8 @@ export function CtaSection({ startHref, demoHref, waitlistMode }: CtaSectionProp
           className="pointer-events-none absolute -top-24 left-1/2 -z-10 h-72 w-[40rem] -translate-x-1/2 rounded-full bg-[radial-gradient(ellipse_at_center,rgba(245,85,29,0.22)_0%,rgba(148,163,184,0.08)_48%,transparent_75%)] blur-3xl"
         />
 
-        <div className="liquid-glass rounded-[26px] px-6 py-16 sm:px-14 sm:py-22 text-center">
-          <div className="max-w-2xl mx-auto space-y-6">
+        <div className="liquid-glass rounded-[26px] px-6 py-11 sm:px-14 md:py-22 text-center">
+          <div className="max-w-2xl mx-auto space-y-5 md:space-y-6">
             <TypographyKicker className="font-mono text-[11px] tracking-[0.2em] block">
               Super 8 is free forever
             </TypographyKicker>
@@ -46,11 +46,11 @@ export function CtaSection({ startHref, demoHref, waitlistMode }: CtaSectionProp
                 : "Create your workspace in under a minute. No credit card required, no ads, and zero client logins."}
             </TypographyLead>
 
-            <div className="flex flex-wrap items-center justify-center gap-3.5 pt-2">
+            <div className="flex flex-wrap items-center justify-center gap-3.5 pt-2 max-md:flex-col max-md:items-stretch max-md:gap-1">
               <motion.div whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}>
                 <Button
                   asChild
-                  className="btn-glass-layer rounded-full bg-primary text-primary-foreground hover:bg-primary/90 px-7 py-3.5 h-auto text-sm font-semibold tracking-tight shadow-xl shadow-primary/30"
+                  className="btn-glass-layer rounded-full bg-primary text-primary-foreground hover:bg-primary/90 px-7 py-3.5 h-auto text-sm font-semibold tracking-tight max-md:h-13 max-md:w-full max-md:text-base shadow-xl shadow-primary/30"
                 >
                   <Link href={startHref}>
                     {waitlistMode ? "Join the waitlist" : "Get started"}
@@ -62,7 +62,7 @@ export function CtaSection({ startHref, demoHref, waitlistMode }: CtaSectionProp
               {demoHref && (
                 <Link
                   href={demoHref}
-                  className="inline-flex items-center gap-2 rounded-full px-5 py-3.5 text-sm font-medium text-slate-200 hover:text-white transition-colors"
+                  className="inline-flex items-center justify-center gap-2 rounded-full px-5 py-3.5 text-sm font-medium text-slate-200 hover:text-white transition-colors"
                 >
                   <Play className="size-3.5 fill-current text-primary" />
                   See a demo delivery

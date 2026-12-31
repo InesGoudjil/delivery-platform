@@ -45,7 +45,7 @@ export function SiloSection({ planNames }: SiloSectionProps) {
         <div className="liquid-glass rounded-[26px] p-6 sm:p-10 lg:p-12">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
             {/* Left: Long-form copy on solid high-contrast surface */}
-            <div className="lg:col-span-6 space-y-6 text-left">
+            <div className="lg:col-span-6 space-y-4 md:space-y-6 text-left">
               <div className="flex flex-wrap items-center gap-2.5">
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/35 bg-primary/12 px-3 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-primary">
                   <Lock className="size-3" />
@@ -79,7 +79,7 @@ export function SiloSection({ planNames }: SiloSectionProps) {
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+              <div className="hidden md:grid grid-cols-3 gap-3 pt-1">
                 {[
                   {
                     icon: Archive,
@@ -113,14 +113,14 @@ export function SiloSection({ planNames }: SiloSectionProps) {
                 })}
               </div>
 
-              <p className="font-mono text-[11px] text-slate-500 leading-relaxed">
+              <p className="font-mono text-[11px] text-slate-500 max-md:font-sans max-md:text-xs max-md:text-slate-400 leading-relaxed">
                 {planNames.length > 0 ? `Available on ${joinPlanNames(planNames)} · ` : ""}
                 $89/yr per TB · Free restores up to 50% of your Silo storage per year; $15 per 100 GB beyond fair use.
               </p>
             </div>
 
             {/* Right: Smoked-glass vault telemetry card */}
-            <div className="lg:col-span-6">
+            <div className="hidden md:block lg:col-span-6">
               <div className="glass-card rounded-2xl p-5 sm:p-6 space-y-5 text-left">
                 <div className="flex items-center justify-between border-b border-white/[0.1] pb-4">
                   <div className="flex items-center gap-2.5">

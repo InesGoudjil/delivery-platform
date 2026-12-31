@@ -6,9 +6,9 @@ import { BrandLogo } from "@/components/ui/brand-logo";
 
 export function FooterSection() {
   return (
-    <footer className="w-full border-t border-white/[0.08] bg-[#0B0D12] pt-14 pb-12 text-left">
-      <div className="mx-auto w-full max-w-[78rem] px-4 sm:px-6 lg:px-8 space-y-12">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-12">
+    <footer className="w-full border-t border-white/[0.08] bg-[#0B0D12] pt-10 pb-8 md:pt-14 md:pb-12 text-left">
+      <div className="mx-auto w-full max-w-[78rem] px-4 sm:px-6 lg:px-8 space-y-8 md:space-y-12">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 md:gap-12">
           <div className="lg:col-span-5 space-y-4">
             <BrandLogo href="/" size="lg" />
             <p className="text-sm text-slate-400 max-w-sm leading-relaxed">
@@ -73,11 +73,11 @@ export function FooterSection() {
               </ul>
             </div>
 
-            <div className="space-y-3.5">
+            <div className="space-y-3.5 max-sm:col-span-2">
               <h4 className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-500">
                 Legal
               </h4>
-              <ul className="space-y-2.5 text-sm text-slate-400">
+              <ul className="space-y-2.5 text-sm text-slate-400 max-sm:flex max-sm:flex-wrap max-sm:gap-x-6 max-sm:gap-y-3 max-sm:space-y-0">
                 <li>
                   <Link href="/privacy" className="hover:text-white transition-colors">
                     Privacy
