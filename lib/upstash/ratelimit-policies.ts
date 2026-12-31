@@ -97,6 +97,15 @@ export const RATELIMIT_POLICIES = {
       `Too many password reset requests. Please try again in ${retryAfter}.`,
   },
 
+  // Sending the sign-up confirmation email again.
+  emailConfirmation: {
+    attempts: 3,
+    window: "15 m",
+    keyPrefix: "rl:auth:email-confirmation",
+    message: ({ retryAfter }: RatelimitMessageContext) =>
+      `Too many confirmation emails. Please try again in ${retryAfter}.`,
+  },
+
   // Changing or setting a password while signed in (the current password is checked).
   passwordChange: {
     attempts: 5,

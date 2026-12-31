@@ -162,6 +162,22 @@ export class AuthService {
     }
   }
 
+  /** Sends the sign-up confirmation again. Supabase sends nothing to unknown or confirmed addresses. */
+  async resendSignUpConfirmation(email: string, emailRedirectTo: string, captchaToken?: string) {
+    try {
+      return await this.supabase.auth.resend({
+        type: 'signup',
+        email,
+        options: { emailRedirectTo, ...(captchaToken ? { captchaToken } : {}) },
+      });
+    } catch (err: any) {
+      return {
+        data: null,
+        error: { message: err?.message || 'Failed to send the confirmation email.' },
+      };
+    }
+  }
+
   async resetPasswordForEmail(email: string, redirectTo: string, captchaToken?: string) {
     try {
       return await this.supabase.auth.resetPasswordForEmail(email, {

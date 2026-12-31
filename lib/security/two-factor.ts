@@ -45,3 +45,13 @@ export function isAwaitingTwoFactor(claims: unknown): boolean {
 export function twoFactorUrl(returnTo: string): string {
   return `/mfa?redirect=${encodeURIComponent(returnTo)}`;
 }
+
+/** What to tell someone whose code or authenticator set-up was refused. */
+export function twoFactorErrorMessage(err: unknown, fallback: string): string {
+  const { code, message } = (err ?? {}) as { code?: unknown; message?: unknown };
+  if (code === "mfa_verification_failed") {
+    return "That code didn't work. Wait for the next one in your app and enter it. If it keeps failing, set your phone's clock to automatic.";
+  }
+  if (code === "mfa_factor_name_conflict") return "You already have an authenticator with that name. Choose another.";
+  return typeof message === "string" && message !== "" ? message : fallback;
+}

@@ -15,6 +15,7 @@ What the app expects from each Supabase project (staging and production). The co
 | Email and password | `loginAction` | Follows `?redirect=` (checked by `safeReturnPath`). Rate limit `authLogin`: per IP and email. |
 | Sign-up | `signupAction` | Rate limit `authSignup`: per IP. Claims the waitlist invite straight away. Keeps the page to return to in the user's metadata (`signup_redirect`) for the confirmation link. |
 | Google | `/api/auth/callback` | Takes a PKCE code. |
+| Confirmation email again | `resendConfirmationAction` | On the sign-up form after signing up, and on the login form when the address isn't confirmed. Rate limit `emailConfirmation`: per IP and per address. |
 | Email links | `/api/auth/confirm` | Takes a `token_hash`. Handles the sign-up confirmation and the password reset (`emails/supabase/README.md`). |
 | Two-factor code | `/mfa` | For everyone with an authenticator, after any of the above. |
 

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { UniversalDialog, UniversalDialogAction } from "@/components/ui/universal-dialog";
 import { COPY_BY_HAND, copyToClipboard } from "@/lib/clipboard";
+import { twoFactorErrorMessage } from "@/lib/security/two-factor";
 import type { createClient } from "@/lib/supabase/client";
 import { FormError, LoadError, Pill, RowSkeleton, SettingRow, formatDay } from "./section-shell";
 import type { LoadedControls } from "./use-loaded";
@@ -36,13 +37,6 @@ async function clearUnfinished(supabase: BrowserClient) {
     const { error: removeError } = await supabase.auth.mfa.unenroll({ factorId: factor.id });
     if (removeError) throw removeError;
   }
-}
-
-function messageOf(err: unknown, fallback: string): string {
-  const code = (err as { code?: unknown } | null)?.code;
-  if (code === "mfa_verification_failed") return "That code didn't work. Try the newest one in your app.";
-  if (code === "mfa_factor_name_conflict") return "You already have an authenticator with that name. Choose another.";
-  return err instanceof Error && err.message ? err.message : fallback;
 }
 
 export function TwoFactorSection({
@@ -179,7 +173,7 @@ function AddAuthenticatorDialog({
       if (enrollError) throw enrollError;
       setSetup({ factorId: data.id, qrCode: data.totp.qr_code, secret: data.totp.secret });
     } catch (err) {
-      setError(messageOf(err, "Couldn't start the setup. Please try again."));
+      setError(twoFactorErrorMessage(err, "Couldn't start the setup. Please try again."));
     } finally {
       setBusy(false);
     }
@@ -197,7 +191,7 @@ function AddAuthenticatorDialog({
       onClose();
     } catch (err) {
       setCode("");
-      setError(messageOf(err, "Couldn't check the code. Please try again."));
+      setError(twoFactorErrorMessage(err, "Couldn't check the code. Please try again."));
       setBusy(false);
     }
   };
@@ -345,7 +339,7 @@ function RemoveAuthenticatorDialog({
       onClose();
     } catch (err) {
       setCode("");
-      setError(messageOf(err, "Couldn't remove it. Please try again."));
+      setError(twoFactorErrorMessage(err, "Couldn't remove it. Please try again."));
       setBusy(false);
     }
   };

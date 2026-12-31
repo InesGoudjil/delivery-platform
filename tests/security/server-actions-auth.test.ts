@@ -65,6 +65,10 @@ const PUBLIC_ACTIONS: Record<string, PublicActionEntry> = {
     rateLimited: true,
     reason: "forgot-password form (Supabase sends the mail); RATELIMIT_POLICIES.passwordReset per IP and per email",
   },
+  "app/actions/auth.ts#resendConfirmationAction": {
+    rateLimited: true,
+    reason: "sends the sign-up confirmation again (Supabase sends the mail); RATELIMIT_POLICIES.emailConfirmation per IP and per email",
+  },
   "app/actions/auth.ts#signOutAction": {
     rateLimited: false,
     reason: "ends the caller's own session; a no-op without one",
