@@ -296,11 +296,11 @@ describe("app/actions/upload: logo and profile photo", () => {
     } as any);
   });
 
-  it("checks the admin role and uploads for the signed-in member; client-chosen ids don't get through", async () => {
+  it("lets any member upload their own photo, the signed-in member only; client-chosen ids don't get through", async () => {
     const result = await requestBrandingImageUploadAction({ ...imageRequest, kind: "avatar", userId: "someone-else", isPublic: false } as any);
 
     expect(result).toMatchObject({ success: true, location: LOGO });
-    expect(guards.requireWorkspaceMember).toHaveBeenCalledWith(WS, "admin");
+    expect(guards.requireWorkspaceMember).toHaveBeenCalledWith(WS, "viewer");
     expect(services.upload.requestBrandingImageUpload).toHaveBeenCalledWith({
       workspaceId: WS,
       userId: USER,
@@ -311,6 +311,15 @@ describe("app/actions/upload: logo and profile photo", () => {
     });
     // A profile photo doesn't need the branding plan.
     expect(services.subscription.isBrandingAllowed).not.toHaveBeenCalled();
+  });
+
+  it("keeps the logo for admins", async () => {
+    await requestBrandingImageUploadAction({ ...imageRequest, kind: "logo" });
+    await confirmBrandingImageUploadAction({ workspaceId: WS, kind: "logo", location: LOGO });
+    expect(vi.mocked(guards.requireWorkspaceMember).mock.calls).toEqual([
+      [WS, "admin"],
+      [WS, "admin"],
+    ]);
   });
 
   it("refuses a logo on a plan without custom branding, before anything is uploaded or saved", async () => {

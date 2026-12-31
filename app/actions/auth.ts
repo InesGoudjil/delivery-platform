@@ -19,6 +19,7 @@ import {
   changePasswordSchema,
 } from '@/lib/validations/auth';
 import { signOutCurrentSession, trackUserSession } from '@/lib/session-manager';
+import { breachedPasswordProblem } from '@/lib/security/breached-password';
 import { safeReturnPath } from '@/lib/security/return-path';
 import { chooseHomeWorkspace, lastWorkspaceSlug } from '@/lib/workspaces/home-workspace';
 import { TERMS_VERSION } from '@/lib/legal/terms';
@@ -37,6 +38,8 @@ const log = createScopedLogger({ actionGroup: 'auth' });
 export interface AuthState {
   error?: string | null;
   success?: string | null;
+  /** The account is waiting for its email to be confirmed: offer to send that email again. */
+  needsConfirmation?: boolean;
 }
 
 /** Shown when the sign-up form's terms checkbox wasn't ticked. */
@@ -93,6 +96,9 @@ export async function resetPasswordAction(
   }
 
   try {
+    const leaked = await breachedPasswordProblem(password);
+    if (leaked) return { error: leaked };
+
     const services = await getServerServices();
     const { error } = await services.auth.updateUserPassword(password);
 
@@ -170,6 +176,9 @@ export async function changePasswordAction(
       };
     }
 
+    const leaked = await breachedPasswordProblem(newPassword);
+    if (leaked) return { error: leaked };
+
     // Supabase checks the current password too when "Require current password" is on.
     const { error: updateError } = await services.auth.updateUserPassword(newPassword, currentPassword);
     if (updateError) {
@@ -222,6 +231,9 @@ export async function loginAction(prevState: AuthState | null, formData: FormDat
     const { data, error } = await services.auth.signInWithPassword(email, password, captchaTokenFrom(formData));
 
     if (error) {
+      if (authErrorCode(error) === 'email_not_confirmed') {
+        return { error: authErrorMessage(error), needsConfirmation: true };
+      }
       return { error: authErrorMessage(error) };
     }
 
@@ -287,6 +299,41 @@ export async function loginAction(prevState: AuthState | null, formData: FormDat
   }
 }
 
+/** Sends the sign-up confirmation email again, for people who missed it or whose link ran out. */
+export async function resendConfirmationAction(
+  prevState: AuthState | null,
+  formData: FormData
+): Promise<AuthState> {
+  const parsed = forgotPasswordSchema.safeParse({ email: formData.get('email') });
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message || 'Please enter a valid email address.' };
+  }
+
+  // Per visitor, and per address, so nobody can flood someone's inbox.
+  const refusal =
+    (await rateLimitRefusal(RATELIMIT_POLICIES.emailConfirmation, ['ip', await getClientIp()])) ??
+    (await rateLimitRefusal(RATELIMIT_POLICIES.emailConfirmation, ['email', parsed.data.email.toLowerCase()]));
+  if (refusal) return { error: refusal };
+
+  try {
+    const services = await getServerServices();
+    const { error } = await services.auth.resendSignUpConfirmation(
+      parsed.data.email,
+      `${await requestOrigin()}/api/auth/callback`,
+      captchaTokenFrom(formData)
+    );
+    if (error) {
+      log.warn({ code: authErrorCode(error) }, 'The confirmation email could not be sent again');
+      return { error: authErrorMessage(error) };
+    }
+    // The same answer whether or not the address has an account waiting.
+    return { success: 'Sent. Check your inbox, and your spam folder too.' };
+  } catch (err) {
+    log.error({ err }, 'The confirmation email could not be sent again');
+    return { error: "We couldn't send the email. Please try again in a few minutes." };
+  }
+}
+
 export async function signupAction(prevState: AuthState | null, formData: FormData): Promise<AuthState> {
   const name = formData.get('name') as string;
   const email = formData.get('email') as string;
@@ -317,6 +364,9 @@ export async function signupAction(prevState: AuthState | null, formData: FormDa
     email,
   });
   if (!gate.allowed) return { error: gate.message };
+
+  const leaked = await breachedPasswordProblem(password);
+  if (leaked) return { error: leaked };
 
   try {
     const services = await getServerServices();
@@ -442,6 +492,7 @@ export async function signupAction(prevState: AuthState | null, formData: FormDa
 
     return {
       success: 'Account created! Check your email for the link to confirm your address.',
+      needsConfirmation: true,
     };
   } catch (err: any) {
     if (err?.message === 'NEXT_REDIRECT' || err?.digest?.startsWith('NEXT_REDIRECT')) {

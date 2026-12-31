@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Eye, EyeOff, Loader2, AlertCircle, KeyRound, CheckCircle2 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { PasswordStrengthHint } from "@/components/security/password-strength-hint";
 import { Button } from "@/components/ui/button";
 import {
   Field,
@@ -126,12 +127,10 @@ export function ResetPasswordForm({
               )}
             </Button>
           </div>
+          <PasswordStrengthHint password={password} />
           {fieldErrors.password && (
             <FieldError errors={[{ message: fieldErrors.password }]} />
           )}
-          <FieldDescription>
-            Use at least {PASSWORD_MIN_LENGTH} characters.
-          </FieldDescription>
         </Field>
 
         <Field data-invalid={!!fieldErrors.confirmPassword}>

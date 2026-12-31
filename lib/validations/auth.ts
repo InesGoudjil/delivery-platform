@@ -101,6 +101,14 @@ export const setPasswordSchema = z
 
 export type SetPasswordInput = z.infer<typeof setPasswordSchema>;
 
+/** The person's own name (user_profiles.full_name): it signs their comments. */
+export const profileNameSchema = z.object({
+  name: z
+    .string()
+    .transform((value) => value.replace(/\s+/g, " ").trim())
+    .pipe(z.string().min(2, "Use at least 2 characters for your name.").max(80, "Use at most 80 characters for your name.")),
+});
+
 export const changeEmailSchema = z.object({
   email: z
     .string()

@@ -95,9 +95,9 @@ export function HeaderSection({
   return (
     <header className="sticky top-0 z-50 w-full px-4 sm:px-6 lg:px-8 pt-3.5">
       <div
-        className={`mx-auto w-full max-w-[78rem] rounded-full px-4 sm:px-5 py-2.5 transition-[transform,opacity,border-color,background-color] duration-200 ${
+        className={`mx-auto w-full max-w-[78rem] rounded-full px-4 max-md:pr-2 sm:px-5 py-2.5 max-md:py-2 transition-[transform,opacity,border-color,background-color] duration-200 ${
           scrolled
-            ? "liquid-glass"
+            ? "liquid-glass max-md:!bg-none max-md:!bg-[#12131a]/95"
             : "bg-transparent border border-transparent"
         }`}
       >
@@ -167,7 +167,24 @@ export function HeaderSection({
 
           {/* Mobile Controls */}
           <div className="flex items-center gap-2 md:hidden">
-            {user && <UserNavMenu user={user} workspace={workspace} />}
+            {user ? (
+              <UserNavMenu user={user} workspace={workspace} />
+            ) : (
+              <Button
+                asChild
+                className="h-10 rounded-full bg-primary px-4 text-sm font-semibold tracking-tight text-primary-foreground hover:bg-primary/90"
+              >
+                <Link href={waitlistHref ?? "/signup"}>
+                  {waitlistHref ? (
+                    <span>
+                      Join<span className="max-[359px]:hidden"> the waitlist</span>
+                    </span>
+                  ) : (
+                    "Start free"
+                  )}
+                </Link>
+              </Button>
+            )}
             <Button
               type="button"
               variant="ghost"
@@ -196,7 +213,7 @@ export function HeaderSection({
                 key={item.id}
                 href={item.href}
                 onClick={(e) => handleAnchorClick(e, item.id)}
-                className={`rounded-xl px-3.5 py-2.5 transition-colors ${
+                className={`rounded-xl px-3.5 py-3 transition-colors ${
                   activeSection === item.id
                     ? "bg-white/[0.08] text-white font-semibold"
                     : "hover:bg-white/[0.05] hover:text-white"
@@ -209,7 +226,7 @@ export function HeaderSection({
               <Link
                 href={demoHref}
                 onClick={() => setIsMobileMenuOpen(false)}
-                className="rounded-xl px-3.5 py-2.5 hover:bg-white/[0.05] hover:text-white transition-colors"
+                className="rounded-xl px-3.5 py-3 hover:bg-white/[0.05] hover:text-white transition-colors"
               >
                 See a demo delivery
               </Link>
@@ -217,7 +234,7 @@ export function HeaderSection({
             <Link
               href="/contact"
               onClick={() => setIsMobileMenuOpen(false)}
-              className="rounded-xl px-3.5 py-2.5 hover:bg-white/[0.05] hover:text-white transition-colors"
+              className="rounded-xl px-3.5 py-3 hover:bg-white/[0.05] hover:text-white transition-colors"
             >
               Contact
             </Link>

@@ -162,6 +162,22 @@ export class AuthService {
     }
   }
 
+  /** Sends the sign-up confirmation again. Supabase sends nothing to unknown or confirmed addresses. */
+  async resendSignUpConfirmation(email: string, emailRedirectTo: string, captchaToken?: string) {
+    try {
+      return await this.supabase.auth.resend({
+        type: 'signup',
+        email,
+        options: { emailRedirectTo, ...(captchaToken ? { captchaToken } : {}) },
+      });
+    } catch (err: any) {
+      return {
+        data: null,
+        error: { message: err?.message || 'Failed to send the confirmation email.' },
+      };
+    }
+  }
+
   async resetPasswordForEmail(email: string, redirectTo: string, captchaToken?: string) {
     try {
       return await this.supabase.auth.resetPasswordForEmail(email, {
@@ -238,6 +254,20 @@ export class AuthService {
       };
     }
   }
+
+  /**
+   * Updates the copy of the user's name or photo in their Supabase Auth metadata. Some emails and
+   * menus read it there. It's display data only: users can edit it, so nothing is decided by it.
+   */
+  async updateUserMetadata(data: { full_name?: string; avatar_url?: string | null }): Promise<{ error: Error | null }> {
+    try {
+      const { error } = await this.supabase.auth.updateUser({ data });
+      return { error };
+    } catch (err) {
+      return { error: err instanceof Error ? err : new Error(String(err)) };
+    }
+  }
+
   /**
    * The current login (user id and Supabase session id) from the verified access token.
    * Device rows are keyed on it. Null when signed out or when the token can't be verified.

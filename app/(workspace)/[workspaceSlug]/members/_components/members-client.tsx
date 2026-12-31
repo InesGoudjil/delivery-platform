@@ -36,7 +36,6 @@ import {
   AvatarFallback,
   AvatarImage,
 } from "@/components/ui/avatar";
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import {
   inviteWorkspaceMemberAction,
@@ -300,7 +299,7 @@ export function MembersClient({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-border">
         <div>
           <TypographyKicker className="flex items-center gap-2 text-xs  text-primary uppercase tracking-wider mb-1">
-            <TypographySpan>{workspace.brandName}</TypographySpan>
+            <TypographySpan className="text-inherit">{workspace.brandName}</TypographySpan>
           </TypographyKicker>
           <TypographyH1 className="text-2xl sm:text-3xl font-bold font-heading text-foreground">
             Team Collaborators
@@ -314,9 +313,9 @@ export function MembersClient({
 
         <div className="flex items-center gap-3">
           {/* Seat Capacity Badge */}
-          <div className="text-xs  text-muted-foreground bg-muted px-3.5 py-2 rounded-full border border-border flex items-center gap-2">
+          <div className="glass-pill text-xs text-muted-foreground px-3.5 py-2 rounded-full flex items-center gap-2">
             <Users className="size-3.5 text-primary" />
-            <TypographySpan>
+            <TypographySpan className="text-inherit">
               <strong className="text-foreground">{seatStats.usedSeats}</strong> of {seatStats.maxSeats} seats used
             </TypographySpan>
           </div>
@@ -336,12 +335,12 @@ export function MembersClient({
 
       {/* One seat: how to get more */}
       {isSolo && currentUserRole === "owner" && (
-        <Card className="border border-border bg-gradient-to-r from-card via-card to-primary/5">
-          <CardContent className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="glass-card rounded-2xl">
+          <div className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1">
               <div className="flex items-center gap-2 text-xs font-bold text-foreground">
                 <Sparkles className="size-4 text-primary" />
-                <TypographySpan>Collaborate with Team Members</TypographySpan>
+                <TypographySpan className="text-inherit">Collaborate with Team Members</TypographySpan>
               </div>
               <TypographyMuted className="text-xs text-muted-foreground max-w-xl">
                 Team seats come with the plan of this workspace. Upgrade it to invite editors and colorists here.
@@ -359,8 +358,8 @@ export function MembersClient({
                 <TypographySpan>See plans with team seats</TypographySpan>
               </Link>
             </Button>
-          </CardContent>
-        </Card>
+          </div>
+        </div>
       )}
 
       {/* Invite Modal */}
@@ -475,7 +474,7 @@ export function MembersClient({
           </TypographyH2>
         </div>
 
-        <div className="rounded-2xl bg-card border border-border divide-y divide-border shadow-sm overflow-hidden">
+        <div className="glass-card rounded-2xl divide-y divide-border overflow-hidden">
           {members.map((mem) => {
             const initials = mem.name
               .split(" ")
@@ -608,7 +607,7 @@ export function MembersClient({
             </TypographyH2>
           </div>
 
-          <div className="rounded-2xl bg-card border border-border divide-y divide-border shadow-sm overflow-hidden">
+          <div className="glass-card rounded-2xl divide-y divide-border overflow-hidden">
             {pendingInvitations.map((invite) => {
               const isResending = loadingActionId === `resend_${invite.id}`;
               const isActionLoading = isResending || loadingActionId === `revoke_${invite.id}`;
@@ -660,7 +659,7 @@ export function MembersClient({
                         ) : (
                           <>
                             <Copy className="size-3.5" />
-                            <TypographySpan>Copy Link</TypographySpan>
+                            <TypographySpan className="text-inherit">Copy Link</TypographySpan>
                           </>
                         )}
                       </Button>
@@ -676,7 +675,7 @@ export function MembersClient({
                         title="Email the invitation again"
                       >
                         {isResending ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
-                        <TypographySpan>Resend</TypographySpan>
+                        <TypographySpan className="text-inherit">Resend</TypographySpan>
                       </Button>
                     )}
 

@@ -204,7 +204,7 @@ export default function NotificationsPage() {
       </div>
 
       {/* Alerts: one row per event, a switch per channel */}
-      <div className="rounded-2xl bg-card border border-border shadow-sm">
+      <div className="glass-card rounded-2xl">
         <div className="px-6 pt-5 pb-3 flex items-end justify-between gap-4 border-b border-border">
           <TypographyH3 className="text-base font-bold font-heading text-card-foreground">Client activity</TypographyH3>
           <div className="flex shrink-0 gap-6 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
@@ -414,7 +414,7 @@ function WhatsAppNumberCard({
   };
 
   return (
-    <div className="rounded-2xl bg-card border border-border p-6 space-y-5 shadow-sm">
+    <div className="glass-card rounded-2xl p-6 space-y-5">
       <div className="space-y-1">
         <div className="flex items-center gap-2">
           <MessageCircle className={`size-4 ${usable ? "text-emerald-400" : "text-muted-foreground"}`} />
@@ -599,7 +599,7 @@ function WhatsAppNumberCard({
 
 function NotificationLogList({ logs, loading }: { logs: NotificationLog[]; loading: boolean }) {
   return (
-    <div className="rounded-2xl bg-card border border-border p-6 space-y-3 shadow-sm">
+    <div className="glass-card rounded-2xl p-6 space-y-3">
       <div className="flex items-center justify-between text-xs font-bold text-muted-foreground uppercase tracking-wider">
         <span>Recent notifications</span>
         {loading ? (
@@ -646,7 +646,7 @@ function NotificationLogList({ logs, loading }: { logs: NotificationLog[]; loadi
                 </div>
 
                 <div className="flex items-center gap-3 shrink-0 text-[11px] text-muted-foreground">
-                  <TypographySpan>{formatRelativeTime(log.createdAt)}</TypographySpan>
+                  <TypographySpan className="text-inherit">{formatRelativeTime(log.createdAt)}</TypographySpan>
                   <TypographySpan
                     className={`flex items-center gap-1 font-semibold ${
                       ok ? "text-emerald-400" : log.status === "failed" ? "text-destructive" : "text-amber-400"

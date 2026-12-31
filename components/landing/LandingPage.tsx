@@ -158,7 +158,7 @@ export default function LandingPage({
       <HeaderSection user={user} workspace={workspace} demoHref={demoHref} waitlistHref={waitlistOn ? waitlistHref : undefined} />
 
       {/* Main Content Container */}
-      <main className="mx-auto w-full max-w-[78rem] px-4 sm:px-6 lg:px-8 relative z-10 space-y-24 sm:space-y-32 pb-24 sm:pb-32">
+      <main className="mx-auto w-full max-w-[78rem] px-4 sm:px-6 lg:px-8 relative z-10 space-y-20 md:space-y-32 pb-20 md:pb-32">
         {/* 2. Asymmetric Hero + Full-Bleed Smoked-Glass Reel Stage */}
         <HeroSection demoHref={demoHref} startHref={startHref} waitlistMode={waitlistOn} />
 

@@ -269,10 +269,15 @@ export async function confirmDeliveryCoverUploadAction(input: ConfirmDeliveryCov
  * The workspace's logo and the signed-in member's profile photo, the same way: the server hands
  * out a presigned PUT for one public object under the workspace's branding prefix, the browser
  * uploads to it, and confirming checks the object before the workspace (logo) or the member's
- * profile (photo) points at it. No data URLs are stored. Workspace admins only, like the rest of
- * the branding settings; the logo also needs a plan with custom branding. logo_url and
- * avatar_url aren't protected columns, so these run with the caller's own session.
+ * profile (photo) points at it. No data URLs are stored. The logo is for workspace admins, on a
+ * plan with custom branding. A photo is personal: any member can change their own, and only their
+ * own (the user id comes from the session). logo_url and avatar_url aren't protected columns, so
+ * these run with the caller's own session.
  */
+
+function brandingRole(kind: "logo" | "avatar") {
+  return kind === "avatar" ? "viewer" : "admin";
+}
 
 const LOGO_NEEDS_BRANDING =
   "Custom studio logo and accent color branding are available on Pro and Studio plans. Please upgrade your subscription.";
@@ -284,7 +289,7 @@ export async function requestBrandingImageUploadAction(input: RequestBrandingIma
       return { success: false, error: validated.error };
     }
 
-    const { services, workspace, user } = await requireWorkspaceMember(validated.data.workspaceId, "admin");
+    const { services, workspace, user } = await requireWorkspaceMember(validated.data.workspaceId, brandingRole(validated.data.kind));
     if (validated.data.kind === "logo" && !(await services.subscription.isBrandingAllowed(workspace.id))) {
       return { success: false, error: LOGO_NEEDS_BRANDING };
     }
@@ -320,7 +325,7 @@ export async function confirmBrandingImageUploadAction(input: ConfirmBrandingIma
       return { success: false, error: validated.error };
     }
 
-    const { services, workspace, user } = await requireWorkspaceMember(validated.data.workspaceId, "admin");
+    const { services, workspace, user } = await requireWorkspaceMember(validated.data.workspaceId, brandingRole(validated.data.kind));
     const kind = validated.data.kind;
     if (kind === "logo" && !(await services.subscription.isBrandingAllowed(workspace.id))) {
       return { success: false, error: LOGO_NEEDS_BRANDING };

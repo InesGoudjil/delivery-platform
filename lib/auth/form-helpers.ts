@@ -60,8 +60,11 @@ export function authErrorMessage(error: unknown, fallback = "Something went wron
     case "captcha_failed":
       return CAPTCHA_FAILED_MESSAGE;
     case "over_request_rate_limit":
-    case "over_email_send_rate_limit":
       return "Too many attempts. Please wait a few minutes and try again.";
+    case "over_email_send_rate_limit":
+      return "We can't send another email just yet. Please wait a few minutes and try again.";
+    case "email_not_confirmed":
+      return "Confirm your email address first: open the link we sent you, then sign in.";
     case "same_password":
       return "Choose a password different from your current one.";
     case "reauthentication_needed":

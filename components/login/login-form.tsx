@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { loginSchema } from "@/lib/validations/auth";
 import { loginAction } from "@/app/actions/auth";
 import { createClient } from "@/lib/supabase/client";
+import { ResendConfirmation } from "@/components/security/resend-confirmation";
 import { TurnstileWidget, isCaptchaEnabled, type TurnstileHandle } from "@/components/security/turnstile-widget";
 
 export function LoginForm({
@@ -32,6 +33,8 @@ export function LoginForm({
     password?: string;
   }>({});
   const [error, setError] = useState<string | null>(null);
+  // The address whose sign-in was refused because it isn't confirmed yet.
+  const [unconfirmedEmail, setUnconfirmedEmail] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const [oauthLoadingProvider, setOauthLoadingProvider] = useState<"google" | "apple" | null>(null);
   // Where to go after signing in (an invite link, for example). The server checks it.
@@ -39,7 +42,9 @@ export function LoginForm({
   // Bot check (Supabase verifies the token); a token works once, so it's reset after each refusal.
   const captchaRef = useRef<TurnstileHandle>(null);
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
-  const waitingForCaptcha = isCaptchaEnabled() && !captchaToken;
+  // A check that can't run doesn't lock the form: Supabase decides whether it needs the token.
+  const [captchaUnavailable, setCaptchaUnavailable] = useState(false);
+  const waitingForCaptcha = isCaptchaEnabled() && !captchaToken && !captchaUnavailable;
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -97,6 +102,7 @@ export function LoginForm({
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError(null);
+    setUnconfirmedEmail(null);
     setFieldErrors({});
 
     const validationResult = loginSchema.safeParse({ email, password });
@@ -117,6 +123,7 @@ export function LoginForm({
       const res = await loginAction(null, formData);
       if (res?.error) {
         setError(res.error);
+        if (res.needsConfirmation) setUnconfirmedEmail(email);
         captchaRef.current?.reset();
       }
     });
@@ -143,6 +150,15 @@ export function LoginForm({
             <AlertCircle className="size-4 shrink-0 mt-0.5" />
             <span className="leading-snug">{error}</span>
           </div>
+        )}
+
+        {unconfirmedEmail && (
+          <ResendConfirmation
+            email={unconfirmedEmail}
+            captchaToken={captchaToken}
+            waitingForCaptcha={waitingForCaptcha}
+            onSent={() => captchaRef.current?.reset()}
+          />
         )}
 
         <Field data-invalid={!!fieldErrors.email}>
@@ -215,7 +231,7 @@ export function LoginForm({
           )}
         </Field>
 
-        <TurnstileWidget ref={captchaRef} action="login" onToken={setCaptchaToken} />
+        <TurnstileWidget ref={captchaRef} action="login" onToken={setCaptchaToken} onUnavailable={setCaptchaUnavailable} />
 
         <Field>
           <Button type="submit" disabled={isPending || waitingForCaptcha} className="w-full">

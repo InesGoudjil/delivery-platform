@@ -30,7 +30,9 @@ export function ForgotPasswordForm({
   // Bot check (Supabase verifies the token); a token works once, so it's reset after each submit.
   const captchaRef = useRef<TurnstileHandle>(null);
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
-  const waitingForCaptcha = isCaptchaEnabled() && !captchaToken;
+  // A check that can't run doesn't lock the form: Supabase decides whether it needs the token.
+  const [captchaUnavailable, setCaptchaUnavailable] = useState(false);
+  const waitingForCaptcha = isCaptchaEnabled() && !captchaToken && !captchaUnavailable;
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -114,7 +116,7 @@ export function ForgotPasswordForm({
               )}
             </Field>
 
-            <TurnstileWidget ref={captchaRef} action="password-reset" onToken={setCaptchaToken} />
+            <TurnstileWidget ref={captchaRef} action="password-reset" onToken={setCaptchaToken} onUnavailable={setCaptchaUnavailable} />
 
             <Field>
               <Button type="submit" disabled={isPending || waitingForCaptcha} className="w-full">

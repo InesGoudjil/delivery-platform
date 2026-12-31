@@ -65,6 +65,10 @@ const PUBLIC_ACTIONS: Record<string, PublicActionEntry> = {
     rateLimited: true,
     reason: "forgot-password form (Supabase sends the mail); RATELIMIT_POLICIES.passwordReset per IP and per email",
   },
+  "app/actions/auth.ts#resendConfirmationAction": {
+    rateLimited: true,
+    reason: "sends the sign-up confirmation again (Supabase sends the mail); RATELIMIT_POLICIES.emailConfirmation per IP and per email",
+  },
   "app/actions/auth.ts#signOutAction": {
     rateLimited: false,
     reason: "ends the caller's own session; a no-op without one",
@@ -106,7 +110,9 @@ const KNOWN_GAPS: Record<string, string> = {};
 const USER_SCOPED_ACTIONS: Record<string, string> = {
   "app/actions/auth.ts#resetPasswordAction": "sets the caller's own password; Supabase rejects it without a recovery session",
   "app/actions/auth.ts#changePasswordAction": "changes the caller's own password after re-checking the current one",
-  "app/actions/account.ts#getAccountCredentialsAction": "reads the caller's own email address and password status",
+  "app/actions/account.ts#getAccountAction": "reads the caller's own profile, email address and password status",
+  "app/actions/account.ts#updateProfileNameAction": "changes the caller's own name (session user id)",
+  "app/actions/account.ts#removeProfilePhotoAction": "removes the caller's own photo (session user id)",
   "app/actions/account.ts#setPasswordAction": "adds a password to the caller's own account, only when it has none",
   "app/actions/account.ts#changeEmailAction": "starts an email change on the caller's own account; Supabase emails both addresses",
   "app/actions/account.ts#acceptTermsAction": "records that the caller accepts the Terms, on their own profile",
@@ -131,8 +137,9 @@ const SERVICE_ROLE_ACTIONS: Record<string, string> = {
   // The caller's own account: the user id comes from their session (getCurrentUser()) or from
   // Supabase Auth's sign-up response, never from the browser. Terms acceptance needs the service
   // role because a trigger refuses API users; the password status reads auth.users.
-  "app/actions/account.ts#getAccountCredentialsAction": "reads the password status of the caller's own account (session user id)",
+  "app/actions/account.ts#getAccountAction": "reads the password status of the caller's own account (session user id)",
   "app/actions/account.ts#setPasswordAction": "reads the password status of the caller's own account (session user id)",
+  "app/actions/account.ts#changeEmailAction": "reads the password status of the caller's own account (session user id)",
   "app/actions/account.ts#acceptTermsAction": "records the Terms acceptance on the caller's own profile (session user id)",
   "app/actions/auth.ts#signupAction": "records the Terms acceptance on the account Supabase just created (id from its sign-up response)",
   // A setup link (core/security/account-setup.ts): the user id comes from the link, which only
