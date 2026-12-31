@@ -1060,7 +1060,7 @@ export class AssetUploadService {
       return {
         rawFileUrl,
         hlsManifestUrl: null,
-        thumbnailUrl: isPhoto ? rawFileUrl : "https://files.vidstack.io/sprite-fight/poster.webp",
+        thumbnailUrl: isPhoto ? rawFileUrl : null,
       };
     }
 

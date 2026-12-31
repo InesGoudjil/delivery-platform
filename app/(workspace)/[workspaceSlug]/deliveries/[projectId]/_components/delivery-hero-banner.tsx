@@ -78,7 +78,7 @@ export function DeliveryHeroBanner({
 }: DeliveryHeroBannerProps) {
   const handleWhatsAppShare = () => {
     const cleanPhone = clientPhone ? clientPhone.replace(/[^0-9]/g, "") : "";
-    const message = `Hi ${clientName}, your review cut for ${projectTitle} is ready: ${shareLinkUrl(sendLink)}`;
+    const message = `Hi${clientName ? ` ${clientName}` : ""}, your review cut for ${projectTitle} is ready: ${shareLinkUrl(sendLink)}`;
     window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");
   };
 

@@ -232,8 +232,7 @@ export function DeliveryDetailClient({
             hlsUrl: resolveMediaUrl(activeVer?.hlsManifestUrl),
             videoUrl:
               resolveMediaUrl(activeVer?.hlsManifestUrl) ||
-              resolveMediaUrl(activeVer?.rawFileUrl) ||
-              (isPhoto ? undefined : "https://files.vidstack.io/sprite-fight/hls/stream.m3u8"),
+              resolveMediaUrl(activeVer?.rawFileUrl),
             feedback: a.feedback || [],
             createdAt: a.createdAt || activeVer?.createdAt,
           };
@@ -365,8 +364,7 @@ export function DeliveryDetailClient({
               hlsUrl: resolveMediaUrl(uploadedVersion?.hlsManifestUrl),
               videoUrl:
                 resolveMediaUrl(uploadedVersion?.hlsManifestUrl) ||
-                resolveMediaUrl(uploadedVersion?.rawFileUrl) ||
-                (isPhoto ? undefined : "https://files.vidstack.io/sprite-fight/hls/stream.m3u8"),
+                resolveMediaUrl(uploadedVersion?.rawFileUrl),
               createdAt:
                 uploadedAsset.createdAt ||
                 uploadedVersion?.createdAt ||
@@ -492,13 +490,11 @@ export function DeliveryDetailClient({
 
   // 6. Project Metadata Object (Consolidates separate string states)
   const [projectMeta, setProjectMeta] = useState({
-    title: project.title || "Boxing Event",
-    clientName: project.clientName || "Boxing Event",
+    title: project.title || "Untitled delivery",
+    clientName: project.clientName || "",
     clientEmail: project.clientEmail || "",
     clientPhone: project.clientPhone || "",
-    description:
-      project.description ||
-      "A cinematic boxing project featuring films and stills captured across the event.",
+    description: project.description || "",
     status: project.status || "draft",
     siloStatus: (project as any).siloStatus ?? null,
   });
@@ -892,8 +888,7 @@ export function DeliveryDetailClient({
             hlsUrl: resolveMediaUrl(uploadedVersion?.hlsManifestUrl),
             videoUrl:
               resolveMediaUrl(uploadedVersion?.hlsManifestUrl) ||
-              resolveMediaUrl(uploadedVersion?.rawFileUrl) ||
-              (isPhoto ? undefined : "https://files.vidstack.io/sprite-fight/hls/stream.m3u8"),
+              resolveMediaUrl(uploadedVersion?.rawFileUrl),
             createdAt:
               uploadedAsset.createdAt ||
               uploadedVersion?.createdAt ||
@@ -1045,6 +1040,24 @@ export function DeliveryDetailClient({
     if (res?.error) {
       toast.error(res.error);
     }
+  };
+
+  // A note or reply that couldn't be saved: the temporary one goes away.
+  const handleFeedbackFailed = (tempId: string) => {
+    const without = (notes: FeedbackItem[]) => notes.filter((fb) => fb.id !== tempId);
+    setFeedbackList(without);
+    setLoadedItems((prev) => prev.map((item) => ({ ...item, feedback: without(item.feedback || []) })));
+  };
+
+  const handleReplyFailed = (feedbackId: string, tempReplyId: string) => {
+    const without = (notes: FeedbackItem[]) =>
+      notes.map((fb) =>
+        fb.id === feedbackId
+          ? { ...fb, replies: (fb.replies || []).filter((r) => r.id !== tempReplyId) }
+          : fb
+      );
+    setFeedbackList(without);
+    setLoadedItems((prev) => prev.map((item) => ({ ...item, feedback: without(item.feedback || []) })));
   };
 
   const handleReconcileFeedbackId = (tempId: string, realId: string) => {
@@ -1668,6 +1681,8 @@ export function DeliveryDetailClient({
           }}
           onReconcileFeedbackId={handleReconcileFeedbackId}
           onReconcileReplyId={handleReconcileReplyId}
+          onFeedbackFailed={handleFeedbackFailed}
+          onReplyFailed={handleReplyFailed}
           onToggleResolve={handleToggleResolveFeedback}
           onDeleteFeedback={handleDeleteFeedback}
           onDeleteReply={handleDeleteReply}

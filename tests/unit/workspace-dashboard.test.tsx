@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 const { services } = vi.hoisted(() => ({
   services: {
+    auth: { getCurrentUser: vi.fn() },
     workspace: { getWorkspaceBySlug: vi.fn() },
     subscription: { getPlanAndEntitlements: vi.fn() },
     delivery: { listWorkspaceDeliveries: vi.fn(), listWorkspaceDeliveriesSummary: vi.fn() },
@@ -35,6 +36,7 @@ async function render() {
 
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
+  services.auth.getCurrentUser.mockResolvedValue({ id: "u" });
   services.workspace.getWorkspaceBySlug.mockResolvedValue({ id: "w", slug: "acme", brandName: "Acme", storageUsedBytes: 5e9 });
   services.subscription.getPlanAndEntitlements.mockResolvedValue({ plan: { name: "Starter" }, entitlements: null });
   services.delivery.listWorkspaceDeliveries.mockResolvedValue([]);

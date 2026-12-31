@@ -43,6 +43,7 @@ export interface MediaReviewStageProps {
   aspectRatio?: string;
   fps?: number;
   iframeEmbedUrl?: string;
+  isProcessing?: boolean;
   feedbackList?: MediaReviewFeedbackItem[];
   activeCommentId?: string | null;
   onCommentSelect?: (commentId: string, timestamp?: number | null) => void;
@@ -67,6 +68,7 @@ export function MediaReviewStage({
   aspectRatio = "16:9",
   fps = 24,
   iframeEmbedUrl,
+  isProcessing,
   feedbackList = [],
   activeCommentId,
   onCommentSelect,
@@ -143,6 +145,7 @@ export function MediaReviewStage({
       aspectRatio={aspectRatio}
       fps={fps}
       iframeEmbedUrl={iframeEmbedUrl}
+      isProcessing={isProcessing}
       comments={videoComments}
       activeCommentId={activeCommentId}
       onCommentSelect={onCommentSelect}
