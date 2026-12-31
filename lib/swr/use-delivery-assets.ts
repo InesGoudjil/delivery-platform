@@ -92,8 +92,7 @@ export function applyUploadComplete(
       hlsUrl: resolveMediaUrl(newVersion.hlsManifestUrl),
       videoUrl:
         resolveMediaUrl(newVersion.hlsManifestUrl) ||
-        resolveMediaUrl(newVersion.rawFileUrl) ||
-        (isPhoto ? undefined : "https://files.vidstack.io/sprite-fight/hls/stream.m3u8"),
+        resolveMediaUrl(newVersion.rawFileUrl),
       feedback: [],
       createdAt:
         uploadedAsset.createdAt || newVersion.createdAt || new Date().toISOString(),

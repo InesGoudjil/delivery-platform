@@ -18,6 +18,8 @@ import {
   ChevronRight,
   RotateCcw,
   RotateCw,
+  VideoOff,
+  Loader2,
 } from "lucide-react";
 
 import { formatTimecode, stepByFrames } from "@/lib/timecode";
@@ -59,6 +61,8 @@ export interface CutReviewPlayerProps {
   fps?: number;
   isPhoto?: boolean;
   iframeEmbedUrl?: string;
+  /** With no source: the video is still being prepared, rather than missing. */
+  isProcessing?: boolean;
   comments?: CutCommentMarker[];
   activeCommentId?: string | null;
   onCommentSelect?: (commentId: string, timestamp: number) => void;
@@ -82,6 +86,7 @@ function CutReviewPlayerInner({
   fps = 24,
   isPhoto = false,
   iframeEmbedUrl,
+  isProcessing = false,
   comments = [],
   activeCommentId = null,
   onCommentSelect,
@@ -154,9 +159,7 @@ function CutReviewPlayerInner({
   );
 
   // If a raw Cloudflare Stream UID or videodelivery URL was provided without .m3u8, ensure it points to the HLS manifest
-  let videoStreamSrc = isImageCut
-    ? ""
-    : resolvedVideoSrc || "https://files.vidstack.io/sprite-fight/hls/stream.m3u8";
+  let videoStreamSrc = isImageCut ? "" : resolvedVideoSrc || "";
 
   if (
     videoStreamSrc &&
@@ -400,6 +403,20 @@ function CutReviewPlayerInner({
         {showWatermark && (
           <WatermarkOverlay text={watermarkText} variant="player" showBadge />
         )}
+      </div>
+    );
+  }
+
+  if (!videoStreamSrc) {
+    const StateIcon = isProcessing ? Loader2 : VideoOff;
+    return (
+      <div
+        role="status"
+        className={`relative flex flex-col items-center justify-center gap-3 bg-black rounded-none sm:rounded-2xl overflow-hidden border-0 sm:border border-white/10 text-center text-sm text-zinc-300 w-full h-full p-6 ${className}`}
+        style={bounding.style}
+      >
+        <StateIcon aria-hidden className={cn("size-7 text-zinc-400", isProcessing && "motion-safe:animate-spin")} />
+        <p>{isProcessing ? "This video is still processing" : "Video unavailable"}</p>
       </div>
     );
   }

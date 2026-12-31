@@ -13,6 +13,7 @@ import {
   Trash2,
   Loader2,
 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -26,6 +27,7 @@ import {
 import { DeleteConfirmDialog } from "@/components/workspaces/delete-confirm-dialog";
 import { seenThroughOf, unseenIds } from "@/lib/feedback/new-notes";
 import { formatTimecode } from "@/lib/timecode";
+import type { SendNoteResult } from "./send-note";
 import { FeedbackItem, FeedbackReplyItem } from "./types";
 
 export interface LightboxFeedbackDrawerProps {
@@ -35,8 +37,14 @@ export interface LightboxFeedbackDrawerProps {
   activeCommentId: string | null;
   onSelectComment: (commentId: string, timestamp?: number | null) => void;
   currentCutTimecode: string;
-  onAddFeedback?: (text: string, attachTime?: boolean) => Promise<void> | void;
-  onAddReply?: (feedbackId: string, text: string) => Promise<void> | void;
+  /** The temporary note or reply that is still being saved. */
+  sendingNoteId?: string | null;
+  onAddFeedback?: (
+    text: string,
+    attachTime?: boolean,
+    atSeconds?: number | null
+  ) => Promise<SendNoteResult | void> | void;
+  onAddReply?: (feedbackId: string, text: string) => Promise<SendNoteResult | void> | void;
   onToggleResolve?: (feedbackId: string, currentResolved: boolean) => Promise<void> | void;
   onDeleteFeedback?: (feedbackId: string) => Promise<void> | void;
   onDeleteReply?: (feedbackId: string, replyId: string) => Promise<void> | void;
@@ -74,6 +82,23 @@ function NewMark() {
   return <span className="shrink-0 rounded-full bg-white px-1.5 text-[11px] font-bold text-zinc-950">New</span>;
 }
 
+function SendingMark() {
+  return (
+    <span role="status" className="inline-flex shrink-0 items-center gap-1 text-[10px] text-zinc-400">
+      <Loader2 aria-hidden className="size-2.5 motion-safe:animate-spin" />
+      Sending…
+    </span>
+  );
+}
+
+function NotSent() {
+  return (
+    <p role="alert" className="w-full text-xs font-medium text-red-300">
+      Not sent. Try again.
+    </p>
+  );
+}
+
 export function LightboxFeedbackDrawer({
   isStill,
   activeVersionNumber,
@@ -81,6 +106,7 @@ export function LightboxFeedbackDrawer({
   activeCommentId,
   onSelectComment,
   currentCutTimecode,
+  sendingNoteId = null,
   onAddFeedback,
   onAddReply,
   onToggleResolve,
@@ -153,6 +179,24 @@ export function LightboxFeedbackDrawer({
   const [replyingToId, setReplyingToId] = useState<string | null>(null);
   const [replyInputText, setReplyInputText] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSubmittingReply, setIsSubmittingReply] = useState(false);
+  // The last note wasn't saved: its text is back in the box, with the moment it was written at.
+  const [failedNote, setFailedNote] = useState<{ atSeconds: number | null } | null>(null);
+  const [replyFailed, setReplyFailed] = useState(false);
+  const pinnedTimecode =
+    failedNote?.atSeconds != null ? formatTimecode(failedNote.atSeconds, 24) : currentCutTimecode;
+
+  // The panel can close, or move to another file, while a note is being saved. Its text can't go
+  // back in the box then, so the message carries it.
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  const showLostText = (text: string) =>
+    toast.error("Not sent. Copy your text to try again:", { description: text, duration: 60_000, closeButton: true });
 
   // Edit states
   const [editingFeedbackId, setEditingFeedbackId] = useState<string | null>(null);
@@ -182,20 +226,39 @@ export function LightboxFeedbackDrawer({
 
     const text = inputText.trim();
     setInputText("");
+    setFailedNote(null);
     setIsSubmitting(true);
     try {
-      await onAddFeedback(text, attachTime);
+      const result = await onAddFeedback(text, attachTime, attachTime ? failedNote?.atSeconds : null);
+      if (result && result.ok === false) {
+        if (!mountedRef.current) return showLostText(text);
+        // The box is locked while sending, so nothing new was typed over it.
+        setInputText(text);
+        setFailedNote({ atSeconds: result.timestampSeconds });
+      }
     } finally {
       setIsSubmitting(false);
     }
   };
 
   const handleSendReply = async (feedbackId: string) => {
-    if (!replyInputText.trim() || !onAddReply) return;
+    if (!replyInputText.trim() || !onAddReply || isSubmittingReply) return;
     const text = replyInputText.trim();
     setReplyInputText("");
-    setReplyingToId(null);
-    await onAddReply(feedbackId, text);
+    setReplyFailed(false);
+    setIsSubmittingReply(true);
+    try {
+      const result = await onAddReply(feedbackId, text);
+      if (result && result.ok === false) {
+        if (!mountedRef.current) return showLostText(text);
+        setReplyInputText(text);
+        setReplyFailed(true);
+      } else {
+        setReplyingToId(null);
+      }
+    } finally {
+      setIsSubmittingReply(false);
+    }
   };
 
   const handleSaveEditFeedback = async (feedbackId: string) => {
@@ -326,7 +389,8 @@ export function LightboxFeedbackDrawer({
                       </TooltipContent>
                     </Tooltip>
 
-                    {(onEditFeedback || onDeleteFeedback) && f.canModify !== false && (
+                    {f.id === sendingNoteId && <SendingMark />}
+                    {(onEditFeedback || onDeleteFeedback) && f.canModify !== false && f.id !== sendingNoteId && (
                       <div onClick={(e) => e.stopPropagation()} className="shrink-0">
                         <DropdownMenu>
                           <DropdownMenuTrigger className="size-5 rounded flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer">
@@ -424,9 +488,10 @@ export function LightboxFeedbackDrawer({
 
                 {/* Actions Row: Reply Toggle & Resolve Toggle */}
                 <div className="flex items-center justify-between pt-0.5 gap-2">
-                  {onAddReply ? (
+                  {onAddReply && f.id !== sendingNoteId ? (
                     <button
                       type="button"
+                      disabled={isSubmittingReply}
                       onClick={(e) => {
                         e.stopPropagation();
                         if (replyingToId === f.id) {
@@ -434,6 +499,7 @@ export function LightboxFeedbackDrawer({
                         } else {
                           setReplyingToId(f.id);
                           setReplyInputText("");
+                          setReplyFailed(false);
                         }
                       }}
                       className="text-xs sm:text-[10px] text-zinc-400 hover:text-white flex items-center gap-1.5 transition-colors cursor-pointer py-1 px-1.5 -ml-1.5 rounded-lg active:bg-white/5"
@@ -445,7 +511,7 @@ export function LightboxFeedbackDrawer({
                     <span />
                   )}
 
-                  {onToggleResolve && f.canModify !== false && (
+                  {onToggleResolve && f.canModify !== false && f.id !== sendingNoteId && (
                     <Button
                       type="button"
                       variant="ghost"
@@ -546,7 +612,8 @@ export function LightboxFeedbackDrawer({
                           </div>
                         </div>
 
-                        {(onEditReply || onDeleteReply) && r.canModify !== false && editingReplyId !== r.id && (
+                        {r.id === sendingNoteId && <SendingMark />}
+                        {(onEditReply || onDeleteReply) && r.canModify !== false && editingReplyId !== r.id && r.id !== sendingNoteId && (
                           <div onClick={(e) => e.stopPropagation()} className="shrink-0">
                             <DropdownMenu>
                               <DropdownMenuTrigger className="size-5 rounded flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors opacity-70 sm:opacity-0 sm:group-hover:opacity-100 cursor-pointer">
@@ -595,13 +662,18 @@ export function LightboxFeedbackDrawer({
                 {replyingToId === f.id && (
                   <div
                     onClick={(e) => e.stopPropagation()}
-                    className="mt-2 pt-2 border-t border-white/10 flex gap-2 animate-in fade-in duration-150"
+                    className="mt-2 pt-2 border-t border-white/10 flex flex-wrap gap-2 animate-in fade-in duration-150"
                   >
+                    {replyFailed && <NotSent />}
                     <input
                       type="text"
+                      disabled={isSubmittingReply}
                       placeholder={`Reply to ${f.authorName}...`}
                       value={replyInputText}
-                      onChange={(e) => setReplyInputText(e.target.value)}
+                      onChange={(e) => {
+                        setReplyInputText(e.target.value);
+                        if (!e.target.value.trim()) setReplyFailed(false);
+                      }}
                       onKeyDown={(e) => {
                         if (e.key === "Enter" && !e.shiftKey) {
                           e.preventDefault();
@@ -609,12 +681,12 @@ export function LightboxFeedbackDrawer({
                         }
                       }}
                       autoFocus
-                      className="flex-1 bg-black/60 border border-white/15 rounded-lg px-3 sm:px-2.5 py-1.5 sm:py-1 text-base sm:text-xs text-white h-9 sm:h-7.5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+                      className="flex-1 min-w-0 bg-black/60 border border-white/15 rounded-lg px-3 sm:px-2.5 py-1.5 sm:py-1 text-base sm:text-xs text-white h-9 sm:h-7.5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
                     />
                     <Button
                       type="button"
                       size="sm"
-                      disabled={!replyInputText.trim()}
+                      disabled={!replyInputText.trim() || isSubmittingReply}
                       onClick={() => handleSendReply(f.id)}
                       className="h-9 sm:h-7.5 px-3 sm:px-2.5 text-xs bg-primary hover:bg-primary/90 text-primary-foreground rounded-lg cursor-pointer shrink-0 active:scale-95"
                     >
@@ -631,10 +703,15 @@ export function LightboxFeedbackDrawer({
       {/* 3. Reply Capsule Input with Circular Orange Send Button */}
       {onAddFeedback && (
         <form onSubmit={handleSendFeedback} className="mt-1 flex flex-col gap-2">
+          {failedNote && <NotSent />}
           {!isStill && (
             <button
               type="button"
-              onClick={() => setAttachTime((prev) => !prev)}
+              onClick={() => {
+                setAttachTime((prev) => !prev);
+                // Taking the pin off lets go of the old moment too: pinning again means now.
+                setFailedNote((prev) => prev && { atSeconds: null });
+              }}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 sm:py-1 rounded-full text-xs font-medium border transition-colors cursor-pointer w-fit min-h-[32px] active:scale-95 tabular-nums [font-kerning:none] ${
                 attachTime
                   ? "text-primary border-primary/50 bg-primary/10"
@@ -647,7 +724,7 @@ export function LightboxFeedbackDrawer({
                   <>
                     Pinned to{" "}
                     <span className="inline-block min-w-[55px] text-left tabular-nums">
-                      {currentCutTimecode}
+                      {pinnedTimecode}
                     </span>
                   </>
                 ) : (
@@ -664,11 +741,15 @@ export function LightboxFeedbackDrawer({
                 isStill
                   ? "Add a comment..."
                   : attachTime
-                  ? `Note at ${currentCutTimecode}...`
+                  ? `Note at ${pinnedTimecode}...`
                   : "Add a comment..."
               }
               value={inputText}
-              onChange={(e) => setInputText(e.target.value)}
+              onChange={(e) => {
+                setInputText(e.target.value);
+                // Emptied: the next note is a new one, at the current moment.
+                if (!e.target.value.trim()) setFailedNote(null);
+              }}
               disabled={isSubmitting}
               className="bg-transparent text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none flex-1 py-1"
             />

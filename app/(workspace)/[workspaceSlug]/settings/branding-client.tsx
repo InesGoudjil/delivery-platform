@@ -64,7 +64,7 @@ export function BrandingClient({
   const canWhatsapp = entitlements?.can.sendWhatsApp ?? (features ? Boolean(features.whatsapp_delivery ?? features.whatsappDelivery) : false);
 
   // Brand details
-  const [brandName, setBrandName] = useState(workspace.brandName || "Pedro Concreato");
+  const [brandName, setBrandName] = useState(workspace.brandName || "");
   const [handle, setHandle] = useState(workspace.slug);
   const [accent, setAccent] = useState(workspace.accentColor || "#F5551D");
 
@@ -74,7 +74,7 @@ export function BrandingClient({
       setLiveAccent(newColor);
     }
   };
-  const [whatsapp, setWhatsapp] = useState(portfolio.whatsappNumber || "+971501234567");
+  const [whatsapp, setWhatsapp] = useState(portfolio.whatsappNumber || "");
 
   // 1. Studio Brand Logo (workspace level) and 2. Filmmaker / User Profile Photo (user_profile
   //    level): the stored values (an R2 location, or an older data URL), saved as soon as an
@@ -109,20 +109,15 @@ export function BrandingClient({
   );
 
   // Bio
-  const [bio, setBio] = useState(
-    portfolio.bio ||
-      "Directing high-impact commercial campaigns, brand documentaries, and luxury wedding films across Dubai, Abu Dhabi, and the Gulf region. Full end-to-end digital production."
-  );
+  const [bio, setBio] = useState(portfolio.bio || "");
 
   // Baseline Saved State for Unsaved Changes (Dirty Tracking)
   const [savedState, setSavedState] = useState({
-    brandName: workspace.brandName || "Pedro Concreato",
+    brandName: workspace.brandName || "",
     handle: workspace.slug,
     accent: workspace.accentColor || "#F5551D",
-    whatsapp: portfolio.whatsappNumber || "+971501234567",
-    bio:
-      portfolio.bio ||
-      "Directing high-impact commercial campaigns, brand documentaries, and luxury wedding films across Dubai, Abu Dhabi, and the Gulf region. Full end-to-end digital production.",
+    whatsapp: portfolio.whatsappNumber || "",
+    bio: portfolio.bio || "",
     stats: portfolio.stats || {
       projects: "",
       years: "",

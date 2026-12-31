@@ -467,6 +467,26 @@ export function useDeliveryRoom({
     );
   };
 
+  // A note or reply that couldn't be saved: the temporary one goes away.
+  const handleFeedbackFailed = (tempId: string) => {
+    setAssets((prev) =>
+      prev.map((a) => ({ ...a, feedback: a.feedback.filter((f) => f.id !== tempId) }))
+    );
+  };
+
+  const handleReplyFailed = (feedbackId: string, tempReplyId: string) => {
+    setAssets((prev) =>
+      prev.map((a) => ({
+        ...a,
+        feedback: a.feedback.map((f) =>
+          f.id === feedbackId
+            ? { ...f, replies: (f.replies || []).filter((r) => r.id !== tempReplyId) }
+            : f
+        ),
+      }))
+    );
+  };
+
   const handleReconcileFeedbackId = (tempId: string, realId: string) => {
     setAssets((prev) =>
       prev.map((a) => ({
@@ -980,6 +1000,8 @@ export function useDeliveryRoom({
     handleAddReply,
     handleReconcileFeedbackId,
     handleReconcileReplyId,
+    handleFeedbackFailed,
+    handleReplyFailed,
     handleToggleResolve,
     handleDeleteFeedback,
     handleDeleteReply,

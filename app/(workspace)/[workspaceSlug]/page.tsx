@@ -44,7 +44,14 @@ export default async function WorkspaceDashboardPage({
   const { workspaceSlug } = await params;
   const services = await getServerServices();
 
-  const workspace = await services.workspace.getWorkspaceBySlug(workspaceSlug);
+  // Rendered alongside the layout, so its login check doesn't cover this read: the database
+  // refuses it to a signed-out visitor.
+  const workspaceRead = services.workspace.getWorkspaceBySlug(workspaceSlug);
+  workspaceRead.catch(() => {});
+  if (!(await services.auth.getCurrentUser())) {
+    redirect(`/login?redirect=/${workspaceSlug}`);
+  }
+  const workspace = await workspaceRead;
   if (!workspace) {
     redirect("/");
   }

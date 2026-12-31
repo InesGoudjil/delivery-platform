@@ -92,6 +92,9 @@ export interface AssetLightboxModalProps {
   onAddReply?: (feedbackId: string, reply: FeedbackReplyItem) => void;
   onReconcileFeedbackId?: (tempId: string, realId: string) => void;
   onReconcileReplyId?: (feedbackId: string, tempReplyId: string, realReplyId: string) => void;
+  /** The note or reply couldn't be saved: take the temporary one off the screen. */
+  onFeedbackFailed?: (tempId: string) => void;
+  onReplyFailed?: (feedbackId: string, tempReplyId: string) => void;
   onToggleResolve?: (feedbackId: string, currentResolved: boolean) => void;
   onToggleFeedbackResolved?: (feedbackId: string, currentResolved: boolean) => void;
   onToggleApproval?: (itemId: string, currentStatus: string) => void;

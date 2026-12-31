@@ -39,16 +39,17 @@ export default async function WorkspaceLayout({
   const services = await getServerServices();
   // The session and the workspace don't depend on each other (RLS reads the session from the
   // request either way): one round trip for both.
-  const [user, workspaceBySlug] = await Promise.all([
-    services.auth.getCurrentUser(),
-    services.workspace.getWorkspaceBySlug(workspaceSlug),
-  ]);
+  const workspaceRead = services.workspace.getWorkspaceBySlug(workspaceSlug);
+  // The database refuses this read to a signed-out visitor. They go to login below, before it's
+  // awaited, so its error must not count as unhandled.
+  workspaceRead.catch(() => {});
+  const user = await services.auth.getCurrentUser();
 
   if (!user) {
     redirect(`/login?redirect=/${workspaceSlug}`);
   }
 
-  const workspace = workspaceBySlug;
+  const workspace = await workspaceRead;
 
   if (!workspace) {
     const userWorkspaces = await services.workspace.getUserWorkspaces(user.id);

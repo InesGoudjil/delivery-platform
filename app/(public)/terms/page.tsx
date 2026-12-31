@@ -109,14 +109,29 @@ export default async function TermsPage() {
         </p>
       ),
     },
+    {
+      title: "11. CONTACT",
+      content: (
+        <p>
+          The Services are operated by Cinespace. Questions about these Terms, or legal notices, can be sent to{" "}
+          <a
+            href="mailto:contact@cinespace.pro"
+            className="text-white hover:text-primary transition-colors underline underline-offset-2"
+          >
+            contact@cinespace.pro
+          </a>
+          .
+        </p>
+      ),
+    },
   ];
 
   return (
     <LegalPageLayout
       badge="LEGAL"
       title="TERMS OF SERVICE"
-      lastUpdated="Last updated: June 12th, 2026"
-      intro="Welcome to CineSpace (“CineSpace,” “we,” “our,” “us”). By accessing or using our website, applications, or services (together, the “Services”), you agree to be bound by these Terms of Service. If you do not agree, do not use the Services."
+      lastUpdated="Last updated: December 31st, 2026"
+      intro="Welcome to CineSpace, operated by Cinespace (“CineSpace,” “we,” “our,” “us”). By accessing or using our website, applications, or services (together, the “Services”), you agree to be bound by these Terms of Service. If you do not agree, do not use the Services."
       sections={sections}
       user={user}
       workspace={workspace}

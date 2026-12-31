@@ -397,6 +397,34 @@ export class StripeService {
     }
   }
 
+  /**
+   * One plan checkout at a time: a second page left open could be paid too, and bill the customer
+   * twice. Add-on checkouts stay open. Throws when a plan is being, or has just been, paid for.
+   */
+  private async closeOpenPlanCheckouts(stripe: Stripe, customerId: string): Promise<void> {
+    const paymentUnderWay = () =>
+      new BillingError(
+        'A payment is already going through. Refresh this page in a minute.',
+        409,
+        'payment_in_progress'
+      );
+
+    const open = await stripe.checkout.sessions.list({ customer: customerId, status: 'open', limit: 100 });
+    for (const session of open.data) {
+      if (isAddon(session.metadata)) continue;
+      try {
+        await stripe.checkout.sessions.expire(session.id);
+      } catch (err) {
+        // Stripe only closes an open checkout: this one was paid, or ran out, since it was listed.
+        const { status } = await stripe.checkout.sessions.retrieve(session.id);
+        if (status === 'complete') throw paymentUnderWay();
+        if (status !== 'expired') throw err;
+      }
+    }
+    // Paid between the check for a live subscription and the list above.
+    if (await this.findBillingSubscription(stripe, customerId)) throw paymentUnderWay();
+  }
+
   /** Stripe Checkout for a workspace without a live subscription. Returns the page to send the user to. */
   private async createPlanCheckoutSession(
     stripe: Stripe,
@@ -419,6 +447,8 @@ export class StripeService {
       slug = ws?.slug;
     }
     const pathSlug = slug || input.workspaceId;
+
+    await this.closeOpenPlanCheckouts(stripe, customerId);
 
     const session = await stripe.checkout.sessions.create({
       customer: customerId,
