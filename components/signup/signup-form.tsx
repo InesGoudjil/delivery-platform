@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Eye, EyeOff, Loader2, AlertCircle, CheckCircle2 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { PasswordStrengthHint } from "@/components/security/password-strength-hint";
 import { Button } from "@/components/ui/button";
 import {
   Field,
@@ -15,11 +16,12 @@ import {
   FieldSeparator,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { PASSWORD_MIN_LENGTH, signupSchema } from "@/lib/validations/auth";
+import { signupSchema } from "@/lib/validations/auth";
 import { TERMS_VERSION } from "@/lib/legal/terms";
 import { signupAction } from "@/app/actions/auth";
 import { createClient } from "@/lib/supabase/client";
 import { trackCompleteRegistration } from "@/lib/meta/pixel";
+import { ResendConfirmation } from "@/components/security/resend-confirmation";
 import { TurnstileWidget, isCaptchaEnabled, type TurnstileHandle } from "@/components/security/turnstile-widget";
 
 const TERMS_REQUIRED = "Please accept the Terms of Service and Privacy Policy to create your account.";
@@ -42,6 +44,8 @@ export function SignupForm({
   }>({});
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  // The address the confirmation email went to.
+  const [sentTo, setSentTo] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const [waitlistToken, setWaitlistToken] = useState<string | null>(null);
   const [oauthLoadingProvider, setOauthLoadingProvider] = useState<"google" | "apple" | null>(null);
@@ -51,7 +55,9 @@ export function SignupForm({
   // Bot check (Supabase verifies the token); a token works once, so it's reset after each refusal.
   const captchaRef = useRef<TurnstileHandle>(null);
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
-  const waitingForCaptcha = isCaptchaEnabled() && !captchaToken;
+  // A check that can't run doesn't lock the form: Supabase decides whether it needs the token.
+  const [captchaUnavailable, setCaptchaUnavailable] = useState(false);
+  const waitingForCaptcha = isCaptchaEnabled() && !captchaToken && !captchaUnavailable;
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -126,6 +132,7 @@ export function SignupForm({
     e.preventDefault();
     setError(null);
     setSuccess(null);
+    setSentTo(null);
     setFieldErrors({});
 
     const validationResult = signupSchema.safeParse({
@@ -168,6 +175,8 @@ export function SignupForm({
         captchaRef.current?.reset();
       } else if (res?.success) {
         setSuccess(res.success);
+        if (res.needsConfirmation) setSentTo(email);
+        captchaRef.current?.reset();
         // The auto-login branch redirects before reaching here; the
         // form only sees the email-pending path. Fire a client pixel
         // event so Meta gets both browser and server (CAPI) signals
@@ -215,6 +224,16 @@ export function SignupForm({
             <CheckCircle2 className="size-4 shrink-0 mt-0.5" />
             <span className="leading-snug">{success}</span>
           </div>
+        )}
+
+        {sentTo && (
+          <ResendConfirmation
+            email={sentTo}
+            captchaToken={captchaToken}
+            waitingForCaptcha={waitingForCaptcha}
+            onSent={() => captchaRef.current?.reset()}
+            justSent
+          />
         )}
 
         <Field data-invalid={!!fieldErrors.name}>
@@ -300,12 +319,10 @@ export function SignupForm({
               )}
             </Button>
           </div>
+          <PasswordStrengthHint password={password} />
           {fieldErrors.password && (
             <FieldError errors={[{ message: fieldErrors.password }]} />
           )}
-          <FieldDescription>
-            Use at least {PASSWORD_MIN_LENGTH} characters.
-          </FieldDescription>
         </Field>
 
         <Field data-invalid={!!fieldErrors.confirmPassword}>
@@ -379,7 +396,7 @@ export function SignupForm({
           </label>
         </Field>
 
-        <TurnstileWidget ref={captchaRef} action="signup" onToken={setCaptchaToken} />
+        <TurnstileWidget ref={captchaRef} action="signup" onToken={setCaptchaToken} onUnavailable={setCaptchaUnavailable} />
 
         <Field>
           <Button type="submit" disabled={isPending || waitingForCaptcha} className="w-full">

@@ -4,7 +4,7 @@ What the app expects from each Supabase project (staging and production). The co
 - `app/actions/auth.ts`;
 - `app/api/auth/*`;
 - `core/security/finish-sign-in.ts`;
-- `app/actions/account.ts`: email, password and terms;
+- `app/actions/account.ts`: name, photo, email, password and terms;
 - `lib/supabase/middleware.ts`;
 - `lib/security/two-factor.ts`.
 
@@ -15,6 +15,7 @@ What the app expects from each Supabase project (staging and production). The co
 | Email and password | `loginAction` | Follows `?redirect=` (checked by `safeReturnPath`). Rate limit `authLogin`: per IP and email. |
 | Sign-up | `signupAction` | Rate limit `authSignup`: per IP. Claims the waitlist invite straight away. Keeps the page to return to in the user's metadata (`signup_redirect`) for the confirmation link. |
 | Google | `/api/auth/callback` | Takes a PKCE code. |
+| Confirmation email again | `resendConfirmationAction` | On the sign-up form after signing up, and on the login form when the address isn't confirmed. Rate limit `emailConfirmation`: per IP and per address. |
 | Email links | `/api/auth/confirm` | Takes a `token_hash`. Handles the sign-up confirmation and the password reset (`emails/supabase/README.md`). |
 | Two-factor code | `/mfa` | For everyone with an authenticator, after any of the above. |
 
@@ -24,7 +25,9 @@ Password resets sign out every other device, as password changes do.
 
 ## Two-factor sign-in
 
-Anyone can turn on an authenticator on the Security page. To make sign-in ask for the code:
+Anyone can add authenticators on the Account & security page (`/<workspace>/security`): a first one,
+then a backup on another device. Removing one takes a fresh code from any of them. An unfinished
+set-up is removed on cancel, or when the next one starts. To make sign-in ask for the code:
 
 1. Apply migration `20261116150000_two_factor_sign_in.sql`.
 2. In the dashboard, go to Authentication → Auth Hooks, add the Custom Access Token hook, and choose the
@@ -71,7 +74,7 @@ the check itself fails.
 The widget is `components/security/turnstile-widget.tsx`. It's usually invisible, and it shows a
 challenge only when Cloudflare isn't sure.
 
-- **Sign-in, sign-up, password reset, and the current-password check on the Security page:** the
+- **Sign-in, sign-up, password reset, and the current-password check on the Account & security page:** the
   token goes to Supabase, which checks it. Turn on Supabase's CAPTCHA protection with Turnstile and
   the secret key.
 - **Waitlist, contact form, portfolio inquiries and partnerships:** the server checks the token itself
@@ -80,6 +83,9 @@ challenge only when Cloudflare isn't sure.
   - Leave both empty in development.
   - Once Supabase's CAPTCHA protection is on, the site key must be set, or nobody can sign in.
   - A token works once, so the forms ask for a new one after each attempt.
+- **When the check can't run** (content blocker, VPN, Cloudflare error, no answer in 10 seconds): the
+  form says so with a "Try again" link, and Sentry gets "Turnstile check failed" with Cloudflare's
+  error code. The account forms can then be sent without a token, and Supabase accepts or refuses it.
 
 ## Passwords and email address
 
@@ -87,14 +93,17 @@ challenge only when Cloudflare isn't sure.
   - 10 characters for new passwords (`PASSWORD_MIN_LENGTH` in `lib/validations/auth.ts`);
   - set the same in Supabase: Authentication → Providers → Email.
   - Older, shorter passwords still sign in.
-- **Changing the password (Security page):**
+- **Leaked passwords:** `lib/security/breached-password.ts` refuses a new password found in Have I
+  Been Pwned (sign-up, reset, setup link, set and change). Only the first 5 characters of its SHA-1
+  hash are sent. If the service doesn't answer in 2.5 seconds, the password is allowed.
+- **Changing the password (Account & security page):**
   - the current password is checked on a separate client, so this session keeps its two-factor
     level and isn't asked for the code again;
   - Supabase also checks it when "Require current password" is on;
   - every other device is signed out.
-- **Google-only accounts** have no password. The Security page offers "Set a password" instead
+- **Google-only accounts** have no password. The page offers to add one instead
   (`auth_user_has_password()`, migration `20261116170000_account_settings.sql`).
-- **Changing the email address:** Supabase emails a link to the new address and, with "Secure email
+- **Changing the email address:** needs the current password (not for Google-only accounts). Supabase emails a link to the new address and, with "Secure email
   change" on, one to the current address too. `/api/auth/confirm` sends the first click to
   `/email-change?status=partial` and the second to `?status=done`.
 
@@ -118,7 +127,7 @@ Vercel previews and staging included. Session lifetime and inactivity timeout ar
   - `authLogin`: 5 per 15 minutes per IP and email.
   - `authSignup`: 5 per 15 minutes per IP.
   - `passwordReset`: 3 per 15 minutes per IP, and the same per email.
-  - `passwordChange`: 5 per 15 minutes per user (change or set).
+  - `passwordChange`: 5 per 15 minutes per user (change or set, and the password check of an email change).
   - `emailChange`: 3 per hour per user.
   - If the limiter fails, sign-in still goes through.
   - Production needs the Upstash keys: the in-memory fallback doesn't work on serverless.
@@ -131,11 +140,11 @@ Vercel previews and staging included. Session lifetime and inactivity timeout ar
 
 - **SMTP:** Zoho, sending from `contact@cinespace.pro`. Set it up before turning on "Confirm email": the
   built-in sender allows 2 emails an hour.
-- **Email templates:** paste all three from `emails/supabase`.
+- **Email templates:** paste all of them from `emails/supabase`, and switch on the four security
+  notifications.
 - **Email provider:**
   - "Confirm email", "Secure email change" and "Require current password" on;
-  - minimum password length 10;
-  - leaked-password protection (Pro plan).
+  - minimum password length 10.
 - **CAPTCHA protection:** Turnstile with the secret key. Set `NEXT_PUBLIC_TURNSTILE_SITE_KEY` and
   `TURNSTILE_SECRET_KEY` in the app first.
 - **Sessions (Pro plan):** inactivity timeout and maximum session length.

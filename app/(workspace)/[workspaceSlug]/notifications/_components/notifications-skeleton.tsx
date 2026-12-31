@@ -64,7 +64,7 @@ export function NotificationsPageSkeleton() {
         </div>
       </div>
 
-      <div className="rounded-2xl bg-card border border-border shadow-sm">
+      <div className="glass-card rounded-2xl">
         <div className="px-6 pt-5 pb-3 flex items-end justify-between gap-4 border-b border-border">
           <SkeletonLine className={`${SKELETON_TEXT.cardTitle} w-44`} />
           <div className="flex shrink-0 gap-6">
@@ -101,7 +101,7 @@ export function NotificationsPageSkeleton() {
         </div>
       </div>
 
-      <div className="rounded-2xl bg-card border border-border p-6 space-y-5 shadow-sm">
+      <div className="glass-card rounded-2xl p-6 space-y-5">
         <div className="space-y-1.5">
           <div className="flex items-center gap-2">
             <Skeleton className="size-4 rounded" />
@@ -112,7 +112,7 @@ export function NotificationsPageSkeleton() {
         <WhatsAppNumberSkeleton />
       </div>
 
-      <div className="rounded-2xl bg-card border border-border p-6 space-y-3 shadow-sm">
+      <div className="glass-card rounded-2xl p-6 space-y-3">
         <div className="flex items-center justify-between">
           <Skeleton className="h-3 w-40 rounded" />
           <Skeleton className="h-3 w-14 rounded" />

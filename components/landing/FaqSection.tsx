@@ -54,11 +54,11 @@ export function FaqSection({ brandingPlanNames }: FaqSectionProps) {
   return (
     <section id="faq">
       <ScrollReveal>
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 md:gap-10 lg:gap-12 items-start">
           {/* Left Sticky Heading */}
-          <div className="lg:col-span-4 space-y-4 text-left lg:sticky lg:top-28">
+          <div className="lg:col-span-4 space-y-3 md:space-y-4 text-left lg:sticky lg:top-28">
             <TypographyKicker className="font-mono text-[11px] tracking-[0.2em] block">
-              05 / Common questions
+              <span className="max-md:hidden">05 / </span>Common questions
             </TypographyKicker>
             <TypographyH2
               color="white"
@@ -69,7 +69,7 @@ export function FaqSection({ brandingPlanNames }: FaqSectionProps) {
             <TypographyP color="muted" className="text-sm text-slate-400 leading-relaxed">
               Everything you need to know about CineSpace delivery links and storage.
             </TypographyP>
-            <p className="text-xs text-slate-500 pt-1">
+            <p className="text-sm md:text-xs text-slate-400 md:text-slate-500 md:pt-1">
               Need something specific?{" "}
               <Link
                 href="/contact"
@@ -83,7 +83,7 @@ export function FaqSection({ brandingPlanNames }: FaqSectionProps) {
 
           {/* Right Solid High-Contrast Accordion */}
           <div className="lg:col-span-8 text-left">
-            <div className="glass-card rounded-[22px] px-6 sm:px-8">
+            <div className="glass-card rounded-[22px] px-5 sm:px-8">
               <Accordion className="w-full">
                 {faqs(brandingPlanNames).map((faq, idx) => (
                   <AccordionItem
@@ -91,10 +91,10 @@ export function FaqSection({ brandingPlanNames }: FaqSectionProps) {
                     value={`faq-${idx}`}
                     className="border-white/[0.08]"
                   >
-                    <AccordionTrigger className="text-base sm:text-lg font-semibold text-white hover:text-primary transition-colors py-5 text-left font-display">
+                    <AccordionTrigger className="text-base sm:text-lg font-semibold text-white hover:text-primary transition-colors py-4 md:py-5 text-left font-display">
                       {faq.q}
                     </AccordionTrigger>
-                    <AccordionContent className="text-sm text-slate-300/85 leading-relaxed pb-5">
+                    <AccordionContent className="text-[15px] md:text-sm text-slate-300/85 leading-relaxed pb-5">
                       {faq.a}
                     </AccordionContent>
                   </AccordionItem>

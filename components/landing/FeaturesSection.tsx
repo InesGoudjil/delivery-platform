@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -33,6 +33,9 @@ import {
   TypographyKicker,
 } from "@/components/ui/typography";
 import { ScrollReveal } from "@/components/ui/motion";
+import { MobileFeatureCards } from "@/components/landing/mobile/MobileFeatureCards";
+import { MobileReview } from "@/components/landing/mobile/MobileReview";
+import { DESKTOP_QUERY, PHONE_QUERY, useDeferredVideo } from "@/components/landing/use-deferred-video";
 import { LightboxVersionBar } from "@/components/workspaces/asset-lightbox/lightbox-version-bar";
 import { LightboxFeedbackDrawer } from "@/components/workspaces/asset-lightbox/lightbox-feedback-drawer";
 import type {
@@ -161,34 +164,20 @@ const INITIAL_FEEDBACK: FeedbackItem[] = [
   },
 ];
 
+/** The one comment the phone layout shows: the same words as note-2 above. */
+const PHONE_NOTE = {
+  author: "Aisha Omar",
+  text: "Color grade on this wide shot matches the print stills—locked for master.",
+  timecode: formatTimecode(39.6, 24),
+  position: 39.6 / 84,
+};
+
 const BRAND_THEMES = [
   { name: "Cinema Orange", hex: "#f5551d", studio: "NOIR FILMS" },
   { name: "Warm Brass", hex: "#d4a359", studio: "ATELIER LUXE" },
   { name: "Sage", hex: "#86b98f", studio: "OASIS STUDIO" },
   { name: "Steel Blue", hex: "#60a5fa", studio: "KINETIC POST" },
 ];
-
-function useDeferredLoop(): boolean {
-  const [start, setStart] = useState(false);
-  useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    let idle: number | undefined;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const schedule = () => {
-      if ("requestIdleCallback" in window)
-        idle = window.requestIdleCallback(() => setStart(true), { timeout: 2200 });
-      else timer = setTimeout(() => setStart(true), 300);
-    };
-    if (document.readyState === "complete") schedule();
-    else window.addEventListener("load", schedule, { once: true });
-    return () => {
-      window.removeEventListener("load", schedule);
-      if (idle !== undefined) window.cancelIdleCallback(idle);
-      if (timer !== undefined) clearTimeout(timer);
-    };
-  }, []);
-  return start;
-}
 
 interface FeaturesSectionProps {
   demoHref?: string;
@@ -201,7 +190,8 @@ export function FeaturesSection({
   brandingPlanNames = [],
   passwordPlanNames = [],
 }: FeaturesSectionProps) {
-  const startLoop = useDeferredLoop();
+  const startLoop = useDeferredVideo(DESKTOP_QUERY, 2200);
+  const startPhoneLoop = useDeferredVideo(PHONE_QUERY, 2200);
   const [loopReady, setLoopReady] = useState(false);
   const [selectedVersionId, setSelectedVersionId] = useState<string>("ver-3");
   const [allFeedback, setAllFeedback] = useState<FeedbackItem[]>(INITIAL_FEEDBACK);
@@ -283,16 +273,16 @@ export function FeaturesSection({
 
   return (
     <TooltipProvider delay={150}>
-      <div className="space-y-24 sm:space-y-32">
+      <div className="space-y-20 md:space-y-32">
         {/* ================================================================= */}
         {/* SECTION A: CLIENT REVIEW & SIGN-OFF (REAL ASSET-LIGHTBOX LAYOUT)  */}
         {/* ================================================================= */}
-        <section id="review" className="relative space-y-10">
-          <ScrollReveal className="space-y-10">
+        <section id="review" className="relative">
+          <ScrollReveal className="space-y-7 md:space-y-10">
             <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
               <div className="max-w-2xl space-y-3 text-left">
                 <TypographyKicker className="font-mono text-[11px] tracking-[0.2em] block">
-                  01 / Feedback &amp; approval
+                  <span className="max-md:hidden">01 / </span>Feedback &amp; approval
                 </TypographyKicker>
                 <TypographyH2
                   color="white"
@@ -309,7 +299,7 @@ export function FeaturesSection({
               {demoHref && (
                 <Link
                   href={demoHref}
-                  className="inline-flex items-center gap-2 text-sm font-semibold text-white hover:text-primary transition-colors shrink-0"
+                  className="inline-flex items-center gap-2 text-sm font-semibold text-white hover:text-primary transition-colors shrink-0 max-md:min-h-11 max-md:-my-3"
                 >
                   Open the live demo
                   <ArrowRight className="size-4" />
@@ -317,8 +307,19 @@ export function FeaturesSection({
               )}
             </div>
 
+            {/* Phones: one film, one pinned comment, one button */}
+            <div className="md:hidden">
+              <MobileReview
+                title="Gala Event, Al Habtoor Hotel Dubai"
+                poster={GALA_POSTER}
+                videoSrc={GALA_LOOP}
+                playing={startPhoneLoop}
+                note={PHONE_NOTE}
+              />
+            </div>
+
             {/* Real AssetLightbox vertical composition inside liquid-glass frame */}
-            <div className="liquid-glass mx-auto max-w-5xl rounded-[24px] p-4 sm:p-6 flex flex-col gap-4 text-left">
+            <div className="liquid-glass mx-auto max-w-5xl rounded-[24px] p-4 sm:p-6 hidden md:flex flex-col gap-4 text-left">
               {/* 1. Lightbox Header */}
               <div className="flex items-start justify-between gap-4 pb-1">
                 <div className="min-w-0 flex-1">
@@ -354,6 +355,7 @@ export function FeaturesSection({
                 {/* eslint-disable-next-line @next/next/no-img-element -- Cloudflare Stream poster sized remotely */}
                 <img
                   src={GALA_POSTER}
+                  loading="lazy"
                   alt="Gala Event, Al Habtoor Hotel Dubai"
                   className="absolute inset-0 h-full w-full object-cover"
                 />
@@ -464,11 +466,11 @@ export function FeaturesSection({
         {/* ================================================================= */}
         {/* SECTION B: ASYMMETRIC BENTO FOR REAL PLATFORM WORKFLOWS           */}
         {/* ================================================================= */}
-        <section id="workflows" className="relative space-y-10">
-          <ScrollReveal className="space-y-10">
+        <section id="workflows" className="relative">
+          <ScrollReveal className="space-y-7 md:space-y-10">
             <div className="max-w-2xl space-y-3 text-left">
               <TypographyKicker className="font-mono text-[11px] tracking-[0.2em] block">
-                02 / Everything you send clients
+                <span className="max-md:hidden">02 / </span>Everything you send clients
               </TypographyKicker>
               <TypographyH2
                 color="white"
@@ -481,7 +483,15 @@ export function FeaturesSection({
               </TypographyLead>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {/* Phones: these tiles and "A look inside" merged into cards to swipe */}
+            <div className="md:hidden">
+              <MobileFeatureCards
+                brandingPlanNames={brandingPlanNames}
+                passwordPlanNames={passwordPlanNames}
+              />
+            </div>
+
+            <div className="hidden md:grid grid-cols-1 lg:grid-cols-12 gap-5">
               {/* Tile 1 (7 cols): Multi-Link WhatsApp Delivery & Telemetry */}
               <div className="lg:col-span-7 glass-card glass-card-interactive rounded-[24px] p-6 sm:p-8 flex flex-col justify-between gap-7">
                 <div className="space-y-2 text-left max-w-xl">

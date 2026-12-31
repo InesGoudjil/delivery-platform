@@ -5,6 +5,7 @@ import Link from "next/link";
 import { AlertCircle, Eye, EyeOff, Loader2, Sparkles } from "lucide-react";
 
 import { completeAccountSetupAction, type AccountSetupState } from "@/app/actions/account-setup";
+import { PasswordStrengthHint } from "@/components/security/password-strength-hint";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -142,6 +143,7 @@ export function AccountSetupForm({
               {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
             </Button>
           </div>
+          <PasswordStrengthHint password={password} />
           {fieldErrors.password && <FieldError errors={[{ message: fieldErrors.password }]} />}
         </Field>
 

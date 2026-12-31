@@ -11,6 +11,7 @@ import {
 } from "@/core/security/account-setup";
 import { finishSignIn } from "@/core/security/finish-sign-in";
 import { readSessionIdentity } from "@/core/services/session.service";
+import { breachedPasswordProblem } from "@/lib/security/breached-password";
 import { createScopedLogger } from "@/lib/logger";
 import { signOutCurrentSession } from "@/lib/session-manager";
 import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
@@ -56,6 +57,9 @@ export async function completeAccountSetupAction(
   let destination: string;
   try {
     const admin = createServiceRoleClient();
+    const leaked = await breachedPasswordProblem(parsed.data.password);
+    if (leaked) return { error: leaked };
+
     const result = await completeAccountSetup(admin, formData.get("token"), parsed.data.password);
     if (result.ok === false) {
       if (result.problem === "password_refused") return { error: result.message };

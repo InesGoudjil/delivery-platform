@@ -13,6 +13,7 @@ import {
 /**
  * "A look inside": the four product posters with their copy, taken as-is from the
  * waitlist page (Pedro asked for it on the landing page in place of the 3-step section).
+ * Phones get the same posters as swipe cards in FeaturesSection (MobileFeatureCards) instead.
  * The posters live in public/images/waitlist (1080×1350).
  */
 const ROWS = [
@@ -44,7 +45,7 @@ const ROWS = [
 
 export function ShowcaseSection() {
   return (
-    <section id="look-inside">
+    <section id="look-inside" className="max-md:hidden">
       <ScrollReveal className="space-y-12 sm:space-y-16">
         <div className="max-w-2xl space-y-3 text-left">
           <TypographyKicker className="font-mono text-[11px] tracking-[0.2em] block">

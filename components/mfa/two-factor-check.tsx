@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { createClient } from "@/lib/supabase/client";
 import { safeReturnPath } from "@/lib/security/return-path";
-import { isAwaitingTwoFactor } from "@/lib/security/two-factor";
+import { isAwaitingTwoFactor, twoFactorErrorMessage } from "@/lib/security/two-factor";
 
 type Step =
   | { kind: "loading" }
@@ -147,7 +147,9 @@ export function TwoFactorCheck() {
     const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: step.factorId, code: code.trim() });
     if (error) {
       setBusy(false);
-      setCodeError(error.message || "That code didn't work. Try the newest one.");
+      // A refused code never works later: make room for the next one.
+      setCode("");
+      setCodeError(twoFactorErrorMessage(error, "Couldn't check the code. Please try again."));
       return;
     }
     router.replace(returnTo);
@@ -245,7 +247,7 @@ export function TwoFactorCheck() {
             aria-describedby={codeError ? "mfa-code-error" : undefined}
           />
           {codeError && (
-            <p id="mfa-code-error" className="text-sm text-destructive">
+            <p id="mfa-code-error" role="alert" className="text-sm text-destructive">
               {codeError}
             </p>
           )}

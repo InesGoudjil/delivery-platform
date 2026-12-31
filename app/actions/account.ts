@@ -1,17 +1,20 @@
 'use server';
 
+import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getServerAdminServices, getServerServices } from '@/core/server';
-import { changeEmailSchema, setPasswordSchema } from '@/lib/validations/auth';
+import { changeEmailSchema, profileNameSchema, setPasswordSchema } from '@/lib/validations/auth';
+import { resolveMediaUrl } from '@/lib/media';
+import { breachedPasswordProblem } from '@/lib/security/breached-password';
 import { safeReturnPath } from '@/lib/security/return-path';
 import { TERMS_VERSION } from '@/lib/legal/terms';
 import { RATELIMIT_POLICIES } from '@/lib/upstash';
-import { authErrorMessage, rateLimitRefusal, requestOrigin } from '@/lib/auth/form-helpers';
+import { authErrorCode, authErrorMessage, captchaTokenFrom, rateLimitRefusal, requestOrigin } from '@/lib/auth/form-helpers';
 import { createScopedLogger } from '@/lib/logger';
 
 /**
- * The signed-in user's own account: email address, password and terms acceptance. The Security
- * page uses the first three; /accept-terms uses the last one.
+ * The signed-in user's own account: name, photo, email address, password and terms acceptance. The
+ * Account & security page uses all but the last one, which is /accept-terms.
  */
 
 const log = createScopedLogger({ actionGroup: 'account' });
@@ -21,33 +24,97 @@ export interface AccountState {
   success?: string | null;
 }
 
-export interface AccountCredentials {
+export interface Account {
+  name: string;
+  /** The photo to show, or null. */
+  photoUrl: string | null;
   email: string | null;
   /** The address an email change is waiting to confirm, if any. */
   pendingEmail: string | null;
-  /** False for Google-only accounts: the Security page offers "Set a password" instead. */
-  hasPassword: boolean;
+  createdAt: string | null;
+  /** False for Google-only accounts, which can set one. Null when it couldn't be read. */
+  hasPassword: boolean | null;
+  hasGoogle: boolean;
 }
 
-export async function getAccountCredentialsAction(): Promise<
-  { success: true; data: AccountCredentials } | { success: false; error: string }
-> {
-  const services = await getServerServices();
-  const user = await services.auth.getCurrentUser();
-  if (!user) return { success: false, error: 'You must be signed in.' };
-
-  // Before the account-settings migration is applied, assume a password, as the page always did.
-  let hasPassword = true;
+/** The signed-in person's profile and sign-in details, for the Account & security page. */
+export async function getAccountAction(): Promise<{ success: true; data: Account } | { success: false; error: string }> {
   try {
-    hasPassword = await (await getServerAdminServices()).profile.hasPassword(user.id);
-  } catch (err) {
-    log.warn({ err, userId: user.id }, 'Could not read the password status');
-  }
+    const services = await getServerServices();
+    const user = await services.auth.getCurrentUser();
+    if (!user) return { success: false, error: 'You must be signed in.' };
 
-  return {
-    success: true,
-    data: { email: user.email ?? null, pendingEmail: user.new_email ?? null, hasPassword },
-  };
+    const [profile, hasPassword] = await Promise.all([
+      services.profile.getProfile(user.id),
+      getServerAdminServices()
+        .then((admin) => admin.profile.hasPassword(user.id))
+        .catch((err) => {
+          log.warn({ err, userId: user.id }, 'Could not read the password status');
+          return null;
+        }),
+    ]);
+
+    return {
+      success: true,
+      data: {
+        name: profile?.fullName ?? String(user.user_metadata?.full_name ?? ''),
+        photoUrl: resolveMediaUrl(profile?.avatarUrl || user.user_metadata?.avatar_url) || null,
+        email: user.email ?? null,
+        pendingEmail: user.new_email ?? null,
+        createdAt: user.created_at ?? null,
+        hasPassword,
+        hasGoogle: (user.identities ?? []).some((identity) => identity.provider === 'google'),
+      },
+    };
+  } catch (err) {
+    log.error({ err }, 'Reading the account failed');
+    return { success: false, error: "Couldn't load your account." };
+  }
+}
+
+/** Changes the signed-in person's own name. */
+export async function updateProfileNameAction(name: string): Promise<AccountState> {
+  const parsed = profileNameSchema.safeParse({ name });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message || 'Please check your name.' };
+
+  try {
+    const services = await getServerServices();
+    const user = await services.auth.getCurrentUser();
+    if (!user) return { error: 'You must be signed in to change your name.' };
+
+    await services.profile.updateProfile(user.id, { fullName: parsed.data.name });
+    const { error } = await services.auth.updateUserMetadata({ full_name: parsed.data.name });
+    if (error) log.warn({ err: error, userId: user.id }, 'Name saved, but its copy in Supabase Auth was not');
+
+    revalidatePath('/[workspaceSlug]', 'layout');
+    return { success: 'Name saved.' };
+  } catch (err) {
+    log.error({ err }, 'Changing the name failed');
+    return { error: "Couldn't save your name. Please try again." };
+  }
+}
+
+/** Removes the signed-in person's own photo, from storage too when they uploaded it here. */
+export async function removeProfilePhotoAction(): Promise<AccountState> {
+  try {
+    const services = await getServerServices();
+    const user = await services.auth.getCurrentUser();
+    if (!user) return { error: 'You must be signed in to remove your photo.' };
+
+    const previous = (await services.profile.getProfile(user.id))?.avatarUrl ?? null;
+    await services.profile.updateProfile(user.id, { avatarUrl: null });
+    // Menus fall back to this copy (Google fills it in), so it goes too.
+    const { error } = await services.auth.updateUserMetadata({ avatar_url: null });
+    if (error) log.warn({ err: error, userId: user.id }, 'Photo removed, but its copy in Supabase Auth was not');
+    if (previous) await services.upload.deleteProfilePhoto(user.id, previous);
+
+    revalidatePath('/[workspaceSlug]', 'layout');
+    revalidatePath('/p/[handle]', 'page');
+    return { success: 'Photo removed.' };
+  } catch (err) {
+    log.error({ err }, 'Removing the profile photo failed');
+    return { error: "Couldn't remove your photo. Please try again." };
+  }
 }
 
 /** Adds a password to an account that has none yet (it signed up with Google). */
@@ -72,6 +139,9 @@ export async function setPasswordAction(prevState: AccountState | null, formData
     if (await (await getServerAdminServices()).profile.hasPassword(user.id)) {
       return { error: 'Your account already has a password. Change it with your current password.' };
     }
+
+    const leaked = await breachedPasswordProblem(parsed.data.newPassword);
+    if (leaked) return { error: leaked };
 
     const { error } = await services.auth.updateUserPassword(parsed.data.newPassword);
     if (error) return { error: authErrorMessage(error) };
@@ -111,6 +181,24 @@ export async function changeEmailAction(prevState: AccountState | null, formData
     if (!user) return { error: 'You must be signed in to change your email address.' };
     if (user.email && user.email.toLowerCase() === newEmail.toLowerCase()) {
       return { error: "That's already your email address." };
+    }
+
+    // Whoever controls the address controls the account, so an open session isn't enough: the
+    // current password too. Google-only accounts have none; both inboxes still have to confirm.
+    // If that can't be read, this fails: better than skipping the check.
+    if (user.email && (await (await getServerAdminServices()).profile.hasPassword(user.id))) {
+      const currentPassword = formData.get('current-password');
+      if (typeof currentPassword !== 'string' || currentPassword === '') {
+        return { error: 'Enter your current password to change your email address.' };
+      }
+      const tooMany = await rateLimitRefusal(RATELIMIT_POLICIES.passwordChange, [user.id]);
+      if (tooMany) return { error: tooMany };
+      const check = await services.auth.verifyPassword(user.email, currentPassword, captchaTokenFrom(formData));
+      if (!check.ok) {
+        return {
+          error: authErrorCode(check) === 'invalid_credentials' ? 'Your current password is incorrect.' : authErrorMessage(check),
+        };
+      }
     }
 
     const refusal = await rateLimitRefusal(RATELIMIT_POLICIES.emailChange, [user.id]);

@@ -277,7 +277,7 @@ export function WorkspaceHeader({
                   className="flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium text-foreground hover:bg-accent hover:text-accent-foreground cursor-pointer transition-colors"
                 >
                   <Lock className="size-4 text-blue-500" />
-                  <TypographySpan variant="small" className="text-xs font-medium">Security &amp; Passcodes</TypographySpan>
+                  <TypographySpan variant="small" className="text-xs font-medium">Account &amp; security</TypographySpan>
                 </Link>
               </DropdownMenuItem>
 

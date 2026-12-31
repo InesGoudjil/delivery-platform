@@ -11,7 +11,8 @@ vi.mock("@/lib/posthog", () => ({ captureLogin: vi.fn(), captureSignup: vi.fn() 
 import { headers } from "next/headers";
 import * as serverModule from "@/core/server";
 import * as signupGate from "@/core/security/signup-gate";
-import { loginAction, signupAction, requestPasswordResetAction, changePasswordAction } from "@/app/actions/auth";
+import { loginAction, signupAction, resendConfirmationAction, requestPasswordResetAction, changePasswordAction, resetPasswordAction } from "@/app/actions/auth";
+import { breachedPasswordProblem } from "@/lib/security/breached-password";
 import { InMemoryRatelimit } from "@/lib/upstash/ratelimit";
 import { TERMS_VERSION } from "@/lib/legal/terms";
 
@@ -32,6 +33,7 @@ function fakeServices() {
     auth: {
       signInWithPassword: vi.fn().mockResolvedValue({ data: { user: plainUser, session: {} }, error: null }),
       signUp: vi.fn(),
+      resendSignUpConfirmation: vi.fn().mockResolvedValue({ data: {}, error: null }),
       resetPasswordForEmail: vi.fn().mockResolvedValue({ data: {}, error: null }),
       getSessionIdentity: vi.fn().mockResolvedValue({ userId: USER_ID, sessionId: LOGIN }),
       getCurrentUser: vi.fn().mockResolvedValue(plainUser),
@@ -275,6 +277,42 @@ describe("app/actions/auth", () => {
     });
   });
 
+  describe("an address that isn't confirmed yet", () => {
+    const resend = (email = "ann@test.example") => resendConfirmationAction(null, form({ email, captcha_token: "token" }));
+
+    it("is told so at sign-in, and offered the email again", async () => {
+      services.auth.signInWithPassword.mockResolvedValue({
+        data: { user: null, session: null },
+        error: { message: "Email not confirmed", code: "email_not_confirmed" },
+      });
+      expect(await login()).toEqual({ error: expect.stringContaining("Confirm your email"), needsConfirmation: true });
+    });
+
+    it("gets the email again, through the bot check", async () => {
+      expect((await resend()).success).toContain("Sent");
+      expect(services.auth.resendSignUpConfirmation).toHaveBeenCalledWith(
+        "ann@test.example",
+        expect.stringContaining("/api/auth/callback"),
+        "token"
+      );
+    });
+
+    it("can't be flooded: 3 emails per address in 15 minutes, from any visitor", async () => {
+      for (let i = 0; i < 4; i++) {
+        vi.mocked(headers).mockResolvedValue(new Headers({ "x-forwarded-for": `203.0.113.${20 + i}`, host: "app.test" }));
+        const res = await resend();
+        if (i < 3) expect(res.success).toBeTruthy();
+        else expect(res.error).toContain("Too many confirmation emails");
+      }
+      expect(services.auth.resendSignUpConfirmation).toHaveBeenCalledTimes(3);
+    });
+
+    it("says when the email limit is reached", async () => {
+      services.auth.resendSignUpConfirmation.mockResolvedValue({ data: null, error: { code: "over_email_send_rate_limit", message: "email rate limit exceeded" } } as any);
+      expect((await resend()).error).toContain("can't send another email just yet");
+    });
+  });
+
   describe("requestPasswordResetAction", () => {
     const reset = (email = "ann@test.example") => requestPasswordResetAction(null, form({ email }));
 
@@ -342,5 +380,25 @@ describe("app/actions/auth", () => {
       expect((await change()).error).toMatch(/Too many password attempts/);
       expect(services.auth.verifyPassword).toHaveBeenCalledTimes(5);
     });
+  });
+
+  it("refuses a leaked password when resetting or changing one", async () => {
+    vi.mocked(breachedPasswordProblem).mockResolvedValueOnce("leaked password").mockResolvedValueOnce("leaked password");
+    const fields = (entries: Record<string, string>) => {
+      const data = new FormData();
+      for (const [name, value] of Object.entries(entries)) data.set(name, value);
+      return data;
+    };
+
+    expect((await resetPasswordAction(null, fields({ password: "new password 22", "confirm-password": "new password 22" }))).error).toBe("leaked password");
+    expect(
+      (
+        await changePasswordAction(
+          null,
+          fields({ "current-password": "old", "new-password": "new password 22", "confirm-password": "new password 22" })
+        )
+      ).error
+    ).toBe("leaked password");
+    expect(services.auth.updateUserPassword).not.toHaveBeenCalled();
   });
 });
