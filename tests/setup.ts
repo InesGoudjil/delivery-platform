@@ -26,6 +26,12 @@ vi.mock("next/headers", () => {
   };
 });
 
+// The leaked-password check calls an outside service: tests never do. Its own test unmocks it.
+vi.mock("@/lib/security/breached-password", () => ({
+  BREACHED_PASSWORD_MESSAGE: "leaked password",
+  breachedPasswordProblem: vi.fn(async () => null),
+}));
+
 // Mock next/cache for Server Actions
 vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),

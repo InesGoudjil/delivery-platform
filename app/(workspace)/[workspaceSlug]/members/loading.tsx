@@ -1,7 +1,6 @@
 import React from "react";
 import { Skeleton, SkeletonLine } from "@/components/ui/skeleton";
 import { SKELETON_TEXT } from "../_components/skeleton-text";
-import { Card, CardContent } from "@/components/ui/card";
 
 export default function MembersLoading() {
   return (
@@ -22,8 +21,8 @@ export default function MembersLoading() {
       </div>
 
       {/* 2. Personal Workspace / Team Banner Skeleton */}
-      <Card className="border border-border bg-card/60">
-        <CardContent className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="glass-card rounded-2xl">
+        <div className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-2 flex-1">
             <div className="flex items-center gap-2">
               <Skeleton className="size-4 rounded" />
@@ -32,13 +31,13 @@ export default function MembersLoading() {
             <Skeleton className="h-3 w-4/5 rounded" />
           </div>
           <Skeleton className="h-9 w-44 rounded-full shrink-0" />
-        </CardContent>
-      </Card>
+        </div>
+      </div>
 
       {/* 3. Active Members List Skeleton */}
       <div className="space-y-3">
         <SkeletonLine className={`${SKELETON_TEXT.sectionLabel} w-44`} />
-        <Card className="rounded-2xl border border-border bg-card divide-y divide-border overflow-hidden shadow-sm hover:translate-y-0">
+        <div className="glass-card rounded-2xl divide-y divide-border overflow-hidden">
           {[1, 2, 3].map((i) => (
             <div
               key={i}
@@ -61,13 +60,13 @@ export default function MembersLoading() {
               </div>
             </div>
           ))}
-        </Card>
+        </div>
       </div>
 
       {/* 4. Pending Invitations Skeleton */}
       <div className="space-y-3">
         <SkeletonLine className={`${SKELETON_TEXT.sectionLabel} w-52`} />
-        <Card className="rounded-2xl border border-border bg-card divide-y divide-border overflow-hidden shadow-sm hover:translate-y-0">
+        <div className="glass-card rounded-2xl divide-y divide-border overflow-hidden">
           {[1, 2].map((i) => (
             <div
               key={i}
@@ -91,7 +90,7 @@ export default function MembersLoading() {
               </div>
             </div>
           ))}
-        </Card>
+        </div>
       </div>
     </div>
   );

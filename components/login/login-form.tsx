@@ -39,7 +39,9 @@ export function LoginForm({
   // Bot check (Supabase verifies the token); a token works once, so it's reset after each refusal.
   const captchaRef = useRef<TurnstileHandle>(null);
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
-  const waitingForCaptcha = isCaptchaEnabled() && !captchaToken;
+  // A check that can't run doesn't lock the form: Supabase decides whether it needs the token.
+  const [captchaUnavailable, setCaptchaUnavailable] = useState(false);
+  const waitingForCaptcha = isCaptchaEnabled() && !captchaToken && !captchaUnavailable;
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -215,7 +217,7 @@ export function LoginForm({
           )}
         </Field>
 
-        <TurnstileWidget ref={captchaRef} action="login" onToken={setCaptchaToken} />
+        <TurnstileWidget ref={captchaRef} action="login" onToken={setCaptchaToken} onUnavailable={setCaptchaUnavailable} />
 
         <Field>
           <Button type="submit" disabled={isPending || waitingForCaptcha} className="w-full">

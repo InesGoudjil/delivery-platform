@@ -27,6 +27,25 @@ for a new address.
   `{{ .RedirectTo }}` and no `{{ .Data }}`. Those could put someone else's HTML into a real
   CineSpace email.
 
+## Security notifications (hosted project)
+
+Supabase also sends a notice after an account changes. Each one is off until you switch it on, so
+pasting the template is not enough.
+
+1. Supabase dashboard → Authentication → Email Templates, under the security notifications.
+2. **Password changed**: subject `Your CineSpace password was changed`; body from
+   `password-changed.html`.
+3. **Email address changed**: subject `Your CineSpace email address was changed`; body from
+   `email-changed.html`.
+4. **Verification method added**: subject `Two-factor sign-in was added to your CineSpace account`;
+   body from `mfa-added.html`.
+5. **Verification method removed**: subject
+   `An authenticator was removed from your CineSpace account`; body from `mfa-removed.html`.
+6. Switch on each of the four notifications and save.
+
+These carry no token. The button goes to the app's `/forgot-password`. The only variable is
+`{{ .SiteURL }}`: `{{ .Email }}` and `{{ .OldEmail }}` are user-typed, so they stay out (see above).
+
 ## Sender (SMTP)
 
 Authentication → SMTP Settings → enable custom SMTP, with Zoho CPaaS (formerly ZeptoMail):

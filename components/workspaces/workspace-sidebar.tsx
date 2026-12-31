@@ -157,7 +157,7 @@ export function WorkspaceSidebar({
         icon: Users,
       },
       {
-        name: "Security",
+        name: "Account & security",
         url: `/${workspaceSlug}/security`,
         icon: Lock,
       },

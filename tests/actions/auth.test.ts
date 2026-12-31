@@ -11,7 +11,8 @@ vi.mock("@/lib/posthog", () => ({ captureLogin: vi.fn(), captureSignup: vi.fn() 
 import { headers } from "next/headers";
 import * as serverModule from "@/core/server";
 import * as signupGate from "@/core/security/signup-gate";
-import { loginAction, signupAction, requestPasswordResetAction, changePasswordAction } from "@/app/actions/auth";
+import { loginAction, signupAction, requestPasswordResetAction, changePasswordAction, resetPasswordAction } from "@/app/actions/auth";
+import { breachedPasswordProblem } from "@/lib/security/breached-password";
 import { InMemoryRatelimit } from "@/lib/upstash/ratelimit";
 import { TERMS_VERSION } from "@/lib/legal/terms";
 
@@ -342,5 +343,25 @@ describe("app/actions/auth", () => {
       expect((await change()).error).toMatch(/Too many password attempts/);
       expect(services.auth.verifyPassword).toHaveBeenCalledTimes(5);
     });
+  });
+
+  it("refuses a leaked password when resetting or changing one", async () => {
+    vi.mocked(breachedPasswordProblem).mockResolvedValueOnce("leaked password").mockResolvedValueOnce("leaked password");
+    const fields = (entries: Record<string, string>) => {
+      const data = new FormData();
+      for (const [name, value] of Object.entries(entries)) data.set(name, value);
+      return data;
+    };
+
+    expect((await resetPasswordAction(null, fields({ password: "new password 22", "confirm-password": "new password 22" }))).error).toBe("leaked password");
+    expect(
+      (
+        await changePasswordAction(
+          null,
+          fields({ "current-password": "old", "new-password": "new password 22", "confirm-password": "new password 22" })
+        )
+      ).error
+    ).toBe("leaked password");
+    expect(services.auth.updateUserPassword).not.toHaveBeenCalled();
   });
 });

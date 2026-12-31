@@ -19,6 +19,7 @@ import {
   changePasswordSchema,
 } from '@/lib/validations/auth';
 import { signOutCurrentSession, trackUserSession } from '@/lib/session-manager';
+import { breachedPasswordProblem } from '@/lib/security/breached-password';
 import { safeReturnPath } from '@/lib/security/return-path';
 import { chooseHomeWorkspace, lastWorkspaceSlug } from '@/lib/workspaces/home-workspace';
 import { TERMS_VERSION } from '@/lib/legal/terms';
@@ -93,6 +94,9 @@ export async function resetPasswordAction(
   }
 
   try {
+    const leaked = await breachedPasswordProblem(password);
+    if (leaked) return { error: leaked };
+
     const services = await getServerServices();
     const { error } = await services.auth.updateUserPassword(password);
 
@@ -169,6 +173,9 @@ export async function changePasswordAction(
         error: authErrorCode(check) === 'invalid_credentials' ? 'Your current password is incorrect.' : authErrorMessage(check),
       };
     }
+
+    const leaked = await breachedPasswordProblem(newPassword);
+    if (leaked) return { error: leaked };
 
     // Supabase checks the current password too when "Require current password" is on.
     const { error: updateError } = await services.auth.updateUserPassword(newPassword, currentPassword);
@@ -317,6 +324,9 @@ export async function signupAction(prevState: AuthState | null, formData: FormDa
     email,
   });
   if (!gate.allowed) return { error: gate.message };
+
+  const leaked = await breachedPasswordProblem(password);
+  if (leaked) return { error: leaked };
 
   try {
     const services = await getServerServices();

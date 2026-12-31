@@ -11,9 +11,12 @@ import * as serverModule from "@/core/server";
 import {
   acceptTermsAction,
   changeEmailAction,
-  getAccountCredentialsAction,
+  getAccountAction,
+  removeProfilePhotoAction,
   setPasswordAction,
+  updateProfileNameAction,
 } from "@/app/actions/account";
+import { breachedPasswordProblem } from "@/lib/security/breached-password";
 import { InMemoryRatelimit } from "@/lib/upstash/ratelimit";
 import { TERMS_VERSION } from "@/lib/legal/terms";
 
@@ -21,7 +24,14 @@ import { TERMS_VERSION } from "@/lib/legal/terms";
 
 const USER_ID = "11111111-1111-4111-8111-111111111111";
 const LOGIN = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-const user = { id: USER_ID, email: "ann@test.example", new_email: null as string | null };
+const user = {
+  id: USER_ID,
+  email: "ann@test.example",
+  new_email: null as string | null,
+  created_at: "2026-11-01T00:00:00Z",
+  user_metadata: { full_name: "Old Copy" },
+  identities: [{ provider: "email" }],
+};
 
 function fakeServices() {
   return {
@@ -29,11 +39,16 @@ function fakeServices() {
       getCurrentUser: vi.fn().mockResolvedValue(user),
       getSessionIdentity: vi.fn().mockResolvedValue({ userId: USER_ID, sessionId: LOGIN }),
       updateUserPassword: vi.fn().mockResolvedValue({ data: { user }, error: null }),
+      verifyPassword: vi.fn().mockResolvedValue({ ok: true }),
+      updateUserMetadata: vi.fn().mockResolvedValue({ error: null }),
       requestEmailChange: vi.fn().mockResolvedValue({ data: { user }, error: null }),
       signOutOthers: vi.fn().mockResolvedValue({ error: null }),
     },
     session: { revokeAllOtherSessions: vi.fn().mockResolvedValue([]) },
+    upload: { deleteProfilePhoto: vi.fn().mockResolvedValue(true) },
     profile: {
+      getProfile: vi.fn().mockResolvedValue({ id: USER_ID, fullName: "Ann Lee", avatarUrl: null }),
+      updateProfile: vi.fn().mockResolvedValue({}),
       hasPassword: vi.fn().mockResolvedValue(true),
       recordTermsAcceptance: vi.fn().mockResolvedValue(undefined),
     },
@@ -72,30 +87,66 @@ describe("app/actions/account", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
   });
 
-  describe("getAccountCredentialsAction", () => {
-    it("returns the caller's email, a pending change and whether they have a password", async () => {
-      services.auth.getCurrentUser.mockResolvedValue({ ...user, new_email: "new@test.example" });
+  describe("getAccountAction", () => {
+    it("returns the caller's profile and sign-in details", async () => {
+      services.auth.getCurrentUser.mockResolvedValue({
+        ...user,
+        new_email: "new@test.example",
+        identities: [{ provider: "google" }],
+      });
       adminServices.profile.hasPassword.mockResolvedValue(false);
 
-      await expect(getAccountCredentialsAction()).resolves.toEqual({
+      await expect(getAccountAction()).resolves.toEqual({
         success: true,
-        data: { email: "ann@test.example", pendingEmail: "new@test.example", hasPassword: false },
+        data: {
+          name: "Ann Lee",
+          photoUrl: null,
+          email: "ann@test.example",
+          pendingEmail: "new@test.example",
+          createdAt: "2026-11-01T00:00:00Z",
+          hasPassword: false,
+          hasGoogle: true,
+        },
       });
       // Read with the service role, for the caller's own id.
       expect(adminServices.profile.hasPassword).toHaveBeenCalledWith(USER_ID);
     });
 
-    it("assumes a password when the status can't be read (migration not applied)", async () => {
+    it("says the password status is unknown when it can't be read", async () => {
       adminServices.profile.hasPassword.mockRejectedValue(new Error("function does not exist"));
 
-      const res = await getAccountCredentialsAction();
-      expect(res.success && res.data.hasPassword).toBe(true);
+      const res = await getAccountAction();
+      expect(res.success && res.data.hasPassword).toBeNull();
     });
 
     it("refuses signed-out callers", async () => {
       services.auth.getCurrentUser.mockResolvedValue(null);
 
-      await expect(getAccountCredentialsAction()).resolves.toEqual({ success: false, error: "You must be signed in." });
+      await expect(getAccountAction()).resolves.toEqual({ success: false, error: "You must be signed in." });
+    });
+  });
+
+  describe("profile", () => {
+    it("saves the caller's own name, tidied, and its copy in Supabase Auth", async () => {
+      expect((await updateProfileNameAction("  Ann   Marie Lee ")).success).toBeTruthy();
+      expect(services.profile.updateProfile).toHaveBeenCalledWith(USER_ID, { fullName: "Ann Marie Lee" });
+      expect(services.auth.updateUserMetadata).toHaveBeenCalledWith({ full_name: "Ann Marie Lee" });
+    });
+
+    it("refuses names that are too short or too long, and signed-out callers", async () => {
+      expect((await updateProfileNameAction(" a ")).error).toMatch(/at least 2/);
+      expect((await updateProfileNameAction("a".repeat(81))).error).toMatch(/at most 80/);
+      services.auth.getCurrentUser.mockResolvedValue(null);
+      expect((await updateProfileNameAction("Ann Lee")).error).toMatch(/signed in/);
+      expect(services.profile.updateProfile).not.toHaveBeenCalled();
+    });
+
+    it("removes the caller's own photo everywhere", async () => {
+      services.profile.getProfile.mockResolvedValue({ id: USER_ID, fullName: "Ann", avatarUrl: "r2://photo" });
+      expect((await removeProfilePhotoAction()).success).toBeTruthy();
+      expect(services.profile.updateProfile).toHaveBeenCalledWith(USER_ID, { avatarUrl: null });
+      expect(services.auth.updateUserMetadata).toHaveBeenCalledWith({ avatar_url: null });
+      expect(services.upload.deleteProfilePhoto).toHaveBeenCalledWith(USER_ID, "r2://photo");
     });
   });
 
@@ -123,6 +174,14 @@ describe("app/actions/account", () => {
       expect(services.auth.updateUserPassword).not.toHaveBeenCalled();
     });
 
+    it("refuses a leaked password", async () => {
+      adminServices.profile.hasPassword.mockResolvedValue(false);
+      vi.mocked(breachedPasswordProblem).mockResolvedValueOnce("leaked password");
+
+      expect((await setPassword()).error).toBe("leaked password");
+      expect(services.auth.updateUserPassword).not.toHaveBeenCalled();
+    });
+
     it("checks the new password before anything else", async () => {
       const res = await setPassword({ "new-password": "short", "confirm-password": "short" });
 
@@ -132,7 +191,27 @@ describe("app/actions/account", () => {
   });
 
   describe("changeEmailAction", () => {
-    const changeEmail = (email: string) => changeEmailAction(null, form({ email }));
+    const changeEmail = (email: string, password = "current pass 1") =>
+      changeEmailAction(null, form({ email, "current-password": password, captcha_token: "token" }));
+
+    it("checks the current password first", async () => {
+      expect((await changeEmail("new@test.example", "")).error).toMatch(/current password/);
+
+      services.auth.verifyPassword.mockResolvedValue({ ok: false, code: "invalid_credentials", message: "nope" } as any);
+      expect((await changeEmail("new@test.example")).error).toBe("Your current password is incorrect.");
+      expect(services.auth.verifyPassword).toHaveBeenCalledWith("ann@test.example", "current pass 1", "token");
+      expect(services.auth.requestEmailChange).not.toHaveBeenCalled();
+    });
+
+    it("needs no password from Google-only accounts, and doesn't skip the check when that's unknown", async () => {
+      adminServices.profile.hasPassword.mockResolvedValue(false);
+      expect((await changeEmail("new@test.example", "")).success).toBeTruthy();
+
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      adminServices.profile.hasPassword.mockRejectedValue(new Error("down"));
+      expect((await changeEmail("new@test.example", "")).error).toBeTruthy();
+      expect(services.auth.requestEmailChange).toHaveBeenCalledTimes(1);
+    });
 
     it("starts the change and says to open both links", async () => {
       const res = await changeEmail("new@test.example");
