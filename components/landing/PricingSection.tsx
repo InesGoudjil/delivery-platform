@@ -110,7 +110,8 @@ export function PricingSection({
   const tiers = groupPlanTiers(plans);
   const sellsYearly = tiers.some((tier) => tier.yearly);
   const savingsLabel = yearlySavingsLabel(tiers);
-  const [billing, setBilling] = useState<BillingInterval>("month");
+  // Opens on yearly, the first tab. Plans sold monthly only show no tabs.
+  const [billing, setBilling] = useState<BillingInterval>("year");
   /** The one plan phones show. Wider screens show them all. */
   const [phoneTier, setPhoneTier] = useState<string>(
     () => (tiers.find((tier) => tier.tier === POPULAR_TIER) ?? tiers[0])?.tier ?? ""
@@ -163,25 +164,6 @@ export function PricingSection({
               <div className="glass-pill relative inline-flex items-center rounded-full p-1">
                 <button
                   type="button"
-                  onClick={() => setBilling("month")}
-                  aria-pressed={interval === "month"}
-                  className={`relative z-10 rounded-full px-5 py-2 text-xs font-semibold transition-colors cursor-pointer max-md:h-11 max-md:text-sm ${
-                    interval === "month"
-                      ? "text-white"
-                      : "text-slate-400 hover:text-white"
-                  }`}
-                >
-                  Monthly
-                  {interval === "month" && (
-                    <motion.span
-                      layoutId="billingIndicator"
-                      className="absolute inset-0 rounded-full bg-white/[0.12] -z-10"
-                      transition={{ type: "spring", stiffness: 450, damping: 32 }}
-                    />
-                  )}
-                </button>
-                <button
-                  type="button"
                   onClick={() => setBilling("year")}
                   aria-pressed={interval === "year"}
                   className={`relative z-10 rounded-full px-5 py-2 text-xs font-semibold transition-colors cursor-pointer max-md:h-11 max-md:text-sm ${
@@ -204,6 +186,25 @@ export function PricingSection({
                     <motion.span
                       layoutId="billingIndicator"
                       className="absolute inset-0 rounded-full bg-white -z-10"
+                      transition={{ type: "spring", stiffness: 450, damping: 32 }}
+                    />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBilling("month")}
+                  aria-pressed={interval === "month"}
+                  className={`relative z-10 rounded-full px-5 py-2 text-xs font-semibold transition-colors cursor-pointer max-md:h-11 max-md:text-sm ${
+                    interval === "month"
+                      ? "text-white"
+                      : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  Monthly
+                  {interval === "month" && (
+                    <motion.span
+                      layoutId="billingIndicator"
+                      className="absolute inset-0 rounded-full bg-white/[0.12] -z-10"
                       transition={{ type: "spring", stiffness: 450, damping: 32 }}
                     />
                   )}

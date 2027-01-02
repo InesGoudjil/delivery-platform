@@ -6,7 +6,7 @@ import { SKELETON_TEXT } from "../../_components/skeleton-text";
 
 /**
  * A delivery room's page while it loads, in delivery-detail-client.tsx's order: back link, hero,
- * approval progress, Appearance, then the files. Phones get the hero's phone action row.
+ * approval progress, Project details, Appearance, then the files. Phones get the hero's phone action row.
  */
 // Rooms default to masonry, which hides the "Thumbnail scale" row, so four rows.
 const APPEARANCE_ROWS = [
@@ -82,6 +82,38 @@ export default function DeliveryDetailLoading() {
             <Skeleton className="h-[34px] sm:h-[38px] w-full sm:w-36 rounded-full" />
             <Skeleton className="h-[34px] sm:h-[38px] w-full sm:w-36 rounded-full" />
           </div>
+        </Card>
+
+        {/* Project details (delivery-project-details-card.tsx) */}
+        <Card className="rounded-2xl border border-border shadow-xl hover:translate-y-0 hover:shadow-xl">
+          <CardHeader className="border-b border-border/50 pb-4 flex flex-row items-start justify-between gap-4">
+            <div className="min-w-0">
+              <SkeletonLine className={`${SKELETON_TEXT.cardTitle} w-32`} />
+              <SkeletonLine className="h-4 w-64 max-w-full" />
+            </div>
+            <Skeleton className="h-8 w-28 rounded-full shrink-0" />
+          </CardHeader>
+          <CardContent className="space-y-5 pt-5">
+            <div className="space-y-3">
+              <Skeleton className="h-3.5 w-10 rounded" />
+              <Skeleton className="h-10 w-full rounded-xl" />
+            </div>
+            <div className="space-y-3 pt-1">
+              <Skeleton className="h-3 w-48 rounded" />
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {[1, 2, 3].map((i) => (
+                  <div key={i} className="space-y-3">
+                    <Skeleton className="h-3.5 w-24 rounded" />
+                    <Skeleton className="h-10 w-full rounded-xl" />
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="space-y-3">
+              <Skeleton className="h-3.5 w-56 max-w-full rounded" />
+              <Skeleton className="h-[82px] w-full rounded-xl" />
+            </div>
+          </CardContent>
         </Card>
 
         {/* Appearance (delivery-appearance-card.tsx): a row per setting */}
