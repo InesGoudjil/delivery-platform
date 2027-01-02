@@ -1465,37 +1465,7 @@ export function DeliveryDetailClient({
           </div>
         )}
 
-        {/* 4. Appearance Settings Card */}
-        {canEdit && (
-          <DeliveryAppearanceCard
-            settings={appearance}
-            onChangeSettings={handleAppearanceChange}
-            canWatermark={canWatermark}
-            workspaceSlug={workspace.slug}
-          />
-        )}
-
-        {/* 5. Deliverables & PROJECT ASSETS Gallery */}
-        <DeliveryAssetsGallery
-          items={items}
-          appearance={appearance}
-          showAssetAddedBadge={showAssetAddedBadge}
-          totalCount={totalAssetsCount}
-          hasMore={hasMore}
-          isLoadingMore={isLoadingMore}
-          onLoadMore={handleLoadMore}
-          onSelectItem={(item) => handleOpenLightbox(item)}
-          unseenCount={(item) => unseenIds(item.feedback ?? [], seenNoteIds).length}
-          onOpenUnseen={handleOpenUnseen}
-          onToggleApproval={canEdit ? handleToggleAssetApproval : undefined}
-          onDeleteAsset={canEdit ? handleDeleteAsset : undefined}
-          onEditAsset={canEdit ? handleOpenEditAsset : undefined}
-          onOpenTrash={() => setShowTrashModal(true)}
-          onReorderAssets={canEdit ? handleReorderAssets : undefined}
-          isReordering={isReordering}
-        />
-
-        {/* 6. Project Details Card */}
+        {/* 4. Project Details Card */}
         <DeliveryProjectDetailsCard
           projectId={project.id}
           initialTitle={projectMeta.title}
@@ -1514,6 +1484,36 @@ export function DeliveryDetailClient({
             }));
           }}
           triggerToast={triggerToast}
+        />
+
+        {/* 5. Appearance Settings Card */}
+        {canEdit && (
+          <DeliveryAppearanceCard
+            settings={appearance}
+            onChangeSettings={handleAppearanceChange}
+            canWatermark={canWatermark}
+            workspaceSlug={workspace.slug}
+          />
+        )}
+
+        {/* 6. Deliverables & PROJECT ASSETS Gallery */}
+        <DeliveryAssetsGallery
+          items={items}
+          appearance={appearance}
+          showAssetAddedBadge={showAssetAddedBadge}
+          totalCount={totalAssetsCount}
+          hasMore={hasMore}
+          isLoadingMore={isLoadingMore}
+          onLoadMore={handleLoadMore}
+          onSelectItem={(item) => handleOpenLightbox(item)}
+          unseenCount={(item) => unseenIds(item.feedback ?? [], seenNoteIds).length}
+          onOpenUnseen={handleOpenUnseen}
+          onToggleApproval={canEdit ? handleToggleAssetApproval : undefined}
+          onDeleteAsset={canEdit ? handleDeleteAsset : undefined}
+          onEditAsset={canEdit ? handleOpenEditAsset : undefined}
+          onOpenTrash={() => setShowTrashModal(true)}
+          onReorderAssets={canEdit ? handleReorderAssets : undefined}
+          isReordering={isReordering}
         />
 
         {/* 7. SHARE: the delivery's links (or its one link, before the share_links migration) */}

@@ -46,11 +46,13 @@ describe("landing page pricing", () => {
     expect(html).toContain("billed monthly");
   });
 
-  it("opens on monthly, with the yearly toggle offering the real saving", () => {
+  it("opens on yearly, the first tab, with the real saving", () => {
     const html = renderLanding(withYearly);
     expect(html).toContain("Save 25%");
-    expect(html).toContain("$29");
-    expect(html).not.toContain("billed yearly");
+    expect(html).toContain("billed yearly");
+    expect(html).toMatch(/aria-pressed="true"[^>]*>Yearly/);
+    expect(html).toMatch(/aria-pressed="false"[^>]*>Monthly/);
+    expect(html.indexOf(">Yearly")).toBeLessThan(html.indexOf(">Monthly"));
   });
 
   const newPlans = ["starter", "basic", "pro", "studio"].map((slug) => {
